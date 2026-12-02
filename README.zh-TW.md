@@ -6,6 +6,8 @@
 
 StoneSVN 是一款以 Tauri、Rust 和 Vue 3 打造的跨平台 SVN 桌面用戶端。它將 Git 用戶端清晰的工作副本體驗帶到 SVN，同時保留 SVN 的集中式版本控制模式。
 
+StoneSVN 是 [OrcaSVN](https://github.com/wustites/OrcaSVN) 的分支（fork），在其基礎上持續開發與改進。感謝 OrcaSVN 的原作者與貢獻者提供專案基礎。原始 MIT 授權條款及版權聲明保留於 [LICENSE](LICENSE)。
+
 ![StoneSVN 軟體介面](docs/images/screenshots/zh-TW-workspace-light.png)
 
 目前原始碼的開發介面，於 2026-10-18 擷取；專案、路徑與差異皆為虛構資料，不含真實儲存庫或個人資訊。[深色主題](docs/images/screenshots/zh-TW-workspace-dark.png)。

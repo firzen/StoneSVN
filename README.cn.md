@@ -6,6 +6,8 @@
 
 StoneSVN 是采用 MIT 许可证的开源 SVN 桌面客户端，支持 Windows、macOS 和 Linux。围绕「查看变更 → 审阅差异 → 选择提交」组织日常操作，提供多工作副本管理、按目录部分提交和按文本分块贮藏，让 SVN 的日常工作集中在一个工作台中完成。
 
+StoneSVN 是 [OrcaSVN](https://github.com/wustites/OrcaSVN) 的分支（fork），在其基础上持续开发和改进。感谢 OrcaSVN 的原作者和贡献者提供项目基础。原始 MIT 许可证及版权声明保留于 [LICENSE](LICENSE)。
+
 基于 Tauri、Rust 和 Vue 3 构建，调用本机 SVN CLI，保留 SVN 的集中式版本控制语义。
 
 [下载安装包](https://github.com/firzen/StoneSVN/releases) · [快速使用](QUICKSTART.zh-CN.md) · [用户手册](docs/user-guide.zh-CN.md) · [与 Cornerstone 的功能对照](#与-cornerstone-的功能对照)

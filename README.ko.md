@@ -6,6 +6,8 @@
 
 StoneSVN은 Tauri, Rust, Vue 3로 만든 크로스 플랫폼 SVN 데스크톱 클라이언트입니다. SVN의 중앙 집중식 버전 관리 모델을 유지하면서 Git 클라이언트처럼 명확한 작업 사본 경험을 제공합니다.
 
+StoneSVN은 [OrcaSVN](https://github.com/wustites/OrcaSVN)의 포크이며, 이를 기반으로 개발과 개선을 이어가고 있습니다. 프로젝트의 기반을 제공한 OrcaSVN의 원저자와 기여자 여러분께 감사드립니다. 원본 MIT 라이선스와 저작권 고지는 [LICENSE](LICENSE)에 보존되어 있습니다.
+
 ![StoneSVN 애플리케이션 화면](docs/images/screenshots/ko-workspace-light.png)
 
 현재 소스의 개발 화면으로, 2026-10-18에 가상의 프로젝트, 경로 및 Diff 데이터로 촬영했습니다. 실제 저장소나 개인 정보는 포함하지 않습니다. [다크 테마](docs/images/screenshots/ko-workspace-dark.png).

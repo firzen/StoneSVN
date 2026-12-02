@@ -6,6 +6,8 @@ English | [简体中文](README.cn.md) | [繁體中文](README.zh-TW.md) | [日�
 
 StoneSVN is an open-source SVN desktop client for Windows, macOS, and Linux, released under the MIT license. It organizes daily work around reviewing changes, inspecting diffs, and choosing what to commit, with multiple working copies, directory-based commit selection, and local stashes of selected text hunks in one workspace.
 
+StoneSVN is a fork of [OrcaSVN](https://github.com/wustites/OrcaSVN), with continued development and enhancements. Thanks to OrcaSVN’s original author and contributors for providing the foundation. The original MIT license and copyright notice are preserved in [LICENSE](LICENSE).
+
 Built with Tauri, Rust, and Vue 3, it uses the local SVN CLI and preserves SVN's centralized version-control model.
 
 [Download installers](https://github.com/firzen/StoneSVN/releases) · [Quick start](QUICKSTART.md) · [User guide](docs/user-guide.md) · [Compare with Cornerstone](#comparison-with-cornerstone)
