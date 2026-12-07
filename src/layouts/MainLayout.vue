@@ -88,27 +88,55 @@
       </div>
     </header>
 
+    <el-dialog v-model="moveDialogOpen" :title="$t('workspace.moveToGroup')" width="360px">
+      <p class="move-project-name">{{ movePath ? workspaceStore.workspaceName(movePath) : '' }}</p>
+      <el-select v-model="moveGroupId" :aria-label="$t('workspace.moveToGroup')" style="width: 100%">
+        <el-option :label="$t('workspace.ungrouped')" value="" />
+        <el-option v-for="group in workspaceStore.organization.groups" :key="group.id" :label="group.name" :value="group.id" />
+      </el-select>
+      <template #footer><el-button @click="moveDialogOpen = false">{{ $t('common.cancel') }}</el-button><el-button type="primary" @click="confirmMove">{{ $t('common.save') }}</el-button></template>
+    </el-dialog>
     <main class="fork-content">
       <aside class="shell-sidebar" :aria-label="$t('workspace.projects')" :style="{ width: `${sidebarWidth}px` }">
-        <div class="project-heading"><strong>{{ $t('workspace.projects') }}</strong><span>{{ workspaceStore.recentWorkspaces.length }}</span></div>
+        <div class="project-search-row">
+          <el-input v-model="projectSearch" class="project-search" clearable :placeholder="$t('workspace.searchProjects')" :aria-label="$t('workspace.searchProjects')" />
+          <button class="group-action project-create-group" :title="$t('workspace.newGroup')" :aria-label="$t('workspace.newGroup')" @click="editGroup()"><el-icon><FolderAdd /></el-icon></button>
+        </div>
         <div class="project-list">
-          <el-dropdown v-for="path in workspaceStore.recentWorkspaces" :key="path" trigger="contextmenu" @command="handleProjectCommand(path, $event)">
-            <button class="project-item" :class="{ active: path === workspaceStore.currentPath }" :aria-pressed="path === workspaceStore.currentPath" :title="projectTitle(path)" :disabled="workspaceStore.operationBusy" draggable="true" @dragstart="draggedProject = path" @dragend="draggedProject = null" @dragover.prevent @drop.prevent="dropProject(path)" @click="switchProject(path)">
-              <el-icon><Folder /></el-icon>
-              <span class="project-copy"><strong>{{ workspaceNameFromPath(path) }}</strong><small>{{ path }}</small></span>
-              <span v-if="workspaceStore.projectSummaries[path]" class="project-count" :title="$t('workspace.lastScanned')">{{ workspaceStore.projectSummaries[path].count }}</span>
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="open">{{ $t('openIn.explorer') }}</el-dropdown-item>
-                <el-dropdown-item command="copy">{{ $t('workspace.copyPath') }}</el-dropdown-item>
-                <el-dropdown-item command="up">{{ $t('workspace.moveUp') }}</el-dropdown-item>
-                <el-dropdown-item command="down">{{ $t('workspace.moveDown') }}</el-dropdown-item>
-                <el-dropdown-item divided command="remove" :disabled="workspaceStore.operationBusy || workspaceStore.isLoading">{{ $t('workspace.removeWorkspace') }}</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-          <p v-if="!workspaceStore.recentWorkspaces.length" class="project-empty">{{ $t('workspace.noWorkspace') }}</p>
+          <section v-for="group in visibleGroups" :key="group.id" class="project-group">
+            <div class="group-heading">
+              <button class="group-toggle" :aria-expanded="!!projectSearch.trim() || !group.collapsed" :title="group.name" @click="workspaceStore.toggleGroup(group.id)"><span aria-hidden="true">{{ projectSearch.trim() || !group.collapsed ? '▾' : '▸' }}</span><strong>{{ group.name }}</strong><span>{{ group.paths.length }}</span></button>
+              <el-dropdown v-if="group.id" trigger="click" @command="handleGroupCommand(group.id, $event)"><button class="group-action" :aria-label="$t('workspace.groupActions')">⋯</button><template #dropdown><el-dropdown-menu>
+                <el-dropdown-item command="rename">{{ $t('workspace.renameGroup') }}</el-dropdown-item>
+                <el-dropdown-item command="up" :disabled="group.id === workspaceStore.organization.groups[0]?.id">{{ $t('workspace.moveUp') }}</el-dropdown-item>
+                <el-dropdown-item command="down" :disabled="group.id === workspaceStore.organization.groups.slice(-1)[0]?.id">{{ $t('workspace.moveDown') }}</el-dropdown-item>
+                <el-dropdown-item divided command="remove">{{ $t('workspace.deleteGroup') }}</el-dropdown-item>
+              </el-dropdown-menu></template></el-dropdown>
+            </div>
+            <div v-show="projectSearch.trim() || !group.collapsed">
+              <el-dropdown v-for="path in group.paths" :key="path" trigger="contextmenu" @command="handleProjectCommand(path, $event)">
+                <button class="project-item" :class="{ active: path === workspaceStore.currentPath }" :aria-pressed="path === workspaceStore.currentPath" :title="projectTitle(path)" :disabled="workspaceStore.operationBusy" draggable="true" @dragstart="draggedProject = path" @dragend="draggedProject = null" @dragover.prevent @drop.prevent="dropProject(path)" @click="switchProject(path)">
+                  <el-icon><Folder /></el-icon>
+                  <span class="project-copy"><strong>{{ workspaceStore.workspaceName(path) }}</strong><small>{{ path }}</small></span>
+                  <span v-if="workspaceStore.projectSummaries[path]" class="project-count" :title="$t('workspace.lastScanned')">{{ workspaceStore.projectSummaries[path].count }}</span>
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="open">{{ $t('openIn.explorer') }}</el-dropdown-item>
+                    <el-dropdown-item command="copy">{{ $t('workspace.copyPath') }}</el-dropdown-item>
+                    <el-dropdown-item command="rename">{{ $t('workspace.editDisplayName') }}</el-dropdown-item>
+                    <el-dropdown-item command="move">{{ $t('workspace.moveToGroup') }}</el-dropdown-item>
+                    <el-dropdown-item command="up" :disabled="path === workspaceStore.groupPaths(group.id)[0]">{{ $t('workspace.moveUp') }}</el-dropdown-item>
+                    <el-dropdown-item command="down" :disabled="path === workspaceStore.groupPaths(group.id).slice(-1)[0]">{{ $t('workspace.moveDown') }}</el-dropdown-item>
+                    <el-dropdown-item divided command="remove" :disabled="workspaceStore.operationBusy || workspaceStore.isLoading">{{ $t('workspace.removeWorkspace') }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            <p v-if="!group.paths.length" class="project-empty">{{ $t('workspace.emptyGroup') }}</p>
+            </div>
+          </section>
+          <p v-if="projectSearch.trim() && !visibleGroups.length" class="project-empty">{{ $t('workspace.noMatchingProjects') }}</p>
+          <p v-if="!workspaceStore.recentWorkspaces.length && !projectSearch.trim()" class="project-empty">{{ $t('workspace.noWorkspace') }}</p>
         </div>
         <div class="project-add-actions">
           <button class="project-add" :disabled="workspaceStore.operationBusy" @click="addProject"><el-icon><Plus /></el-icon><span>{{ $t('workspace.addWorkingCopy') }}</span></button>
@@ -168,6 +196,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { launchWorkspacePath, openWorkspaceTarget, type OpenWorkspaceTarget } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -178,6 +207,7 @@ import { useIncomingUpdates, incomingCheckIntervalMs } from '@/composables/useIn
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
 import {
   Archive,
+  FolderAdd,
   GitBranch,
   Properties as PropertyIcon,
   Code,
@@ -245,10 +275,40 @@ const openTargetIcons = {
 const repositoryName = computed(() => {
   const path = workspaceStore.currentPath
   if (!path) return t('workspace.welcomeRepository')
-  return path.split(/[\\/]/).filter(Boolean).pop() || path
+  return workspaceStore.workspaceName(path)
 })
 
-const workspaceNameFromPath = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
+const projectSearch = ref('')
+const visibleGroups = computed(() => {
+  const query = projectSearch.value.trim().toLocaleLowerCase()
+  return [...workspaceStore.organization.groups, { id: '', name: t('workspace.ungrouped'), collapsed: workspaceStore.organization.ungroupedCollapsed }]
+    .map(group => ({ ...group, paths: workspaceStore.groupPaths(group.id).filter(path => !query || `${workspaceStore.workspaceName(path)} ${path}`.toLocaleLowerCase().includes(query)) }))
+    .filter(group => !query || group.paths.length > 0)
+})
+const moveDialogOpen = ref(false)
+const movePath = ref('')
+const moveGroupId = ref('')
+const confirmMove = () => {
+  workspaceStore.assignGroup(movePath.value, moveGroupId.value)
+  moveDialogOpen.value = false
+}
+const editGroup = async (id?: string) => {
+  try {
+    const answer = await ElMessageBox.prompt(t('workspace.groupName'), t(id ? 'workspace.renameGroup' : 'workspace.newGroup'), {
+      inputValue: workspaceStore.organization.groups.find(group => group.id === id)?.name || '',
+      confirmButtonText: t('common.save'), cancelButtonText: t('common.cancel'),
+      inputValidator: value => !!value?.trim() && !workspaceStore.organization.groups.some(group => group.id !== id && group.name === value.trim()) || t('workspace.invalidGroupName'),
+    })
+    workspaceStore.saveGroup(answer.value, id)
+  } catch (error) { if (error !== 'cancel' && error !== 'close') ElMessage.error(String(error)) }
+}
+const handleGroupCommand = (id: string, command: string) => {
+  try {
+    if (command === 'rename') void editGroup(id)
+    if (command === 'up' || command === 'down') workspaceStore.moveGroup(id, command === 'up' ? -1 : 1)
+    if (command === 'remove') { workspaceStore.removeGroup(id); ElMessage.success(t('workspace.groupRemoved')) }
+  } catch (error) { ElMessage.error(String(error)) }
+}
 
 const repositoryRevision = computed(() => workspaceStore.svnInfo ? `r${workspaceStore.svnInfo.revision}` : 'StoneSVN')
 
@@ -274,20 +334,31 @@ const addProject = async () => {
 
 const projectTitle = (path: string) => {
   const summary = workspaceStore.projectSummaries[path]
-  return summary ? `${path}\n${t('workspace.lastScanned')}: ${new Date(summary.scannedAt).toLocaleString()}` : path
+  return summary ? `${workspaceStore.workspaceName(path)}\n${path}\n${t('workspace.lastScanned')}: ${new Date(summary.scannedAt).toLocaleString()}` : `${workspaceStore.workspaceName(path)}\n${path}`
 }
 const draggedProject = ref<string | null>(null)
 const dropProject = (target: string) => {
-  if (draggedProject.value) workspaceStore.moveProject(draggedProject.value, target)
+  if (!workspaceStore.operationBusy && draggedProject.value) workspaceStore.moveProject(draggedProject.value, target)
   draggedProject.value = null
 }
 const handleProjectCommand = async (path: string, command: string) => {
   try {
+    if (command === 'rename') {
+      const answer = await ElMessageBox.prompt(t('workspace.displayNameHint'), t('workspace.editDisplayName'), {
+        inputValue: workspaceStore.organization.names[path] || '',
+        confirmButtonText: t('common.save'), cancelButtonText: t('common.cancel'),
+      })
+      workspaceStore.setWorkspaceName(path, answer.value)
+    }
+    if (command === 'move') {
+      movePath.value = path; moveGroupId.value = workspaceStore.projectGroup(path); moveDialogOpen.value = true
+    }
     if (command === 'open') await openWorkspaceTarget(path, 'explorer')
     if (command === 'copy') await writeClipboardText(path)
     if (command === 'up' || command === 'down') {
-      const index = workspaceStore.recentWorkspaces.indexOf(path)
-      const target = workspaceStore.recentWorkspaces[index + (command === 'up' ? -1 : 1)]
+      const paths = workspaceStore.groupPaths(workspaceStore.projectGroup(path))
+      const index = paths.indexOf(path)
+      const target = paths[index + (command === 'up' ? -1 : 1)]
       if (target) workspaceStore.moveProject(path, target)
     }
     if (command === 'remove' && !workspaceStore.operationBusy && !workspaceStore.isLoading) {
@@ -295,7 +366,7 @@ const handleProjectCommand = async (path: string, command: string) => {
       workspaceStore.removeRecentWorkspace(path)
       if (active && workspaceStore.recentWorkspaces[0]) await switchProject(workspaceStore.recentWorkspaces[0])
     }
-  } catch (err) { ElMessage.error(`${t('common.error')}：${err}`) }
+  } catch (err) { if (err !== 'cancel' && err !== 'close') ElMessage.error(`${t('common.error')}：${err}`) }
 }
 
 const SIDEBAR_WIDTH_KEY = 'orcasvn-project-sidebar-width'
@@ -662,9 +733,21 @@ onUnmounted(() => {
   border-right: 1px solid var(--md-sys-color-outline-variant);
 }
 
-.project-heading { display: flex; justify-content: space-between; gap: 8px; padding: 4px 10px 14px; color: var(--app-color-sidebar-text); font-size: var(--app-font-size-sm); }
 .project-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; }
-.project-list > :deep(.el-dropdown) { display: block; flex-shrink: 0; min-width: 0; }
+.project-group :deep(.el-dropdown) { display: block; flex-shrink: 0; min-width: 0; }
+.project-search-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--app-color-sidebar-text); }
+.project-search { flex: 1; min-width: 0; }
+.project-search-row > .project-create-group { width: 32px; height: 32px; padding: 0; font-size: 18px; }
+.project-group { flex-shrink: 0; min-width: 0; }
+.group-heading { display: flex; align-items: center; color: var(--app-color-sidebar-text); }
+.group-toggle, .group-action { display: flex; align-items: center; gap: 6px; min-height: 30px; border: 0; border-radius: var(--app-radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.group-toggle { flex: 1; min-width: 0; text-align: left; padding: 4px 8px; font-size: var(--app-font-size-sm); }
+.group-toggle strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-action { justify-content: center; width: 30px; flex-shrink: 0; }
+.group-toggle:hover, .group-action:hover { background: var(--app-color-sidebar-hover); }
+.group-toggle:focus-visible, .group-action:focus-visible, .project-item:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+.group-toggle > span:last-child, .project-count { font-variant-numeric: tabular-nums; }
+.move-project-name { overflow-wrap: anywhere; }
 .project-item, .project-add { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px; border: 0; border-radius: var(--app-radius-sm); color: var(--app-color-sidebar-text); background: transparent; font: inherit; font-size: var(--app-font-size-label); text-align: left; cursor: pointer; }
 .project-item:hover, .project-add:hover { color: var(--app-color-sidebar-selected-text); background: var(--app-color-sidebar-hover); }
 .project-item.active { color: var(--app-color-sidebar-selected-text); background: var(--app-color-sidebar-selected); }
@@ -903,9 +986,8 @@ onUnmounted(() => {
 @media (max-width: 650px) {
   .fork-content { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .shell-sidebar { width: auto !important; max-height: 170px; padding: 8px; border-right: 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
-  .project-heading { padding: 0 8px 4px; }
   .project-list { flex-direction: row; overflow-x: auto; flex-shrink: 0; }
-  .project-list > :deep(.el-dropdown) { flex: 0 0 180px; }
+  .project-group :deep(.el-dropdown) { flex: 0 0 180px; }
   .project-item { min-height: 44px; }
   .project-copy small, .sidebar-resizer { display: none; }
   .project-add { min-height: 32px; padding: 4px 8px; }

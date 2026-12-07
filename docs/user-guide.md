@@ -32,6 +32,12 @@ Download the appropriate [StoneSVN installer](https://github.com/firzen/StoneSVN
 
 Select Add Local Copy and choose an SVN working copy, normally the project root containing `.svn`, such as `D:\projects\eagle`. Opening a normal folder does not turn it into a working copy. Older versions call this action Open Workspace.
 
+### Organize working copies
+
+From v1.6.0, use the folder-plus button beside the sidebar search field to create a single-level group. Group menus support renaming, reordering and deletion. Deleting a group moves its working copies to Ungrouped without deleting local files. Existing working copies start in Ungrouped and keep their order.
+
+Right-click a working copy to edit its display name or move it to a group. Leave the display name empty to restore the folder name. Move Up/Down and dragging reorder working copies within a group. Search matches display names and full paths, temporarily reveals matching groups, and restores their saved collapse state when cleared. These preferences are stored locally; folder names and SVN paths are unchanged.
+
 ### Check out a project
 
 Select Add Remote Copy to open Checkout:

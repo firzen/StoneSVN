@@ -12,7 +12,7 @@ StoneSVN은 [OrcaSVN](https://github.com/wustites/OrcaSVN)의 포크이며, 이�
 
 현재 소스의 개발 화면으로, 2026-10-18에 가상의 프로젝트, 경로 및 Diff 데이터로 촬영했습니다. 실제 저장소나 개인 정보는 포함하지 않습니다. [다크 테마](docs/images/screenshots/ko-workspace-dark.png).
 
-현재 정식 버전은 **1.5.1**입니다. [릴리스 노트](docs/releases/v1.5.1.md)를 확인하세요.
+현재 정식 버전은 **1.6.0**입니다. [릴리스 노트](docs/releases/v1.6.0.md)를 확인하세요.
 
 ## 주요 기능
 

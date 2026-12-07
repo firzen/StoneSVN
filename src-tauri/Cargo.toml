@@ -1,6 +1,6 @@
 [package]
 name = "StoneSVN"
-version = "1.5.1"
+version = "1.6.0"
 description = "StoneSVN 客户端"
 authors = [""]
 license = "MIT"

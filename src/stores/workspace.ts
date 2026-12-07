@@ -7,6 +7,7 @@ import { sameStatusSnapshot } from '@/utils/statusSnapshot'
 
 const LAST_WORKSPACE_KEY = 'orcasvn-last-workspace'
 const RECENT_WORKSPACES_KEY = 'orcasvn-recent-workspaces'
+const ORGANIZATION_KEY = 'stonesvn-workspace-organization-v1'
 const PROJECT_SUMMARIES_KEY = 'orcasvn-project-summaries'
 type ProjectSummary = { count: number; scannedAt: number }
 
@@ -34,7 +35,37 @@ function readRecentWorkspaces(): string[] {
   return []
 }
 
+interface WorkspaceGroup { id: string; name: string; collapsed: boolean }
+interface WorkspaceOrganization {
+  groups: WorkspaceGroup[]
+  names: Record<string, string>
+  membership: Record<string, string>
+  ungroupedCollapsed: boolean
+}
+function readOrganization(): WorkspaceOrganization {
+  const result: WorkspaceOrganization = { groups: [], names: {}, membership: {}, ungroupedCollapsed: false }
+  try {
+    const saved = JSON.parse(localStorage.getItem(ORGANIZATION_KEY) || '{}')
+    const ids = new Set<string>()
+    if (Array.isArray(saved.groups)) for (const group of saved.groups) {
+      if (!group || typeof group.id !== 'string' || !group.id || ids.has(group.id)
+        || typeof group.name !== 'string' || !group.name.trim()) continue
+      ids.add(group.id)
+      result.groups.push({ id: group.id, name: group.name.trim(), collapsed: group.collapsed === true })
+    }
+    for (const key of ['names', 'membership'] as const) {
+      if (saved[key] && typeof saved[key] === 'object' && !Array.isArray(saved[key])) {
+        result[key] = Object.fromEntries(Object.entries(saved[key]).filter((entry): entry is [string, string] =>
+          typeof entry[1] === 'string' && (key === 'names' ? !!entry[1].trim() : ids.has(entry[1]))))
+      }
+    }
+    result.ungroupedCollapsed = saved.ungroupedCollapsed === true
+  } catch { /* Older installations start with all working copies ungrouped. */ }
+  return result
+}
+
 export const useWorkspaceStore = defineStore('workspace', () => {
+  const organization = ref(readOrganization())
   const currentPath = ref<string | null>(null)
   const recentWorkspaces = ref<string[]>(readRecentWorkspaces())
   const svnInfo = ref<SvnInfo | null>(null)
@@ -79,6 +110,56 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const missingCount = computed(() => {
     return statusList.value.filter(s => s.status_code === 'missing').length
   })
+
+  function saveOrganization() {
+    localStorage.setItem(ORGANIZATION_KEY, JSON.stringify(organization.value))
+  }
+  function workspaceName(path: string) {
+    return organization.value.names[path] || path.split(/[\\/]/).filter(Boolean).pop() || path
+  }
+  function projectGroup(path: string) { return organization.value.membership[path] || '' }
+  function groupPaths(id: string) { return recentWorkspaces.value.filter(path => projectGroup(path) === id) }
+  function setWorkspaceName(path: string, name: string) {
+    if (name.trim()) organization.value.names[path] = name.trim()
+    else delete organization.value.names[path]
+    saveOrganization()
+  }
+  function saveGroup(name: string, id?: string) {
+    const trimmed = name.trim()
+    if (!trimmed || organization.value.groups.some(group => group.id !== id && group.name === trimmed)) return false
+    const group = organization.value.groups.find(group => group.id === id)
+    if (group) group.name = trimmed
+    else organization.value.groups.push({ id: crypto.randomUUID(), name: trimmed, collapsed: false })
+    saveOrganization()
+    return true
+  }
+  function removeGroup(id: string) {
+    organization.value.groups = organization.value.groups.filter(group => group.id !== id)
+    for (const path of Object.keys(organization.value.membership)) {
+      if (projectGroup(path) === id) delete organization.value.membership[path]
+    }
+    saveOrganization()
+  }
+  function moveGroup(id: string, offset: number) {
+    const groups = organization.value.groups
+    const index = groups.findIndex(group => group.id === id)
+    if (index < 0 || !groups[index + offset]) return
+    const [group] = groups.splice(index, 1)
+    groups.splice(index + offset, 0, group)
+    saveOrganization()
+  }
+  function toggleGroup(id: string) {
+    const group = organization.value.groups.find(group => group.id === id)
+    if (group) group.collapsed = !group.collapsed
+    else if (!id) organization.value.ungroupedCollapsed = !organization.value.ungroupedCollapsed
+    saveOrganization()
+  }
+  function assignGroup(path: string, id: string) {
+    if (!recentWorkspaces.value.includes(path) || (id && !organization.value.groups.some(group => group.id === id))) return
+    if (id) organization.value.membership[path] = id
+    else delete organization.value.membership[path]
+    saveOrganization()
+  }
 
   function rememberWorkspace(path: string) {
     if (!recentWorkspaces.value.includes(path)) recentWorkspaces.value.push(path)
@@ -125,7 +206,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function moveProject(path: string, target: string) {
     const paths = [...recentWorkspaces.value]
     const from = paths.indexOf(path), to = paths.indexOf(target)
-    if (from < 0 || to < 0 || from === to) return
+    if (projectGroup(path) !== projectGroup(target) || from < 0 || to < 0 || from === to) return
     paths.splice(from, 1)
     paths.splice(to, 0, path)
     recentWorkspaces.value = paths
@@ -157,6 +238,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function removeRecentWorkspace(path: string) {
     invalidateWorkspaceSnapshot(path)
     recentWorkspaces.value = recentWorkspaces.value.filter(item => item !== path)
+    delete organization.value.names[path]
+    delete organization.value.membership[path]
+    saveOrganization()
     delete projectSummaries.value[path]
     saveProjectSummaries()
     localStorage.setItem(RECENT_WORKSPACES_KEY, JSON.stringify(recentWorkspaces.value))
@@ -164,6 +248,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   return {
+    organization, workspaceName, projectGroup, groupPaths, setWorkspaceName, saveGroup, removeGroup, moveGroup, toggleGroup, assignGroup,
     currentPath,
     recentWorkspaces,
     projectSummaries,

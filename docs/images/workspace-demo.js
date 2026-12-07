@@ -79,6 +79,12 @@ export default (async () => {
   const store = useWorkspaceStore(document.querySelector('#app').__vue_app__.config.globalProperties.$pinia)
   store.recentWorkspaces = []
   store.projectSummaries = {}
+  store.organization = {
+    groups: [{ id: 'demo-projects', name: '示例项目', collapsed: false }],
+    names: { [path]: 'Stone Demo' },
+    membership: { [path]: 'demo-projects', '/workspaces/docs-site': 'demo-projects' },
+    ungroupedCollapsed: false,
+  }
   for (const project of [path, '/workspaces/docs-site', '/workspaces/ui-components']) {
     store.rememberWorkspace(project)
   }

@@ -27,7 +27,7 @@
               tabindex="-1" @click.stop="toggle(row)" @dblclick.stop><el-icon><ArrowDown v-if="tree.project(row.workspace).expanded.has(row.path)" /><ArrowRight v-else /></el-icon></button>
             <span v-else class="toggle-spacer"></span>
             <FileTypeIcon :path="row.path" :directory="row.directory" />
-            <span class="tree-name">{{ row.name }}</span>
+            <span class="tree-name">{{ row.path === '.' ? store.workspaceName(row.workspace) : row.name }}</span>
             <span v-for="status in rowStatuses(row)" :key="status" class="status-badge" :class="getStatusClass(status)"
               :title="statusTitle(row, status)" :aria-label="statusTitle(row, status)">{{ statusSymbol(status) }}</span>
             <span v-if="hasDraft(row)" class="pending-dot" :title="t('properties.unsaved')">●</span>

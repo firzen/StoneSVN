@@ -49,7 +49,10 @@ async function main() {
         page.on('pageerror', error => errors.push(error.message))
         await openApp(page)
         await page.evaluate(async locale => {
-          (await import('/src/i18n/index.ts')).default.global.locale.value = locale
+          const app = document.querySelector('#app').__vue_app__
+          const store = (await import('/src/stores/workspace.ts')).useWorkspaceStore(app.config.globalProperties.$pinia)
+          store.organization.groups[0].name = { 'en-US': 'Sample Projects', 'zh-CN': '示例项目', 'zh-TW': '範例專案', 'ja-JP': 'サンプルプロジェクト', 'ko-KR': '예제 프로젝트' }[locale]
+          ;(await import('/src/i18n/index.ts')).default.global.locale.value = locale
           ;(await import('/src/composables/useSettings.ts')).useSettings().updateSettings({ language: locale, theme: 'light' })
         }, locale)
         await page.setViewportSize({ width: 800, height: 900 })
@@ -63,6 +66,19 @@ async function main() {
         })
         if (!compactToolbarFits) throw new Error(`Compact toolbar does not fit for ${lang}`)
         await page.setViewportSize({ width: 1440, height: 900 })
+        if (await page.locator('.project-group').count() !== 2
+          || await page.locator('.project-item').count() !== 3
+          || await page.locator('.project-copy strong').first().textContent() !== 'Stone Demo') {
+          throw new Error(`Missing grouped projects or display name for ${lang}`)
+        }
+        const search = page.locator('.project-search input')
+        await page.locator('.group-toggle').first().click()
+        await search.fill('Stone Demo')
+        await page.waitForFunction(() => document.querySelectorAll('.project-item').length === 1)
+        if (!await page.locator('.project-item').first().isVisible()) throw new Error(`Search did not reveal collapsed group for ${lang}`)
+        await search.clear()
+        if (await page.locator('.group-toggle').first().getAttribute('aria-expanded') !== 'false') throw new Error(`Search changed saved collapse state for ${lang}`)
+        await page.locator('.group-toggle').first().click()
         for (const theme of ['light', 'dark']) {
           await page.evaluate(async theme => {
             (await import('/src/composables/useSettings.ts')).useSettings().updateSettings({ theme })
