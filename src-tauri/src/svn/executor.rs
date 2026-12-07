@@ -952,6 +952,64 @@ done
 
     #[cfg(unix)]
     #[test]
+    fn ui_cancellation_kills_the_executor_child() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("stonesvn-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let executable = root.join("svn");
+        let marker = root.join("child.pid");
+        let _ = std::fs::remove_file(&marker);
+        std::fs::write(
+            &executable,
+            "#!/bin/sh\necho $$ > child.pid\nexec sleep 30\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                crate::operation::begin("executor-child".into()).unwrap();
+                let command = crate::operation::run(Some("executor-child".into()), async {
+                    execute_svn_with_configuration(executable, &["checkout"], root.to_str(), None)
+                        .await
+                        .map_err(|error| error.to_string())
+                });
+                let cancel = async {
+                    for _ in 0..200 {
+                        if marker.is_file() {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    assert!(marker.is_file(), "executor child never started");
+                    assert!(crate::operation::cancel("executor-child").unwrap());
+                };
+                let (result, _) = tokio::join!(command, cancel);
+                assert_eq!(result.unwrap_err(), crate::operation::CANCELLED);
+                let pid = std::fs::read_to_string(&marker).unwrap();
+                let mut exited = false;
+                for _ in 0..200 {
+                    let alive = std::process::Command::new("kill")
+                        .args(["-0", pid.trim()])
+                        .output()
+                        .unwrap()
+                        .status
+                        .success();
+                    if !alive {
+                        exited = true;
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                assert!(exited, "cancelled executor child is still alive");
+            });
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn timeout_kills_the_child() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

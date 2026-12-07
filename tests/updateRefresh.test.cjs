@@ -6,9 +6,9 @@ const vm = require('node:vm')
 const vue = require('vue')
 
 function deferred() {
-  let resolve
-  const promise = new Promise(yes => { resolve = yes })
-  return { promise, resolve }
+  let resolve, reject
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
 }
 
 function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => logs, updated = [], warning = null } = {}) {
@@ -40,6 +40,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
     }) },
     '@/composables/useSettings': { useSettings: () => ({ settings: {} }) },
     '@/composables/useSvnStatus': {},
+    '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
       svnUpdate: async () => { calls.push('update'); await update.promise; return { files: updated, warning } },
       svnIncomingState: async () => { calls.push('incoming'); const result = await incomingRequest(); return { revision: remoteRevision, logs: [...result], total: result.length } },
@@ -258,4 +259,18 @@ test('incoming versions select their own file list and fall back when the select
   await h.loadUpdateState(true)
   assert.equal(h.selectedIncoming.value, null)
   assert.equal(h.incomingRows.value.length, 0)
+})
+
+
+test('cancelled update refreshes partial local changes before unlocking and retains a warning', async () => {
+  const h = harness()
+  const pending = h.doUpdate()
+  h.update.reject('STONE_SVN_OPERATION_CANCELLED')
+  h.refresh.resolve()
+  await pending
+  assert.equal(h.store.error, 'operation.cancelled')
+  assert.ok(h.calls.includes('refresh'))
+  assert.equal(h.store.operationBusy, false)
+  assert.equal(h.updating.value, false)
+  assert.equal(h.updateCompleted.value, false)
 })

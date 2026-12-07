@@ -136,6 +136,7 @@
         <pre role="status">{{ output }}</pre>
       </details>
 
+      <SvnOperationProgress :task="operation" />
       <footer class="commit-footer">
         <div class="footer-context">
           <span class="workspace-path" :title="workspaceStore.currentPath">{{ workspaceStore.currentPath }}</span>
@@ -159,6 +160,8 @@
 </template>
 
 <script setup lang="ts">
+import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
+import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, h, getCurrentInstance } from 'vue'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
@@ -177,6 +180,7 @@ import { buildChangeTree, filterChangeTree, flattenChangeTree, isDirectoryChange
 const { t } = useI18n()
 const messageContext = getCurrentInstance()?.appContext
 const router = useRouter()
+const operation = useSvnOperation()
 const route = useRoute()
 const workspaceStore = useWorkspaceStore()
 const { openWorkspace: openWorkspaceDialog, refreshStatusAfterMutation } = useWorkspace()
@@ -569,12 +573,16 @@ const doCommit = async () => {
       return
     }
 
-    const result = await svnCommit(workspaceStore.currentPath, commitMessage.value, files, filterRules)
+    const workspace = workspaceStore.currentPath
+    const message = commitMessage.value
+    const result = await operation.run(options => svnCommit(workspace, message, files, filterRules, options))
     if (result.success) void loadRecentMessages()
     output.value = result.output
     await refreshStatusAfterMutation()
   } catch (err) {
-    output.value = `${t('common.error')}：${err}`
+    output.value = operationCancelled(err) ? t('operation.commitCancelled') : `${t('common.error')}：${err}`
+    // Cancellation and transport failures may leave local or server changes.
+    try { await refreshStatusAfterMutation() } catch { /* retain the original result */ }
   } finally {
     workspaceStore.setOperationBusy(false)
     loading.value = false

@@ -12,7 +12,7 @@ StoneSVN は [OrcaSVN](https://github.com/wustites/OrcaSVN) のフォークで�
 
 現在のソースコードの開発画面です。2026-10-18 に架空のプロジェクト、パス、差分で撮影しました。実際のリポジトリや個人情報は含まれていません。[ダークテーマ](docs/images/screenshots/ja-workspace-dark.png)。
 
-現在の安定版は **1.5.0** です。[リリースノート](docs/releases/v1.5.0.md)をご覧ください。
+現在の安定版は **1.5.1** です。[リリースノート](docs/releases/v1.5.1.md)をご覧ください。
 
 ## 主な機能
 

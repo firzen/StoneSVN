@@ -44,6 +44,8 @@ Select Add Remote Copy to open Checkout:
 
 Start checkout and wait for the result. On failure, read the error before checking the URL, permissions, network, and destination. Checkout retrieves files; opening a workspace uses files already checked out.
 
+From v1.5.1, Checkout, Update, and Commit show status, elapsed time, and Cancel, including connection checks. Cancel stops the SVN process without undoing completed changes. Inspect the working copy after interruption and the log before retrying a cancelled commit. Checkout locks its form and Reset while running, then opens the destination chosen when the task started.
+
 ### Make your first commit
 
 1. Open the workspace and obtain remote changes in Update.

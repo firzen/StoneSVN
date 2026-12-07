@@ -12,6 +12,7 @@
 
       <el-form
         :model="form"
+        :disabled="loading"
         label-width="120px"
         class="checkout-form"
         label-position="left"
@@ -94,21 +95,22 @@
             <el-icon><Download /></el-icon>
             {{ $t('checkout.startCheckout') }}
           </el-button>
-          <el-button @click="resetForm" size="large">
+          <el-button @click="resetForm" :disabled="loading" size="large">
             <el-icon><RefreshLeft /></el-icon>
             {{ $t('common.reset') }}
           </el-button>
         </el-form-item>
       </el-form>
 
+      <SvnOperationProgress :task="operation" />
       <div v-if="output" class="output-area animate-fade-in">
         <div class="output-header">
           <span class="output-title">
             <el-icon><Document /></el-icon>
             {{ $t('checkout.output') }}
           </span>
-          <el-tag :type="output.includes('Error') ? 'danger' : 'success'" size="small">
-            {{ output.includes('Error') ? $t('common.error') : $t('common.success') }}
+          <el-tag :type="outputFailed ? 'danger' : 'success'" size="small">
+            {{ outputFailed ? $t('common.error') : $t('common.success') }}
           </el-tag>
         </div>
         <el-input
@@ -128,7 +130,9 @@ import { ref, reactive, watch } from 'vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { ElTree } from 'element-plus/es/components/tree/index'
 import type { LoadFunction } from 'element-plus/es/components/tree/src/tree.type'
-import { useRouter } from 'vue-router'
+import { useRouter, onBeforeRouteLeave } from 'vue-router'
+import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
+import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { svnCheckout, svnBrowseEntries } from '@/api/svn'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -136,6 +140,7 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const router = useRouter()
+const operation = useSvnOperation()
 const workspaceStore = useWorkspaceStore()
 
 const form = reactive({
@@ -210,6 +215,8 @@ const loadDirectories: LoadFunction = async (node, resolve, reject) => {
 }
 const loading = ref(false)
 const output = ref('')
+const outputFailed = ref(false)
+onBeforeRouteLeave(() => !loading.value)
 
 const selectDirectory = async () => {
   const selected = await open({
@@ -224,30 +231,32 @@ const selectDirectory = async () => {
 }
 
 const doCheckout = async () => {
-  if (!selectedUrl.value || !form.path) {
-    return
-  }
-
+  if (loading.value || workspaceStore.operationBusy || !selectedUrl.value || !form.path) return
+  const request = { url: selectedUrl.value, path: form.path, revision: form.revision || undefined }
   loading.value = true
+  workspaceStore.setOperationBusy(true)
   output.value = ''
-
+  outputFailed.value = false
+  let completed = false
   try {
-    const result = await svnCheckout(selectedUrl.value, form.path, form.revision || undefined)
+    const result = await operation.run(options => svnCheckout(request.url, request.path, request.revision, options))
+    if (!result.success) throw new Error(result.error || result.output)
     output.value = result.output
-
-    workspaceStore.setCurrentPath(form.path)
-
-    setTimeout(() => {
-      router.push({ name: 'workspace' })
-    }, 1500)
+    workspaceStore.setCurrentPath(request.path)
+    completed = true
   } catch (err) {
-    output.value = `${t('common.error')}：${err}`
+    outputFailed.value = true
+    output.value = operationCancelled(err) ? t('operation.cancelled') : `${t('common.error')}：${err}`
   } finally {
+    workspaceStore.setOperationBusy(false)
     loading.value = false
   }
+  if (completed) await router.push({ name: 'workspace' })
 }
 
 const resetForm = () => {
+  if (loading.value) return
+  outputFailed.value = false
   form.url = ''
   form.path = ''
   form.revision = undefined

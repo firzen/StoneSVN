@@ -1,4 +1,12 @@
 export default {
+  operation: {
+    preparing: "正在准备连接…",
+    running: "正在执行 SVN 操作…",
+    cancelling: "正在停止 SVN…",
+    slow: "大型仓库或慢速连接可能需要较长时间。取消会停止进程，但不会撤销已完成的修改。",
+    cancelled: "操作已停止，可能保留部分修改。重试前请检查工作副本。",
+    commitCancelled: "提交已停止，但服务器可能已接受提交。再次提交前请核对日志。",
+  },
   conflicts: {
     openComparison: "进入对比",
     workspaceHint: "进入对比查看双方修改，并选择保留或合并的内容。",

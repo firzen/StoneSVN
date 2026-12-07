@@ -89,6 +89,8 @@ In v1.1.6, select an incoming revision to review its files. After updating, This
 
 Incoming commits are selected from actual remote file and property changes using each node’s BASE revision. Commits already present locally are excluded even when the working-copy root has an older revision. A failed check leaves update availability unknown; retry before concluding that no updates are available. Remote checks reuse the saved security settings for the matching server.
 
+Checkout, Update, and Commit show task status, elapsed time, and Cancel. Cancel stops the SVN process without undoing completed changes. Inspect the working copy after interruption, and check the log before retrying a cancelled commit. Checkout inputs and Reset stay disabled while checkout runs.
+
 Refresh checks local state; Update retrieves remote files. The remote commit count describes the records currently listed, not the repository's entire history. Updating does not commit your local work.
 
 ### Read the diff

@@ -25,12 +25,13 @@ function harness(entries, options = {}) {
     '@/components/RevertImpactTree.vue': { default: { render() {} } },
     'vue-i18n': { useI18n: () => ({ t: key => key }) },
     '@/stores/workspace': { useWorkspaceStore: () => store },
+    '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
       svnLog: options.svnLog,
       openWorkspaceFile: async (...args) => { opened.push(args); if (options.openError) throw options.openError },
       svnDelete: async (...args) => { deletions.push(['svn', ...args]); return { success: !options.deleteError, error: 'delete failed', output: '' } },
       deleteUnversioned: async (...args) => { deletions.push(['disk', ...args]); return { success: true, output: '' } },
-      svnCommit: async (...args) => { commits.push(args); return { success: false, output: 'done' } },
+      svnCommit: async (...args) => { commits.push(args); if (options.commitError) throw options.commitError; return { success: false, output: 'done' } },
       svnRevertPreview: async (...args) => { previews.push(args); return entries },
       svnRevert: async (...args) => { reverts.push(args); return { success: true, output: 'reverted' } },
     },
@@ -264,4 +265,18 @@ test('recent commit messages skip blanks and duplicates across SVN log batches',
   assert.equal(h.recentMessages.value[0].id, '100')
   h.useRecentMessage(h.recentMessages.value[0].message)
   assert.equal(h.commitMessage.value, 'latest\nmessage')
+})
+
+
+test('cancelled commit keeps message and selection, refreshes partial changes, and releases busy state', async () => {
+  const h = harness([entry('a.txt')], { commitError: 'STONE_SVN_OPERATION_CANCELLED' })
+  h.commitMessage.value = 'Keep this draft'
+  h.selectedFiles.value = ['a.txt']
+  await h.doCommit()
+  assert.equal(h.output.value, 'operation.commitCancelled')
+  assert.equal(h.commitMessage.value, 'Keep this draft')
+  assert.deepEqual(Array.from(h.selectedFiles.value), ['a.txt'])
+  assert.equal(h.refreshes(), 1)
+  assert.equal(h.store.operationBusy, false)
+  assert.equal(h.loading.value, false)
 })

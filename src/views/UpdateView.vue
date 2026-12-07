@@ -23,7 +23,8 @@
       <el-empty v-if="!workspaceStore.currentPath" :description="$t('log.openWorkspaceFirst')" class="empty-workspace" />
 
       <div v-else class="update-content">
-        <div v-if="updating" class="update-progress" role="status"><el-icon class="is-loading"><Loading /></el-icon>{{ $t('update.running') }}</div>
+        <SvnOperationProgress :task="operation" />
+        <div v-if="updating && !operation.state.active" class="update-progress" role="status">{{ $t('common.loading') }}</div>
         <div class="update-navigation">
           <div class="update-tabs" role="tablist" :aria-label="$t('common.update')">
             <button v-for="tab in visibleTabs" :id="`update-tab-${tab.key}`" :key="tab.key" type="button" role="tab"
@@ -91,6 +92,8 @@
 </template>
 
 <script setup lang="ts">
+import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
+import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -103,6 +106,7 @@ import type { SvnLogEntry, UpdatedFile } from '@/types'
 import UpdateFileList from '@/components/UpdateFileList.vue'
 
 const router = useRouter()
+const operation = useSvnOperation()
 const { t, locale } = useI18n()
 const workspaceStore = useWorkspaceStore()
 const { refreshStatusAfterMutation } = useWorkspace()
@@ -192,7 +196,7 @@ const doUpdate = async () => {
   updating.value = true
   workspaceStore.setOperationBusy(true)
   try {
-    const result = await svnUpdate(requestedPath)
+    const result = await operation.run(options => svnUpdate(requestedPath, undefined, options))
     if (workspaceStore.currentPath !== requestedPath) return
     updateStartRevision.value = startRevision
     updatedFiles.value = result.files
@@ -213,8 +217,15 @@ const doUpdate = async () => {
     else ElMessage.success(t('update.completed'))
   } catch (err) {
     if (workspaceStore.currentPath !== requestedPath) return
-    workspaceStore.setError(String(err))
-    ElMessage.error(`${t('common.error')}：${err}`)
+    const message = operationCancelled(err) ? t('operation.cancelled') : `${t('common.error')}：${err}`
+    if (operationCancelled(err)) ElMessage.warning(message)
+    else ElMessage.error(message)
+    let refreshError = ''
+    try {
+      await refreshStatusAfterMutation()
+      refreshError = workspaceStore.error || ''
+    } catch (error) { refreshError = String(error) }
+    if (workspaceStore.currentPath === requestedPath) workspaceStore.setError(refreshError ? `${message}\n${refreshError}` : message)
   } finally {
     workspaceStore.setOperationBusy(false)
     updating.value = false

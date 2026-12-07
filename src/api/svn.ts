@@ -18,20 +18,31 @@ export async function configureSvnServerSecurity(server: string, legacyTls: bool
   return invoke<string>('configure_svn_server_security', { server, legacyTls, trustInvalidCertificates })
 }
 
-async function checkConnection(target: string): Promise<void> {
-  await invokeWithConnectionPrompt('svn_connection_info', { target })
+async function checkConnection(target: string, operation?: SvnOperationOptions): Promise<void> {
+  operation?.onReady()
+  await invokeWithConnectionPrompt('svn_connection_info', { target, operationId: operation?.operationId })
+}
+
+export interface SvnOperationOptions {
+  operationId: string
+  onReady: () => void
 }
 
 export async function svnCheckout(
   url: string,
   path: string,
-  revision?: number
+  revision?: number,
+  operation?: SvnOperationOptions,
 ): Promise<CommandResult> {
-  await checkConnection(url)
-  return invoke<CommandResult>('svn_checkout', { url, path, revision })
+  await checkConnection(url, operation)
+  return invoke<CommandResult>('svn_checkout', { url, path, revision, operationId: operation?.operationId })
 }
 
-export async function svnUpdate(path: string, revision?: number): Promise<UpdateResult> {
+export async function svnUpdate(path: string, revision?: number, operation?: SvnOperationOptions): Promise<UpdateResult> {
+  if (operation) {
+    await checkConnection(path, operation)
+    return invoke<UpdateResult>('svn_update', { path, revision, operationId: operation.operationId })
+  }
   return invokeWithConnectionPrompt<UpdateResult>('svn_update', { path, revision })
 }
 
@@ -40,9 +51,10 @@ export async function svnCommit(
   message: string,
   files?: string[],
   filterRules?: string[],
+  operation?: SvnOperationOptions,
 ): Promise<CommandResult> {
-  await checkConnection(path)
-  return invoke<CommandResult>('svn_commit', { path, message, files, filterRules })
+  await checkConnection(path, operation)
+  return invoke<CommandResult>('svn_commit', { path, message, files, filterRules, operationId: operation?.operationId })
 }
 
 export async function svnStatus(path: string, force = false): Promise<SvnStatus[]> {

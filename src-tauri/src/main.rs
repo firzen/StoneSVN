@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod operation;
 mod svn;
 mod system_icons;
 
@@ -89,10 +90,16 @@ fn configure_svn_credentials(
 }
 
 #[tauri::command]
-async fn svn_connection_info(target: String) -> Result<SvnInfo, String> {
-    svn::connection_info(&target)
-        .await
-        .map_err(|e| e.to_string())
+async fn svn_connection_info(
+    target: String,
+    operation_id: Option<String>,
+) -> Result<SvnInfo, String> {
+    operation::step(operation_id, async {
+        svn::connection_info(&target)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -606,26 +613,50 @@ async fn svn_browse_entries(
 }
 
 #[tauri::command]
+fn svn_begin_operation(operation_id: String) -> Result<(), String> {
+    operation::begin(operation_id)
+}
+#[tauri::command]
+fn svn_cancel_operation(operation_id: String) -> Result<bool, String> {
+    operation::cancel(&operation_id)
+}
+#[tauri::command]
+fn svn_finish_operation(operation_id: String) {
+    operation::finish(&operation_id);
+}
+
+#[tauri::command]
 async fn svn_checkout(
     url: String,
     path: String,
     revision: Option<u64>,
+    operation_id: Option<String>,
 ) -> Result<CommandResult, String> {
-    svn::checkout(&url, &path, revision)
-        .await
-        .map(|output| CommandResult {
-            success: true,
-            output,
-            error: None,
-        })
-        .map_err(|e| e.to_string())
+    operation::run(operation_id, async {
+        svn::checkout(&url, &path, revision)
+            .await
+            .map(|output| CommandResult {
+                success: true,
+                output,
+                error: None,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-async fn svn_update(path: String, revision: Option<u64>) -> Result<svn::UpdateResult, String> {
-    svn::update_with_result(&path, revision)
-        .await
-        .map_err(|e| e.to_string())
+async fn svn_update(
+    path: String,
+    revision: Option<u64>,
+    operation_id: Option<String>,
+) -> Result<svn::UpdateResult, String> {
+    operation::run(operation_id, async {
+        svn::update_with_result(&path, revision)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -634,22 +665,26 @@ async fn svn_commit(
     message: String,
     files: Option<Vec<String>>,
     filter_rules: Option<Vec<String>>,
+    operation_id: Option<String>,
 ) -> Result<CommandResult, String> {
-    let filter = svn::FileFilter::new(filter_rules.as_deref().unwrap_or_default());
-    if !filter.is_empty() && files.is_none() {
-        return Err("过滤已启用，提交时必须明确选择文件".to_string());
-    }
-    filter
-        .validate_targets(files.as_deref().unwrap_or_default())
-        .map_err(|error| error.to_string())?;
-    svn::commit(&path, &message, files.as_deref())
-        .await
-        .map(|output| CommandResult {
-            success: true,
-            output,
-            error: None,
-        })
-        .map_err(|e| e.to_string())
+    operation::run(operation_id, async {
+        let filter = svn::FileFilter::new(filter_rules.as_deref().unwrap_or_default());
+        if !filter.is_empty() && files.is_none() {
+            return Err("过滤已启用，提交时必须明确选择文件".to_string());
+        }
+        filter
+            .validate_targets(files.as_deref().unwrap_or_default())
+            .map_err(|error| error.to_string())?;
+        svn::commit(&path, &message, files.as_deref())
+            .await
+            .map(|output| CommandResult {
+                success: true,
+                output,
+                error: None,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1279,7 +1314,13 @@ mod file_filter_tests {
             .block_on(svn_add(workspace.clone(), vec!["new".into()], None))
             .unwrap();
         runtime
-            .block_on(svn_commit(workspace.clone(), "initial".into(), None, None))
+            .block_on(svn_commit(
+                workspace.clone(),
+                "initial".into(),
+                None,
+                None,
+                None,
+            ))
             .unwrap();
         fs::write(wc.join("new/deep/secret.log"), "changed").unwrap();
         fs::write(wc.join("new/allowed.txt"), "changed").unwrap();
@@ -1290,7 +1331,8 @@ mod file_filter_tests {
                 workspace.clone(),
                 "blocked".into(),
                 Some(vec!["new/deep/secret.log".into()]),
-                rules.clone()
+                rules.clone(),
+                None,
             ))
             .is_err());
         assert!(runtime
@@ -1298,7 +1340,8 @@ mod file_filter_tests {
                 workspace.clone(),
                 "blocked".into(),
                 None,
-                rules.clone()
+                rules.clone(),
+                None,
             ))
             .is_err());
         // Directory property plus one file commits at depth empty.
@@ -1308,6 +1351,7 @@ mod file_filter_tests {
                 "allowed".into(),
                 Some(vec!["new".into(), "new/allowed.txt".into()]),
                 rules.clone(),
+                None,
             ))
             .unwrap();
         assert_eq!(run(&["cat", "-r", "HEAD", "new/deep/secret.log"]), "local");
@@ -1325,7 +1369,8 @@ mod file_filter_tests {
                     "new/allowed.txt".into(),
                     "new/deep".into()
                 ]),
-                rules.clone()
+                rules.clone(),
+                None,
             ))
             .is_err());
         assert!(run(&["list", "-r", "HEAD", &url]).contains("new/"));
@@ -1336,7 +1381,8 @@ mod file_filter_tests {
                 workspace,
                 "blocked copy".into(),
                 Some(vec!["copy".into()]),
-                rules
+                rules,
+                None,
             ))
             .is_err());
         assert!(!run(&["list", "-r", "HEAD", &url]).contains("copy/"));
@@ -1380,6 +1426,9 @@ fn main() {
             configure_svn_credentials,
             svn_connection_info,
             launch_workspace_path,
+            svn_begin_operation,
+            svn_cancel_operation,
+            svn_finish_operation,
             svn_checkout,
             svn_browse_entries,
             svn_update,

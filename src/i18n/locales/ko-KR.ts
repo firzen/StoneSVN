@@ -1,4 +1,12 @@
 export default {
+  operation: {
+    preparing: "연결 준비 중…",
+    running: "SVN 작업 실행 중…",
+    cancelling: "SVN 중지 중…",
+    slow: "큰 저장소나 느린 연결에서는 시간이 걸릴 수 있습니다. 취소해도 완료된 변경 사항은 되돌리지 않습니다.",
+    cancelled: "작업이 중지되었습니다. 일부 변경 사항이 남아 있을 수 있으니 다시 시도하기 전에 작업 사본을 확인하세요.",
+    commitCancelled: "커밋이 중지되었습니다. 서버가 이미 커밋을 수락했을 수 있으니 다시 커밋하기 전에 로그를 확인하세요.",
+  },
   conflicts: {
     openComparison: "비교 열기",
     workspaceHint: "비교 화면에서 양쪽 변경을 확인하고 유지하거나 병합할 내용을 선택하세요.",

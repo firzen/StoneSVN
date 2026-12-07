@@ -1,4 +1,12 @@
 export default {
+  operation: {
+    preparing: "Preparing connection…",
+    running: "SVN operation in progress…",
+    cancelling: "Stopping SVN…",
+    slow: "Large repositories and slow connections can take time. Cancel stops the process without undoing completed changes.",
+    cancelled: "Operation stopped. Partial changes may remain; check the working copy before retrying.",
+    commitCancelled: "Commit stopped. The server may already have accepted it. Check the log before committing again.",
+  },
   conflicts: {
     openComparison: "Open comparison",
     workspaceHint: "Review both sides and choose which changes to keep or merge in the comparison view.",
