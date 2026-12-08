@@ -320,14 +320,20 @@ async fn real_repositories_cover_submission_retry_and_recovery() {
     );
 
     let f = fixture().await;
-    command(&f.local, &["mv", "a.txt", "中文 @ [*].txt"]);
-    submit(&f.local, &["中文 @ [*].txt".into()], "rename only")
+    // Windows forbids '*' in file names; both variants still exercise literal brackets and @.
+    let renamed = if cfg!(windows) {
+        "中文 @ [literal].txt"
+    } else {
+        "中文 @ [*].txt"
+    };
+    command(&f.local, &["mv", "a.txt", renamed]);
+    submit(&f.local, &[renamed.into()], "rename only")
         .await
         .unwrap();
     assert!(command(&f.local, &["ls-tree", "--name-only", "HEAD"]).contains("b.txt"));
     assert!(run(&f.local, &["show", "HEAD:a.txt"]).await.is_err());
     assert_eq!(
-        run(&f.local, &["show", "HEAD:中文 @ [*].txt"])
+        run(&f.local, &["show", &format!("HEAD:{renamed}")])
             .await
             .unwrap(),
         "base"
