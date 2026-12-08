@@ -17,6 +17,7 @@ function harness() {
   let timerId = 0
   const originalRows = [{ path: '.', directory: true, depth: 0, type: 'entry', workspace: '/wc' }]
   const mocks = {
+    '@/utils/gitRepositorySettingsDrafts': { gitRepositorySettingsDrafts: vue.reactive(new Map()) },
     vue: { ...vue, onBeforeUnmount: fn => cleanups.push(fn) },
     'vue-i18n': { useI18n: () => ({ t: (key, params) => params ? `${key}:${Object.values(params).join(' ')}` : key }) },
     '@/composables/useSvnStatus': { getStatusLabelKey: status => status },

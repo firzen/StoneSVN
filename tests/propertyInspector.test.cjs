@@ -14,6 +14,8 @@ function harness(api = {}) {
   const calls = [], events = []
   let refreshes = 0
   const mocks = {
+    '@/utils/gitRepositorySettingsDrafts': { gitRepositorySettingsDrafts: vue.reactive(new Map()) },
+    '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, onBeforeUnmount() {} },
     'vue-i18n': { useI18n: () => ({ t: key => key }) },
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm: api.confirm || (async () => {}), prompt: api.prompt || (async () => ({ value: '7' })) } },

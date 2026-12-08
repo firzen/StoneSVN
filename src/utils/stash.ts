@@ -85,3 +85,26 @@ export function createStashId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
   return `stash-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
+
+// Old-side edit ranges identify staged edits belonging to the selected hunks.
+export function selectedStashRanges(files: StashFile[], selected: Set<string>): { path: string; ranges: [number, number][] }[] {
+  return files.flatMap(file => {
+    const ranges: [number, number][] = []
+    for (const hunk of file.hunks.filter(hunk => selected.has(hunk.id))) {
+      const old = /^@@ -(\d+)(?:,(\d+))?/.exec(hunk.header)
+      let line = Number(old?.[1] || 0) + (old?.[2] === '0' ? 1 : 0)
+      for (const value of hunk.lines) {
+        if (value.startsWith('-')) { ranges.push([line, 1]); line += 1 }
+        else if (value.startsWith('+')) { ranges.push([line - 1, 0]) }
+        else if (value.startsWith(' ')) line += 1
+      }
+    }
+    const merged: [number, number][] = []
+    for (const range of ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
+      const previous = merged[merged.length - 1]
+      if (previous && range[0] <= previous[0] + previous[1]) previous[1] = Math.max(previous[1], range[0] + range[1] - previous[0])
+      else merged.push([...range])
+    }
+    return merged.length ? [{ path: file.path, ranges: merged }] : []
+  })
+}

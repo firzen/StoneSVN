@@ -88,7 +88,9 @@ async function main() {
             || await page.locator('.incoming-badge:not(.conflict-badge)').textContent() !== '2') {
             throw new Error(`Missing documentation toolbar badges for ${lang}/${theme}`)
           }
-          const actual = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.locale.value)
+          const kind = await page.evaluate(async () => (await import('/src/stores/workspace.ts')).useWorkspaceStore(document.querySelector('#app').__vue_app__.config.globalProperties.$pinia).repositoryKind)
+        if (kind !== 'svn') throw new Error('Documentation capture must stay in the fictional SVN workspace')
+        const actual = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.locale.value)
           if (actual !== locale) throw new Error(`Wrong screenshot locale: ${actual}`)
           const otherFile = page.locator('.workspace-files .file-item').filter({ has: page.locator('.file-path[title="docs/user-guide.md"]') })
           await otherFile.locator('.open-file-button').click()

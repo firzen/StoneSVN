@@ -2,12 +2,12 @@ import { computed, reactive } from 'vue'
 import { svnIncomingState } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useSettings } from '@/composables/useSettings'
-import type { SvnLogEntry } from '@/types'
+import type { Revision, SvnLogEntry } from '@/types'
 
 export const incomingCheckIntervalMs = 30_000
 type CheckState = {
   status: 'unchecked' | 'checking' | 'ready' | 'failed'
-  revision: number
+  revision: Revision
   logs: SvnLogEntry[]
   total: number | null
   checkedAt: number

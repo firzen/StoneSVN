@@ -10,13 +10,14 @@ const flush = async () => { await vue.nextTick(); await Promise.resolve(); await
 const detail = fields => ({ text: false, property: true, tree: false, operation: 'update', reason: '', action: '', directory: false, working: null, local: null, base: null, incoming: null,
   properties: [{ name: 'demo:label', local: 'local', base: 'base', incoming: 'incoming', incoming_known: true }], rejection: null, unavailable: [], token: 'review-token', ...fields })
 function harness(api = {}) {
-  const props = vue.reactive({ workspace: '/wc', file: 'property.txt', diff: '' })
+  const props = vue.reactive({ workspace: '/wc', file: 'property.txt', diff: '', repositoryKind: api.repositoryKind })
   const store = vue.reactive({ currentPath: '/wc', operationBusy: false, statusIsStale: false, setOperationBusy(value) { this.operationBusy = value } })
   const calls = [], messages = []
   const mocks = {
     vue, 'vue-i18n': { useI18n: () => ({ t: key => key }) },
     'element-plus/es/components/message/index': { ElMessage: { success: m => messages.push(['success', m]), error: m => messages.push(['error', m]) } },
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm: api.confirm || (async () => {}) } },
+    '@/api/git': { gitConflictDetails: async () => { if (api.repositoryKind !== 'git') throw new Error('Unexpected Git operation'); return detail(api.fields) }, gitApplyConflict: async (...args) => { if (api.repositoryKind !== 'git') throw new Error('Unexpected Git operation'); calls.push(args) } },
     '@/api/svn': {
       svnConflictDetails: api.details || (async () => detail(api.fields)),
       svnApplyConflict: async (...args) => { calls.push(args); if (api.apply) await api.apply(...args) },

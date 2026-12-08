@@ -1,5 +1,6 @@
+import { repositoryKind, repositoryRoot } from '@/api/git'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { svnStatus, svnInfo, svnLocalRevision } from '@/api/svn'
+import { svnStatus, svnInfo, svnLocalRevision, registerRepository, repositoryState } from '@/api/svn'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useIncomingUpdates } from '@/composables/useIncomingUpdates'
 import { useSettings } from '@/composables/useSettings'
@@ -43,7 +44,7 @@ function toSvnInfoMetadata(info: SvnInfo): SvnInfoMetadata {
 }
 
 async function loadWorkspaceInfo(path: string, isCurrent: () => boolean): Promise<SvnInfo | null> {
-  const cachedMetadata = getCachedSvnInfoMetadata(path)
+  const cachedMetadata = useWorkspaceStore().repositoryKind === 'git' ? null : getCachedSvnInfoMetadata(path)
   const freshMetadataRequest = cachedMetadata ? null : svnInfo(path)
   const [revision, freshInfo] = await Promise.all([
     svnLocalRevision(path),
@@ -54,7 +55,7 @@ async function loadWorkspaceInfo(path: string, isCurrent: () => boolean): Promis
 
   const metadata = cachedMetadata || (freshInfo ? toSvnInfoMetadata(freshInfo) : null)
   if (!metadata) throw new Error('无法获取 SVN 工作区元信息')
-  if (!cachedMetadata && freshInfo) cacheSvnInfoMetadata(path, metadata)
+  if (useWorkspaceStore().repositoryKind === 'svn' && !cachedMetadata && freshInfo) cacheSvnInfoMetadata(path, metadata)
 
   return { ...metadata, revision }
 }
@@ -75,6 +76,7 @@ export function useWorkspace() {
 
   async function performLoadWorkspace(path: string): Promise<boolean> {
     const generation = ++workspaceRequestGeneration
+    const previousKind = workspaceStore.repositoryKind
     const previousPath = workspaceStore.currentPath
     const previousStatusList = workspaceStore.statusList
     const previousSvnInfo = workspaceStore.svnInfo
@@ -90,18 +92,29 @@ export function useWorkspace() {
     workspaceStore.setError(null)
 
     // 提前设置 currentPath，让依赖工作区路径的视图尽早切换。
+    workspaceStore.repositoryKind = 'detecting'
     workspaceStore.setCurrentPath(path, false)
     workspaceStore.setStatusList(snapshot?.statusList || [])
     workspaceStore.setSvnInfo(snapshot?.svnInfo || null)
     workspaceStore.setStatusIsStale(true)
 
-    const statusRequest = svnStatus(path)
-    // Convert the eager metadata request into a fulfilled result so a status
-    // failure cannot leave a second rejected promise unobserved.
-    const infoRequest = requestWorkspaceInfo(path, isCurrent)
-    loadFilterRules(workspaceStore, isCurrent)
-
     try {
+      const kind = await repositoryKind(path)
+      if (!isCurrent()) return false
+      if (kind === 'git') {
+        const detectedRoot = await repositoryRoot(path)
+        if (!isCurrent()) return false
+        path = detectedRoot
+        workspaceStore.setCurrentPath(path, false)
+      }
+      workspaceStore.repositoryKind = kind
+      registerRepository?.(path, kind)
+      const statusRequest = svnStatus(path)
+      // Convert the eager metadata request into a fulfilled result so a status
+      // failure cannot leave a second rejected promise unobserved.
+      const infoRequest = requestWorkspaceInfo(path, isCurrent)
+      loadFilterRules(workspaceStore, isCurrent)
+
       // Keep raw status private until filtering has completed.
       const status = await statusRequest
       if (!isCurrent()) return false
@@ -112,15 +125,19 @@ export function useWorkspace() {
       if (!isCurrent() || !info) return false
       const filteredStatus = await filterByGitignoreAsync(status, workspaceStore.gitignorePatterns)
       if (!isCurrent()) return false
+      const state = await repositoryState?.(path)
+      if (!isCurrent()) return false
+      workspaceStore.gitState = state || null
       workspaceStore.setStatusList(filteredStatus)
       workspaceStore.setSvnInfo(info)
       workspaceStore.setStatusIsStale(false)
-      cacheWorkspaceSnapshot(path, filteredStatus, info, useSettings().settings.gitignoreEnabled, useSettings().settings.filterRules ?? '.gitignore')
+      if (workspaceStore.repositoryKind === 'svn') cacheWorkspaceSnapshot(path, filteredStatus, info, useSettings().settings.gitignoreEnabled, useSettings().settings.filterRules ?? '.gitignore')
       workspaceStore.rememberWorkspace(path)
       return true
     } catch (err) {
       if (!isCurrent()) return false
 
+      workspaceStore.repositoryKind = previousKind === 'detecting' ? 'svn' : previousKind
       if (snapshot) {
         workspaceStore.setStatusList(snapshot.statusList)
         workspaceStore.setSvnInfo(snapshot.svnInfo)
@@ -183,10 +200,13 @@ export function useWorkspace() {
       if (!isCurrent() || !info) return false
       const filteredStatus = await filterByGitignoreAsync(status, workspaceStore.gitignorePatterns)
       if (!isCurrent()) return false
+      const state = await repositoryState?.(path)
+      if (!isCurrent()) return false
+      workspaceStore.gitState = state || null
       workspaceStore.setStatusList(filteredStatus)
       workspaceStore.setSvnInfo(info)
       workspaceStore.setStatusIsStale(false)
-      cacheWorkspaceSnapshot(path, filteredStatus, info, useSettings().settings.gitignoreEnabled, useSettings().settings.filterRules ?? '.gitignore')
+      if (workspaceStore.repositoryKind === 'svn') cacheWorkspaceSnapshot(path, filteredStatus, info, useSettings().settings.gitignoreEnabled, useSettings().settings.filterRules ?? '.gitignore')
       return true
     } catch (err) {
       if (!isCurrent()) return false

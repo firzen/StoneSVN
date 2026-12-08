@@ -16,6 +16,8 @@ StoneSVN 是 [OrcaSVN](https://github.com/wustites/OrcaSVN) 的分支（fork）�
 
 当前源码的开发界面，2026-10-18 更新，包含当日工作台样式与项目入口调整；使用虚构项目、路径和差异数据，不含真实仓库或个人信息。[深色主题](docs/images/screenshots/zh-CN-workspace-dark.png)。
 
+Git 工作区支持选中文件提交并上传、fetch/merge 更新、冲突恢复和按需 Git 运行时。详见 [Git 工作区及首版限制](docs/git-support.zh-CN.md)。
+
 ## 主要特性
 
 - **跨平台、开源**：Windows、macOS、Linux 使用同一套工作台，源码采用 MIT 许可证；支持简体中文、繁体中文、英语、日语、韩语和浅色／深色主题。
@@ -125,7 +127,7 @@ npm run check
 
 详细环境配置和常见问题见 [SETUP.md](SETUP.zh-CN.md)，贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.zh-CN.md)。
 
-当前正式版本为 **1.6.0**，更新内容见 [发布说明](docs/releases/v1.6.0.zh-CN.md)。正式发布步骤见 [发布流程](docs/releasing.zh-CN.md)，候选版本见 [预发布说明](docs/prerelease.zh-CN.md)，与 v0.6.2 的性能对照及测量边界见 [性能基准](docs/workspace-startup-benchmark.zh-CN.md)。
+当前正式版本为 **1.7.0**，更新内容见 [发布说明](docs/releases/v1.7.0.zh-CN.md)。正式发布步骤见 [发布流程](docs/releasing.zh-CN.md)，候选版本见 [预发布说明](docs/prerelease.zh-CN.md)，与 v0.6.2 的性能对照及测量边界见 [性能基准](docs/workspace-startup-benchmark.zh-CN.md)。
 
 ## 项目结构
 

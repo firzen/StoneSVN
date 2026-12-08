@@ -1,6 +1,37 @@
-import { invoke } from '@tauri-apps/api/core'
-import { invokeWithConnectionPrompt } from './connection'
-import type { UpdateResult, CommandResult, SvnStatus, SvnLogEntry, SvnInfo, SvnAuthUser, DiffResult, FilePreviewResult, BlameLine, StashUnversionedEntry } from '@/types'
+import { invoke as invokeNative } from '@tauri-apps/api/core'
+import { invokeWithConnectionPrompt as invokeSvnWithConnectionPrompt } from './connection'
+import type { Revision, UpdateResult, CommandResult, SvnStatus, SvnLogEntry, SvnInfo, SvnAuthUser, DiffResult, FilePreviewResult, BlameLine, StashUnversionedEntry } from '@/types'
+
+const repositoryKinds = new Map<string, 'svn' | 'git'>()
+let gitReady: Promise<unknown> | null = null
+export function registerRepository(path: string, kind: 'svn' | 'git') { repositoryKinds.set(path, kind) }
+export function isGitRepository(path: string): boolean { return repositoryKinds.get(path) === 'git' }
+function gitTarget(args: Record<string, unknown>): string | null {
+  const path = (args.workspacePath || args.path || args.target) as string | undefined
+  return path && isGitRepository(path) ? path : null
+}
+async function invokeRepository<T>(command: string, args: Record<string, unknown>, interactive: boolean): Promise<T> {
+  const path = (command.startsWith('svn_') || command === 'repository_state') ? gitTarget(args) : null
+  if (!path) return interactive ? invokeSvnWithConnectionPrompt<T>(command, args) : invokeNative<T>(command, args)
+  if (!gitReady) {
+    let executable = ''
+    try { executable = localStorage.getItem('stonesvn-git-executable') || '' } catch { /* Optional preference. */ }
+    gitReady = invokeNative('git_configure', { executable: executable || null }).catch(error => {
+      if (String(error).includes('GIT_RUNTIME_REQUIRED') && typeof window !== 'undefined') {
+        return new Promise<void>((resolve, reject) => {
+          window.dispatchEvent(new CustomEvent('stonesvn-git-runtime-required', { detail: {
+            path, resume: () => resolve(), cancel: () => { void invokeNative('git_runtime_cancel').catch(() => {}); reject('STONE_SVN_OPERATION_CANCELLED') },
+          } }))
+        })
+      }
+      throw error
+    }).catch(error => { gitReady = null; throw error })
+  }
+  await gitReady
+  return invokeNative<T>('git_workspace_command', { command, args })
+}
+function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> { return invokeRepository(command, args, false) }
+function invokeWithConnectionPrompt<T>(command: string, args: Record<string, unknown> = {}): Promise<T> { return invokeRepository(command, args, true) }
 
 export interface SvnRuntimeInfo {
   version: string
@@ -20,6 +51,7 @@ export async function configureSvnServerSecurity(server: string, legacyTls: bool
 
 async function checkConnection(target: string, operation?: SvnOperationOptions): Promise<void> {
   operation?.onReady()
+  if (isGitRepository(target)) return
   await invokeWithConnectionPrompt('svn_connection_info', { target, operationId: operation?.operationId })
 }
 
@@ -31,17 +63,22 @@ export interface SvnOperationOptions {
 export async function svnCheckout(
   url: string,
   path: string,
-  revision?: number,
+  revision?: Revision,
   operation?: SvnOperationOptions,
+  protocol?: 'svn' | 'git',
 ): Promise<CommandResult> {
+  if (protocol === 'git') {
+    registerRepository(path, 'git'); operation?.onReady()
+    return invoke<CommandResult>('svn_checkout', { url, path, operationId: operation?.operationId })
+  }
   await checkConnection(url, operation)
   return invoke<CommandResult>('svn_checkout', { url, path, revision, operationId: operation?.operationId })
 }
 
-export async function svnUpdate(path: string, revision?: number, operation?: SvnOperationOptions): Promise<UpdateResult> {
+export async function svnUpdate(path: string, revision?: Revision, operation?: SvnOperationOptions, action?: string): Promise<UpdateResult> {
   if (operation) {
     await checkConnection(path, operation)
-    return invoke<UpdateResult>('svn_update', { path, revision, operationId: operation.operationId })
+    return invoke<UpdateResult>('svn_update', { path, revision, action, operationId: operation.operationId })
   }
   return invokeWithConnectionPrompt<UpdateResult>('svn_update', { path, revision })
 }
@@ -64,8 +101,8 @@ export async function svnStatus(path: string, force = false): Promise<SvnStatus[
 export async function svnLog(
   path: string,
   limit?: number,
-  startRev?: number,
-  endRev?: number,
+  startRev?: Revision,
+  endRev?: Revision,
   keyword?: string,
   author?: string,
   dateFrom?: string,
@@ -74,7 +111,7 @@ export async function svnLog(
   return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_log', { path, limit, startRev, endRev, keyword, author, dateFrom, dateTo })
 }
 
-export async function svnFileLog(path: string, file: string, limit: number, startRev?: number): Promise<SvnLogEntry[]> {
+export async function svnFileLog(path: string, file: string, limit: number, startRev?: Revision): Promise<SvnLogEntry[]> {
   return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_log', { path, file, limit, startRev })
 }
 
@@ -86,15 +123,15 @@ export async function svnInfo(path: string): Promise<SvnInfo> {
   return invoke<SvnInfo>('svn_info', { path })
 }
 
-export async function svnLocalRevision(path: string): Promise<number> {
-  return invoke<number>('svn_local_revision', { path })
+export async function svnLocalRevision(path: string): Promise<Revision> {
+  return invoke<Revision>('svn_local_revision', { path })
 }
 
 export async function svnIncomingLogs(path: string, limit?: number): Promise<SvnLogEntry[]> {
   return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_incoming_logs', { path, limit })
 }
 
-export interface IncomingState { revision: number; logs: SvnLogEntry[]; total: number }
+export interface IncomingState { revision: Revision; logs: SvnLogEntry[]; total: number }
 
 export async function svnIncomingState(path: string, limit?: number, interactive = true): Promise<IncomingState> {
   return interactive
@@ -109,8 +146,8 @@ export async function svnRemoteInfo(path: string): Promise<SvnInfo> {
 export async function svnDiff(
   workspacePath: string,
   file: string,
-  oldRev?: number,
-  newRev?: number
+  oldRev?: Revision,
+  newRev?: Revision
 ): Promise<DiffResult> {
   return invokeWithConnectionPrompt<DiffResult>('svn_diff', { workspacePath, file, oldRev, newRev })
 }
@@ -126,8 +163,8 @@ export async function svnApplyPatch(
 export async function svnFilePreview(
   workspacePath: string,
   file: string,
-  oldRev?: number,
-  newRev?: number,
+  oldRev?: Revision,
+  newRev?: Revision,
 ): Promise<FilePreviewResult> {
   return invokeWithConnectionPrompt<FilePreviewResult>('svn_file_preview', { workspacePath, file, oldRev, newRev })
 }
@@ -140,7 +177,7 @@ export async function svnBlame(workspacePath: string, file: string): Promise<Bla
   return invokeWithConnectionPrompt<BlameLine[]>('svn_blame', { workspacePath, file })
 }
 
-export async function svnExportRevision(path: string, revision: number, destination: string): Promise<void> {
+export async function svnExportRevision(path: string, revision: Revision, destination: string): Promise<void> {
   return invokeWithConnectionPrompt<void>('svn_export_revision', { path, revision, destination })
 }
 
@@ -160,7 +197,7 @@ export async function svnDelete(path: string, files: string[]): Promise<CommandR
   return invoke<CommandResult>('svn_delete', { path, files })
 }
 
-export async function svnRestoreFileRevision(path: string, file: string, revision: number): Promise<CommandResult> {
+export async function svnRestoreFileRevision(path: string, file: string, revision: Revision): Promise<CommandResult> {
   return invokeWithConnectionPrompt<CommandResult>('svn_restore_file_revision', { path, file, revision })
 }
 
@@ -266,6 +303,15 @@ export async function svnApplyConflict(workspacePath: string, file: string, reso
 
 export interface RepositoryEntry { url: string; name: string; is_directory: boolean }
 
-export async function svnBrowseEntries(url: string, revision?: number): Promise<RepositoryEntry[]> {
+export async function svnBrowseEntries(url: string, revision?: Revision): Promise<RepositoryEntry[]> {
   return invokeWithConnectionPrompt<RepositoryEntry[]>('svn_browse_entries', { url, revision })
 }
+
+export async function repositoryState(path: string): Promise<import('./git').GitSnapshot['state'] | null> {
+  return isGitRepository(path) ? invoke('repository_state', { path }) : null
+}
+
+export const prepareGitStash = (path: string, selection: { path: string; ranges: [number, number][] }[]) =>
+  invoke<{ patch: string; token: string }>('svn_stash_prepare', { path, selection })
+export const applyGitStash = (path: string, patch: string, index: { patch: string; token: string }, reverse = false) =>
+  invoke<CommandResult>('svn_stash_apply', { path, patch, index, reverse })

@@ -13,6 +13,7 @@ function harness(checkout) {
     vue,
     'vue-router': { useRouter: () => ({ push: route => routes.push(route) }), onBeforeRouteLeave: fn => { guard = fn } },
     'vue-i18n': { useI18n: () => ({ t: key => key === 'common.error' ? '错误' : key }) },
+    '@/composables/useWorkspace': { useWorkspace: () => ({ loadWorkspace: async path => { store.setCurrentPath(path); return true } }) },
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/api/svn': { svnCheckout: (...args) => { calls.push(args); return checkout(...args) } },
     '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined) }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },

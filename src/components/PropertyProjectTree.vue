@@ -49,6 +49,7 @@ import { getStatusClass, getStatusLabelKey } from '@/composables/useSvnStatus'
 import { buildPropertyTreeDescendantStatuses, propertyTreeStatuses, propertyTreeStatus, statusSymbol } from '@/utils/propertyTreeStatus'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { propertyTree as tree, canExpandPropertyEntry, type PropertyTreeRow } from '@/composables/usePropertyTree'
+import { gitRepositorySettingsDrafts } from '@/utils/gitRepositorySettingsDrafts'
 import { propertyDrafts, propertyDraftKey } from '@/utils/propertyDrafts'
 import VirtualViewport from '@/components/VirtualViewport.vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
@@ -57,7 +58,7 @@ import { workspaceSearch } from '@/api/svn'
 import type { WorkspaceChild } from '@/types'
 
 const props = defineProps<{ workspace: string }>()
-const emit = defineEmits<{ refresh: [] }>()
+const emit = defineEmits<{ refresh: []; select: [entry: WorkspaceChild] }>()
 const { t } = useI18n()
 const store = useWorkspaceStore()
 const viewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
@@ -107,6 +108,7 @@ function statusTitle(row: PropertyTreeRow, status: string) {
 }
 const selected = (row: PropertyTreeRow) => row.type === 'entry' && store.currentPath === row.workspace && tree.project(row.workspace).selected === row.path
 function hasDraft(row: PropertyTreeRow) {
+  if (row.path === '.' && gitRepositorySettingsDrafts.has(row.workspace)) return true
   if (propertyDrafts.has(propertyDraftKey(row.workspace, row.path))) return true
   return row.directory && [...propertyDrafts.keys()].some(key => {
     const [workspace, path] = JSON.parse(key)
@@ -116,6 +118,7 @@ function hasDraft(row: PropertyTreeRow) {
 function choose(row: PropertyTreeRow) {
   if (row.type !== 'entry' || store.operationBusy) return
   tree.select(row.workspace, row.path)
+  emit('select', row)
 }
 function toggle(row: PropertyTreeRow) {
   if (!store.operationBusy && canToggle(row)) void tree.toggle(row.workspace, row.path)

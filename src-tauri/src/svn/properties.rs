@@ -78,7 +78,7 @@ pub fn workspace_children(
             .file_name()
             .into_string()
             .map_err(|_| SvnError::CommandFailed("File name is not valid UTF-8".into()))?;
-        if name.eq_ignore_ascii_case(".svn") {
+        if name.eq_ignore_ascii_case(".svn") || name.eq_ignore_ascii_case(".git") {
             continue;
         }
         // Directory links use folder icons but remain leaves to avoid cycles

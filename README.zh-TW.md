@@ -12,7 +12,9 @@ StoneSVN 是 [OrcaSVN](https://github.com/wustites/OrcaSVN) 的分支（fork）�
 
 目前原始碼的開發介面，於 2026-10-18 擷取；專案、路徑與差異皆為虛構資料，不含真實儲存庫或個人資訊。[深色主題](docs/images/screenshots/zh-TW-workspace-dark.png)。
 
-目前正式版本為 **1.6.0**，更新內容見[發布說明](docs/releases/v1.6.0.md)。
+目前正式版本為 **1.7.0**，更新內容見[發布說明](docs/releases/v1.7.0.md)。
+
+支援 Git 工作區、選取檔案提交與上傳、更新保護、衝突復原及按需 Git 執行環境。詳見 [Git 支援與限制](docs/git-support.md)。
 
 ## 核心功能
 

@@ -12,10 +12,11 @@
               <el-icon><Refresh /></el-icon>
               {{ $t('update.check') }}
             </el-button>
-            <el-button type="primary" size="small" @click="doUpdate" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy">
+            <el-button type="primary" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy">
               <el-icon><RefreshRight /></el-icon>
-              {{ $t('common.update') }}
+              {{ $t(gitRecovery ? 'git.continue' : 'common.update') }}
             </el-button>
+            <el-button v-if="gitRecovery" size="small" :disabled="updating || workspaceStore.operationBusy" @click="doUpdate('abort')">{{ $t('git.abort') }}</el-button>
           </div>
         </div>
       </template>
@@ -23,7 +24,7 @@
       <el-empty v-if="!workspaceStore.currentPath" :description="$t('log.openWorkspaceFirst')" class="empty-workspace" />
 
       <div v-else class="update-content">
-        <SvnOperationProgress :task="operation" />
+        <SvnOperationProgress :task="operation" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
         <div v-if="updating && !operation.state.active" class="update-progress" role="status">{{ $t('common.loading') }}</div>
         <div class="update-navigation">
           <div class="update-tabs" role="tablist" :aria-label="$t('common.update')">
@@ -34,9 +35,9 @@
             </button>
           </div>
           <div class="update-summary" aria-live="polite">
-            <span>{{ $t('update.localRevision') }} <strong>r{{ localRevision || '-' }}</strong></span>
+            <span>{{ $t('update.localRevision') }} <strong>{{ revisionText(localRevision) }}</strong></span>
             <span aria-hidden="true">→</span>
-            <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' ? `r${remoteRevision}` : '—' }}</strong></span>
+            <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' ? revisionText(remoteRevision) : '—' }}</strong></span>
           </div>
         </div>
         <div id="update-panel" class="update-panel" role="tabpanel" :aria-labelledby="`update-tab-${activeTab}`">
@@ -49,7 +50,7 @@
                   stripe highlight-current-row :current-row-key="selectedIncoming?.revision" height="100%"
                   @row-click="selectIncomingRevision" :row-style="{ cursor: 'pointer' }">
                   <el-table-column :label="$t('log.revision')" width="90" align="center">
-                    <template #default="{ row }"><button type="button" class="revision-link" @click.stop="selectIncomingRevision(row)"><el-tag type="primary" size="small" effect="plain">r{{ row.revision }}</el-tag></button></template>
+                    <template #default="{ row }"><button type="button" class="revision-link" @click.stop="selectIncomingRevision(row)"><el-tag type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag></button></template>
                   </el-table-column>
                   <el-table-column prop="author" :label="$t('log.author')" width="130" show-overflow-tooltip>
                     <template #default="{ row }"><span class="version-meta"><el-icon><User /></el-icon>{{ row.author }}</span></template>
@@ -65,7 +66,7 @@
               </div>
               <div class="incoming-files-heading">
                 <strong>{{ $t('log.changedFiles') }}</strong>
-                <span v-if="selectedIncoming">r{{ selectedIncoming.revision }} · {{ $t('update.changedItems', { count: incomingRows.length }) }}</span>
+                <span v-if="selectedIncoming">{{ revisionText(selectedIncoming.revision) }} · {{ $t('update.changedItems', { count: incomingRows.length }) }}</span>
               </div>
               <UpdateFileList v-if="selectedIncoming" :key="selectedIncoming.revision" :rows="incomingRows" :empty-text="$t('common.noData')" @diff="viewIncomingDiff" />
             </template>
@@ -76,8 +77,8 @@
           </template>
           <template v-else>
             <div class="result-summary" role="status" :class="{ 'has-conflicts': hasUpdateConflicts }">
-              <strong>{{ $t(hasUpdateConflicts ? 'update.completedConflicts' : 'update.completed') }}</strong>
-              <span>r{{ updateStartRevision }} → r{{ updateEndRevision || '—' }}</span>
+              <strong>{{ $t(updateAborted ? 'git.updateAborted' : hasUpdateConflicts ? 'update.completedConflicts' : 'update.completed') }}</strong>
+              <span>{{ revisionText(updateStartRevision) }} → {{ revisionText(updateEndRevision) }}</span>
               <time v-if="completedAt" :datetime="completedAt">{{ formatDate(completedAt) }}</time>
             </div>
             <el-alert v-if="updateWarning" class="result-warning" :title="$t('update.resultFailed')" :description="updateWarning" type="warning" :closable="false" />
@@ -97,12 +98,14 @@ import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperati
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { svnUpdate } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { useIncomingUpdates } from '@/composables/useIncomingUpdates'
-import type { SvnLogEntry, UpdatedFile } from '@/types'
+import { revisionText } from '@/utils/revision'
+import type { Revision, SvnLogEntry, UpdatedFile } from '@/types'
 import UpdateFileList from '@/components/UpdateFileList.vue'
 
 const router = useRouter()
@@ -114,31 +117,34 @@ const incoming = useIncomingUpdates()
 
 const loading = computed(() => checkState.value === 'checking')
 const updating = ref(false)
+const gitRecovery = computed(() => workspaceStore.repositoryKind === 'git' ? workspaceStore.gitState?.update : null)
 const updatedFiles = ref<UpdatedFile[]>([])
 const updateCompleted = ref(false)
+const updateAborted = ref(false)
 const updateWarning = ref('')
 const activeTab = ref('incoming')
 const completedAt = ref('')
-const updateStartRevision = ref(0)
-const updateEndRevision = ref(0)
+const updateStartRevision = ref<Revision>(0)
+const updateEndRevision = ref<Revision>(0)
 const updateOutput = ref('')
 const hasUpdateConflicts = computed(() => updatedFiles.value.some(file => file.action === 'C'))
 const visibleTabs = computed(() => [
   { key: 'incoming', label: t('update.incomingTitle'), count: incoming.state.value?.total ?? '—' },
   ...(updateCompleted.value ? [{ key: 'result', label: t('update.updatedTitle'), count: updateWarning.value ? '—' : updatedFiles.value.length }] : []),
 ])
-const selectedIncomingRevision = ref<number | null>(null)
+const selectedIncomingRevision = ref<Revision | null>(null)
 const selectedIncoming = computed(() => incomingLogs.value.find(log => log.revision === selectedIncomingRevision.value) || incomingLogs.value[0] || null)
 const selectIncomingRevision = (entry: SvnLogEntry) => { selectedIncomingRevision.value = entry.revision }
 const actionStatus = (action: string) => ({ A: 'added', M: 'modified', D: 'deleted', R: 'replaced', C: 'conflicted' } as Record<string, string>)[action] || 'unknown'
 const incomingRows = computed(() => (selectedIncoming.value?.changed_paths || []).map(file => ({ path: file.path, status: actionStatus(file.action) })))
 const viewIncomingDiff = (row: { path: string }) => {
   const entry = selectedIncoming.value
+  if (entry && workspaceStore.repositoryKind === 'git') { router.push({ name: 'diff', query: { path: row.path, revision: String(entry.revision) } }); return }
   const repositoryRoot = workspaceStore.svnInfo?.repository_root?.replace(/\/$/, '')
   if (!entry || !repositoryRoot) return
   const file = entry.changed_paths.find(file => file.path === row.path)
   if (!file) return
-  const pegRevision = file.action === 'D' ? Math.max(0, entry.revision - 1) : entry.revision
+  const pegRevision = file.action === 'D' ? typeof entry.revision === 'number' ? Math.max(0, entry.revision - 1) : entry.revision : entry.revision
   const repositoryPath = row.path.startsWith('/') ? row.path : `/${row.path}`
   router.push({ name: 'diff', query: { path: `${repositoryRoot}${repositoryPath}@${pegRevision}`, revision: String(entry.revision) } })
 }
@@ -188,7 +194,19 @@ const loadUpdateState = async (force = false, localAlreadyRefreshed = false) => 
   }
 }
 
-const doUpdate = async () => {
+const clearUpdateResult = () => {
+  updatedFiles.value = []
+  updateCompleted.value = false
+  updateAborted.value = false
+  updateWarning.value = ''
+  activeTab.value = 'incoming'
+  completedAt.value = ''
+  updateOutput.value = ''
+  updateStartRevision.value = 0
+  updateEndRevision.value = 0
+}
+
+const doUpdate = async (action?: 'abort') => {
   if (!workspaceStore.currentPath || workspaceStore.operationBusy) return
   const requestedPath = workspaceStore.currentPath
   incoming.invalidate(requestedPath)
@@ -196,10 +214,18 @@ const doUpdate = async () => {
   updating.value = true
   workspaceStore.setOperationBusy(true)
   try {
-    const result = await operation.run(options => svnUpdate(requestedPath, undefined, options))
+    let recoveryAction: string = action || (gitRecovery.value ? 'continue' : 'start')
+    if (!action && gitRecovery.value && ['restore-applying', 'restore-review'].includes(gitRecovery.value.phase)) {
+      try { await ElMessageBox.confirm(`${t('git.reviewRecovery')}\n${gitRecovery.value.stash || ''}`, t('git.continue'), { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') }) } catch { return }
+      if (workspaceStore.currentPath !== requestedPath) return
+      recoveryAction = 'finish-reviewed'
+    }
+    clearUpdateResult()
+    const result = await operation.run(options => svnUpdate(requestedPath, undefined, options, recoveryAction))
     if (workspaceStore.currentPath !== requestedPath) return
     updateStartRevision.value = startRevision
     updatedFiles.value = result.files
+    updateAborted.value = action === 'abort'
     updateCompleted.value = true
     activeTab.value = 'result'
     completedAt.value = new Date().toISOString()
@@ -214,7 +240,7 @@ const doUpdate = async () => {
     // and the fresh local scan must not be repeated by this background request.
     if (refreshed) void loadUpdateState(true, true)
     if (hasUpdateConflicts.value || updateWarning.value) ElMessage.warning(t(hasUpdateConflicts.value ? 'update.completedConflicts' : 'update.resultFailed'))
-    else ElMessage.success(t('update.completed'))
+    else ElMessage.success(t(updateAborted.value ? 'git.updateAborted' : 'update.completed'))
   } catch (err) {
     if (workspaceStore.currentPath !== requestedPath) return
     const message = operationCancelled(err) ? t('operation.cancelled') : `${t('common.error')}：${err}`
@@ -248,14 +274,7 @@ onDeactivated(() => { isActive = false })
 watch(
   () => workspaceStore.currentPath,
   (path) => {
-    updatedFiles.value = []
-    updateCompleted.value = false
-    updateWarning.value = ''
-    activeTab.value = 'incoming'
-    completedAt.value = ''
-    updateOutput.value = ''
-    updateStartRevision.value = 0
-    updateEndRevision.value = 0
+    clearUpdateResult()
     selectedIncomingRevision.value = null
     if (isActive && path) {
       loadUpdateState()

@@ -67,6 +67,8 @@ function readOrganization(): WorkspaceOrganization {
 export const useWorkspaceStore = defineStore('workspace', () => {
   const organization = ref(readOrganization())
   const currentPath = ref<string | null>(null)
+  const repositoryKind = ref<'svn' | 'git' | 'detecting'>('svn')
+  const gitState = ref<import('@/api/git').GitSnapshot['state'] | null>(null)
   const recentWorkspaces = ref<string[]>(readRecentWorkspaces())
   const svnInfo = ref<SvnInfo | null>(null)
   const statusList = shallowRef<SvnStatus[]>([])
@@ -228,6 +230,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function clearWorkspace() {
     localStorage.removeItem(LAST_WORKSPACE_KEY)
     currentPath.value = null
+    repositoryKind.value = 'svn'
+    gitState.value = null
     svnInfo.value = null
     statusList.value = []
     statusIsStale.value = false
@@ -250,6 +254,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     organization, workspaceName, projectGroup, groupPaths, setWorkspaceName, saveGroup, removeGroup, moveGroup, toggleGroup, assignGroup,
     currentPath,
+    repositoryKind,
+    gitState,
     recentWorkspaces,
     projectSummaries,
     commitDrafts,

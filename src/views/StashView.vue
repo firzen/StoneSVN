@@ -178,11 +178,11 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { save } from '@tauri-apps/plugin-dialog'
 import { writeTextFile } from '@tauri-apps/plugin-fs'
-import { deleteUnversioned, readUnversionedFiles, restoreUnversionedFiles, svnApplyPatch, svnDiff } from '@/api/svn'
+import { prepareGitStash, applyGitStash, isGitRepository, deleteUnversioned, readUnversionedFiles, restoreUnversionedFiles, svnApplyPatch, svnDiff } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useStashStore } from '@/stores/stash'
 import { useWorkspace } from '@/composables/useWorkspace'
-import { buildPatch, createStashId, parseUnifiedDiffFiles } from '@/utils/stash'
+import { buildPatch, createStashId, parseUnifiedDiffFiles, selectedStashRanges } from '@/utils/stash'
 import type { StashEntry, StashFile, StashUnversionedEntry } from '@/types'
 import { Archive, CopyDocument, Delete, Document, Download, List, MoreFilled, Plus, Refresh } from '@/components/icons/materialIcons'
 
@@ -299,7 +299,11 @@ const createStash = async () => {
   }
 
   let capturedUnversioned
+  let gitIndex
   try {
+    if (patch && isGitRepository(workspacePath)) {
+      gitIndex = await prepareGitStash(workspacePath, selectedStashRanges(diffFiles.value, new Set(selectedHunks.value)))
+    }
     capturedUnversioned = selectedUnversioned.value.length
       ? await readUnversionedFiles(workspacePath, selectedUnversioned.value)
       : []
@@ -320,6 +324,7 @@ const createStash = async () => {
     ])],
     hunkCount: selectedHunks.value.length,
     unversionedFiles: capturedUnversioned,
+    ...(gitIndex ? { gitIndex } : {}),
   }
 
   creating.value = true
@@ -333,7 +338,10 @@ const createStash = async () => {
   }
 
   try {
-    if (patch) await svnApplyPatch(workspacePath, patch, true)
+    if (patch) {
+      if (gitIndex) await applyGitStash(workspacePath, patch, gitIndex, true)
+      else await svnApplyPatch(workspacePath, patch, true)
+    }
     if (selectedUnversioned.value.length) await deleteUnversioned(workspacePath, selectedUnversioned.value)
     createDialogVisible.value = false
     await refreshStatusAfterMutation()
@@ -355,7 +363,10 @@ const applyEntry = async (entry: StashEntry, removeAfterApply: boolean) => {
   applyingMode.value = removeAfterApply ? 'pop' : 'apply'
   try {
     if (entry.unversionedFiles?.length) await restoreUnversionedFiles(workspacePath, entry.unversionedFiles, true)
-    if (entry.patch) await svnApplyPatch(workspacePath, entry.patch)
+    if (entry.patch) {
+      if (entry.gitIndex && isGitRepository(workspacePath)) await applyGitStash(workspacePath, entry.patch, entry.gitIndex)
+      else await svnApplyPatch(workspacePath, entry.patch)
+    }
     if (entry.unversionedFiles?.length) await restoreUnversionedFiles(workspacePath, entry.unversionedFiles)
     if (removeAfterApply) stashStore.removeEntry(entry.id)
     await refreshStatusAfterMutation()

@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(fs.readFileSync('src/utils/stash.ts', 'utf8'
 }).outputText
 const context = { exports: {}, crypto: { randomUUID: () => 'test-id' } }
 vm.runInNewContext(compiled, context)
-const { buildPatch, createStashId, parseUnifiedDiff, parseUnifiedDiffFiles } = context.exports
+const { buildPatch, createStashId, parseUnifiedDiff, parseUnifiedDiffFiles, selectedStashRanges } = context.exports
 
 const diff = [
   'Index: src/example.txt',
@@ -125,4 +125,15 @@ test('a selected directory hunk reverses and reapplies only its own file in a re
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('Git stash index ranges include selected edits and exclude context and other hunks', () => {
+  const file = parseUnifiedDiff('src/example.txt', diff)
+  assert.deepEqual(JSON.parse(JSON.stringify(selectedStashRanges([file], new Set(['src/example.txt::1'])))), [
+    { path: 'src/example.txt', ranges: [[10, 1]] },
+  ])
+  const inserted = parseUnifiedDiff('new.txt', '--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+first\n+second\n')
+  assert.deepEqual(JSON.parse(JSON.stringify(selectedStashRanges([inserted], new Set(['new.txt::0'])))), [
+    { path: 'new.txt', ranges: [[0, 0]] },
+  ])
 })

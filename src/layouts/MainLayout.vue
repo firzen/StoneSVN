@@ -88,6 +88,9 @@
       </div>
     </header>
 
+    <el-dialog :model-value="!!gitSetupPath" :title="$t('git.retryRuntime')" width="560px" append-to-body @close="cancelGitRuntime">
+      <GitRuntimeSetup @ready="resumeGitWorkspace" />
+    </el-dialog>
     <el-dialog v-model="moveDialogOpen" :title="$t('workspace.moveToGroup')" width="360px">
       <p class="move-project-name">{{ movePath ? workspaceStore.workspaceName(movePath) : '' }}</p>
       <el-select v-model="moveGroupId" :aria-label="$t('workspace.moveToGroup')" style="width: 100%">
@@ -161,7 +164,7 @@
           <el-alert v-if="workspaceStore.error" :title="workspaceStore.error" type="error" show-icon :closable="false" />
         </div>
         <div class="route-content">
-          <router-view v-slot="{ Component, route }">
+          <router-view v-if="workspaceStore.repositoryKind !== 'detecting'" v-slot="{ Component, route }">
             <keep-alive :include="cachedViews">
               <component :is="Component" :key="route.path" ref="routeView" />
             </keep-alive>
@@ -174,7 +177,7 @@
       <span>{{ workspaceStore.currentPath || $t('workspace.noWorkspace') }}</span>
       <div>
         <span v-if="workspaceStore.hasChanges">{{ $t('workspace.changeCount', { count: workspaceStore.statusList.length }) }}</span>
-        <span v-if="workspaceStore.svnInfo">r{{ workspaceStore.svnInfo.revision }}</span>
+        <span v-if="workspaceStore.svnInfo">{{ revisionText(workspaceStore.svnInfo.revision) }}</span>
         <button
           v-if="updateState === 'available'"
           type="button"
@@ -193,6 +196,8 @@
 </template>
 
 <script setup lang="ts">
+import { revisionText } from '@/utils/revision'
+import GitRuntimeSetup from '@/components/GitRuntimeSetup.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -228,6 +233,11 @@ const {
   checkForUpdates,
   openReleasePage,
 } = useUpdateCheck()
+const gitSetupPath = ref('')
+const gitChallenge = ref<{ resume: () => void; cancel: () => void } | null>(null)
+const requestGitRuntime = (event: Event) => { const detail = (event as CustomEvent<{ path: string; resume: () => void; cancel: () => void }>).detail; gitChallenge.value = detail; gitSetupPath.value = detail.path }
+const resumeGitWorkspace = () => { const challenge = gitChallenge.value; gitChallenge.value = null; gitSetupPath.value = ''; challenge?.resume() }
+const cancelGitRuntime = () => { const challenge = gitChallenge.value; gitChallenge.value = null; gitSetupPath.value = ''; challenge?.cancel() }
 const routeView = ref<{ refresh?: () => void | Promise<void> } | null>(null)
 const incoming = useIncomingUpdates()
 const workspaceTitle = computed(() => workspaceStore.conflictedCount > 0
@@ -310,7 +320,7 @@ const handleGroupCommand = (id: string, command: string) => {
   } catch (error) { ElMessage.error(String(error)) }
 }
 
-const repositoryRevision = computed(() => workspaceStore.svnInfo ? `r${workspaceStore.svnInfo.revision}` : 'StoneSVN')
+const repositoryRevision = computed(() => workspaceStore.svnInfo ? revisionText(workspaceStore.svnInfo.revision) : 'StoneSVN')
 
 const routeName = computed(() => String(route.name || 'workspace'))
 const currentRouteTitle = computed(() => {
@@ -408,6 +418,7 @@ const refreshStatusSilently = async () => {
 }
 
 onMounted(async () => {
+  window.addEventListener('stonesvn-git-runtime-required', requestGitRuntime)
   window.addEventListener('keydown', handleRefreshShortcut, true)
   window.addEventListener('focus', checkIncomingSilently)
   document.addEventListener('visibilitychange', checkIncomingSilently)
@@ -422,6 +433,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('stonesvn-git-runtime-required', requestGitRuntime)
   window.removeEventListener('keydown', handleRefreshShortcut, true)
   window.removeEventListener('focus', checkIncomingSilently)
   document.removeEventListener('visibilitychange', checkIncomingSilently)
@@ -901,6 +913,10 @@ onUnmounted(() => {
   display: flex;
   min-height: 100%;
   background: transparent;
+}
+
+.route-content :deep(.checkout-view) {
+  flex-direction: column;
 }
 
 .route-content :deep(.checkout-card),

@@ -11,14 +11,15 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => logs, updated = [], warning = null } = {}) {
-  const update = deferred(), refresh = deferred(), calls = [], lifecycle = {}, timers = new Set()
+function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => logs, updated = [], warning = null, updateRequest = async () => {}, confirm = async () => {} } = {}) {
+  const update = deferred(), refresh = deferred(), calls = [], updateArgs = [], lifecycle = {}, timers = new Set()
   const store = vue.reactive({
     currentPath: '/wc', isLoading: true, svnInfo: { revision: 1, repository_root: 'https://svn.example.com/repo' }, statusList: [],
     setError(error) { this.error = error },
     setOperationBusy(value) { this.operationBusy = value },
   })
   const mocks = {
+    'element-plus/es/components/message-box/index': { ElMessageBox: { confirm } },
     vue: {
       ...vue, watch() {}, onUnmounted() {},
       onActivated(fn) { lifecycle.activate = fn },
@@ -42,7 +43,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
     '@/composables/useSvnStatus': {},
     '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
-      svnUpdate: async () => { calls.push('update'); await update.promise; return { files: updated, warning } },
+      svnUpdate: async (...args) => { updateArgs.push(args); calls.push('update'); await update.promise; await updateRequest(); return { files: updated, warning } },
       svnIncomingState: async () => { calls.push('incoming'); const result = await incomingRequest(); return { revision: remoteRevision, logs: [...result], total: result.length } },
     },
   }
@@ -51,7 +52,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
   mocks['@/composables/useIncomingUpdates'] = sharedContext.exports
   // Activation starts the global silent check; settle it before exercising mutations.
   const script = fs.readFileSync('src/views/UpdateView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const code = ts.transpileModule(script + '\nexports.actions = { doUpdate, updating, loadUpdateState, incomingLogs, checkState, incomingMessage, updatedFiles, updateCompleted, viewUpdatedDiff, activeTab, updateEndRevision, hasUpdateConflicts, visibleTabs, selectedIncoming, selectIncomingRevision, incomingRows, viewIncomingDiff };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const code = ts.transpileModule(script + '\nexports.actions = { doUpdate, updating, updateAborted, loadUpdateState, incomingLogs, checkState, incomingMessage, updatedFiles, updateCompleted, viewUpdatedDiff, activeTab, updateEndRevision, hasUpdateConflicts, visibleTabs, selectedIncoming, selectIncomingRevision, incomingRows, viewIncomingDiff };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   const context = {
     exports: {}, require: name => { assert.ok(name in mocks, name); return mocks[name] },
     window: {
@@ -60,7 +61,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
     },
   }
   vm.runInNewContext(code, context)
-  return { ...context.exports.actions, update, refresh, calls, store, lifecycle, timers }
+  return { ...context.exports.actions, update, refresh, calls, updateArgs, store, lifecycle, timers }
 }
 
 test('leaving during an update still refreshes the shared revision and conflict list', async () => {
@@ -273,4 +274,45 @@ test('cancelled update refreshes partial local changes before unlocking and reta
   assert.equal(h.store.operationBusy, false)
   assert.equal(h.updating.value, false)
   assert.equal(h.updateCompleted.value, false)
+})
+
+test('Git recovery continues and aborts through the existing update action and lifecycle', async () => {
+  for (const action of [undefined, 'abort']) {
+    const h = harness();
+    h.store.repositoryKind = 'git'; h.store.gitState = { update: { phase: 'merge' }, pending: null };
+    const pending = h.doUpdate(action);
+    assert.equal(h.updateArgs[0][3], action || 'continue');
+    h.update.resolve(); h.refresh.resolve(); await pending;
+    assert.equal(h.store.operationBusy, false);
+    assert.equal(h.updating.value, false);
+    assert.equal(h.updateAborted.value, action === 'abort');
+  }
+});
+test('ambiguous Git restoration requires confirmation before the shared update action finishes recovery', async () => {
+  const h = harness({ confirm: async () => { throw 'cancel' } });
+  h.store.repositoryKind = 'git'; h.store.gitState = { update: { phase: 'restore-review', stash: 'retained-copy' }, pending: null };
+  await h.doUpdate();
+  assert.equal(h.updateArgs.length, 0);
+  assert.equal(h.store.operationBusy, false);
+  assert.equal(h.updating.value, false);
+});
+
+
+test('a failed second update clears the previous successful result before the request', async () => {
+  let fail = false
+  const h = harness({ updated: [{ path: 'old.txt', action: 'A' }], updateRequest: async () => {
+    if (fail) throw new Error('conflict requires resolution')
+  } })
+  h.update.resolve(); h.refresh.resolve()
+  await h.doUpdate()
+  assert.equal(h.updateCompleted.value, true)
+  assert.equal(h.updatedFiles.value.length, 1)
+  fail = true
+  const retry = h.doUpdate()
+  assert.equal(h.updateCompleted.value, false)
+  assert.equal(h.updatedFiles.value.length, 0)
+  assert.equal(h.activeTab.value, 'incoming')
+  await retry
+  assert.equal(h.updateCompleted.value, false)
+  assert.match(h.store.error, /conflict requires resolution/)
 })

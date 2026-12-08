@@ -13,9 +13,10 @@ function harness(entries, options = {}) {
   const commits = [], opened = [], deletions = []
   const routes = [], reverts = [], previews = [], confirmations = []
   let refreshes = 0
-  const store = vue.reactive({ currentPath: '/wc', statusList: entries, commitDrafts: {}, statusIsStale: false,
+  const store = vue.reactive({ currentPath: '/wc', repositoryKind: options.kind || 'svn', gitState: options.gitState || null, statusList: entries, commitDrafts: {}, statusIsStale: false,
     operationBusy: false, setOperationBusy(value) { this.operationBusy = value } })
   const mocks = {
+    '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, getCurrentInstance() {}, onMounted() {}, onBeforeUnmount() {} },
     'vue-router': { useRouter: () => ({ push(route) { routes.push(route) }, replace() {} }), useRoute: () => ({ query: {} }), onBeforeRouteLeave() {} },
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm: async (...args) => {
@@ -280,3 +281,19 @@ test('cancelled commit keeps message and selection, refreshes partial changes, a
   assert.equal(h.store.operationBusy, false)
   assert.equal(h.loading.value, false)
 })
+
+test('Git untracked files use the original commit selection and commit in one action without SVN add/review', async () => {
+  const h = harness([entry('new.txt', 'unversioned')], { kind: 'git' });
+  h.commitMessage.value = 'new file'; h.selectedFiles.value = ['new.txt'];
+  await h.doCommit();
+  assert.equal(h.commits.length, 1);
+  assert.deepEqual(Array.from(h.commits[0][2]), ['new.txt']);
+  assert.equal(h.refreshes(), 1);
+});
+test('the original commit action retries a recorded Git upload even when the working tree is clean', async () => {
+  const h = harness([], { kind: 'git', gitState: { pending: { base: 'a', commit: 'b', remote: 'origin', target: 'refs/heads/main', files: ['a.txt'] }, update: null } });
+  await h.doCommit();
+  assert.equal(h.commits.length, 1);
+  assert.equal(h.commits[0][2].length, 0);
+  assert.equal(h.store.operationBusy, false);
+});

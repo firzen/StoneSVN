@@ -18,6 +18,7 @@ function harness(source, previous, query = { path: 'file.txt' }) {
     back: () => calls.push('back'), replace: target => calls.push(target),
   }
   const mocks = {
+    '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, onMounted: fn => callbacks.push(fn), onBeforeUnmount: fn => unmounts.push(fn) },
     'vue-router': { useRoute: () => route, useRouter: () => router, onBeforeRouteLeave() {} },
     'vue-i18n': { useI18n: () => ({ t: key => key }) },

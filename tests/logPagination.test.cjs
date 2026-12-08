@@ -13,6 +13,7 @@ function harness(fetch, { save, exportRevision, messages } = {}) {
     setOperationBusy(busy) { this.operationBusy = busy },
   }
   const mocks = {
+    '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, watch() {}, onActivated() {}, onUnmounted() {} },
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/api/svn': {

@@ -40,6 +40,9 @@ export default (async () => {
 `
   window.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (command === 'repository_kind') return 'svn'
+      if (command === 'repository_root') return path
+      if (command === 'git_runtime_info') return null
       if (command === 'workspace_children') {
         const entries = args.directory === '.'
           ? [['src', true], ['docs', true], ['notes', true], ['README.md', false]]
@@ -89,6 +92,7 @@ export default (async () => {
     store.rememberWorkspace(project)
   }
   store.setCurrentPath(path)
+  store.repositoryKind = 'svn'
   store.setSvnInfo(info)
   store.setStatusList(files)
   store.setStatusIsStale(false)

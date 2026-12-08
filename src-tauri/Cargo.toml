@@ -1,6 +1,6 @@
 [package]
 name = "StoneSVN"
-version = "1.6.0"
+version = "1.7.0"
 description = "StoneSVN 客户端"
 authors = [""]
 license = "MIT"
@@ -25,6 +25,11 @@ base64 = "0.22"
 chrono = "0.4"
 serde_json = "1"
 regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"
+fs2 = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }

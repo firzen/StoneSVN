@@ -91,7 +91,7 @@
         >
           <el-table-column prop="revision" :label="$t('log.revision')" width="120" sortable align="center" label-class-name="revision-header">
             <template #default="{ row }">
-              <el-tag type="primary" size="small" effect="plain">r{{ row.revision }}</el-tag>
+              <el-tag type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column prop="author" :label="$t('log.author')" width="180">
@@ -164,7 +164,7 @@
         <div v-if="selectedLog" class="log-detail">
           <el-descriptions :column="1" border class="detail-descriptions">
             <el-descriptions-item :label="$t('log.revision')">
-              <el-tag type="primary" size="small">r{{ selectedLog.revision }}</el-tag>
+              <el-tag type="primary" size="small">{{ revisionText(selectedLog.revision) }}</el-tag>
             </el-descriptions-item>
             <el-descriptions-item :label="$t('log.author')">
               <div class="author-info">
@@ -234,10 +234,11 @@
 </template>
 
 <script setup lang="ts">
+import { revisionText, previousCursor } from '@/utils/revision'
 import { computed, nextTick, onActivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { svnCurrentUser, svnExportRevision, svnLog } from '@/api/svn'
-import type { SvnLogEntry, SvnLogPath } from '@/types'
+import type { Revision, SvnLogEntry, SvnLogPath } from '@/types'
 import { useI18n } from 'vue-i18n'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { useRouter } from 'vue-router'
@@ -256,7 +257,7 @@ const logScroller = ref<HTMLElement | null>(null)
 let requestGeneration = 0
 let authorRequestGeneration = 0
 const pageIndex = ref(0)
-const pageCursors = ref<(number | undefined)[]>([undefined])
+const pageCursors = ref<(Revision | undefined)[]>([undefined])
 const FILTER_RELOAD_DELAY_MS = 250
 let filterReloadTimer: number | undefined
 const dialogVisible = ref(false)
@@ -310,6 +311,7 @@ const cloneLogEntry = (entry: SvnLogEntry): SvnLogEntry => ({
 
 const sortLogEntries = (entries: SvnLogEntry[]) => {
   return [...entries].sort((a, b) => {
+    if (typeof a.revision === 'string' || typeof b.revision === 'string') return 0
     const revisionOrder = b.revision - a.revision
     if (revisionOrder !== 0) return revisionOrder
     return Date.parse(b.date || '') - Date.parse(a.date || '')
@@ -317,7 +319,7 @@ const sortLogEntries = (entries: SvnLogEntry[]) => {
 }
 
 const normalizeLogEntries = (entries: SvnLogEntry[]) => {
-  const seenRevisions = new Set<number>()
+  const seenRevisions = new Set<Revision>()
   const uniqueEntries = entries.filter(entry => {
     if (seenRevisions.has(entry.revision)) return false
     seenRevisions.add(entry.revision)
@@ -326,11 +328,11 @@ const normalizeLogEntries = (entries: SvnLogEntry[]) => {
   return sortLogEntries(uniqueEntries.map(cloneLogEntry))
 }
 
-const getLogCacheKey = (path: string, limit: number | undefined, startRev?: number, endRev?: number, keyword?: string, author?: string, dateFrom?: string, dateTo?: string) => {
+const getLogCacheKey = (path: string, limit: number | undefined, startRev?: Revision, endRev?: Revision, keyword?: string, author?: string, dateFrom?: string, dateTo?: string) => {
   return `${LOG_CACHE_KEY_VERSION}|${path}|${limit}|${startRev ?? ''}|${endRev ?? ''}|${keyword ?? ''}|${author ?? ''}|${dateFrom ?? ''}|${dateTo ?? ''}`
 }
 
-const getCachedLogPage = (path: string, limit: number | undefined, startRev?: number, endRev?: number, keyword?: string, author?: string, dateFrom?: string, dateTo?: string) => {
+const getCachedLogPage = (path: string, limit: number | undefined, startRev?: Revision, endRev?: Revision, keyword?: string, author?: string, dateFrom?: string, dateTo?: string) => {
   const key = getLogCacheKey(path, limit, startRev, endRev, keyword, author, dateFrom, dateTo)
   const cached = logPageCache.get(key)
   if (!cached) return null
@@ -345,8 +347,8 @@ const setCachedLogPage = (
   path: string,
   limit: number | undefined,
   entries: SvnLogEntry[],
-  startRev?: number,
-  endRev?: number,
+  startRev?: Revision,
+  endRev?: Revision,
   keyword?: string,
   author?: string,
   dateFrom?: string,
@@ -463,7 +465,7 @@ const fetchLogPage = async (index: number, refreshCache = false) => {
     logs.value = batch.slice(0, DEFAULT_LOG_PAGE_SIZE)
     hasMore.value = batch.length > DEFAULT_LOG_PAGE_SIZE
     pageIndex.value = index
-    if (hasMore.value) pageCursors.value[index + 1] = logs.value[logs.value.length - 1].revision - 1
+    if (hasMore.value) pageCursors.value[index + 1] = previousCursor(logs.value[logs.value.length - 1].revision)
     await nextTick()
     if (logScroller.value) logScroller.value.scrollTop = 0
   } catch (err) {
@@ -526,7 +528,7 @@ async function exportRevision() {
   try {
     const destination = await selectExportPath({
       title: t('properties.exportDirectory'),
-      defaultPath: `${name}-r${log.revision}`,
+      defaultPath: `${name}-${revisionText(log.revision)}`,
     })
     if (!destination || workspaceStore.currentPath !== workspace) return
     await svnExportRevision(workspace, log.revision, destination)
@@ -545,14 +547,21 @@ const openChangedPathDiff = (row: SvnLogPath) => {
   preserveLogSelection = true
   sessionStorage.setItem('orca_log_selection', String(selectedLog.value.revision))
 
+  if (workspaceStore.repositoryKind === 'git') {
+    const files = selectedLog.value.changed_paths.map(file => file.path)
+    sessionStorage.setItem('orca_diff_files', JSON.stringify({ source: 'log', files, displayNames: files, current: row.path, index: files.indexOf(row.path) }))
+    dialogVisible.value = false
+    router.push({ name: 'diff', query: { path: row.path, revision: String(selectedLog.value.revision) } })
+    return
+  }
   const repositoryRoot = workspaceStore.svnInfo.repository_root.replace(/\/+$/, '')
   const revision = selectedLog.value.revision
   const currentRepoPath = row.path.startsWith('/') ? row.path : `/${row.path}`
-  const currentPegRev = row.action === 'D' ? Math.max(0, revision - 1) : revision
+  const currentPegRev = row.action === 'D' ? typeof revision === 'number' ? Math.max(0, revision - 1) : revision : revision
 
   const allFiles = (selectedLog.value.changed_paths || []).map(p => {
     const repoPath = p.path.startsWith('/') ? p.path : `/${p.path}`
-    const pegRev = p.action === 'D' ? Math.max(0, revision - 1) : revision
+    const pegRev = p.action === 'D' ? typeof revision === 'number' ? Math.max(0, revision - 1) : revision : revision
     return {
       display: repoPath,
       query: `${repositoryRoot}${repoPath}@${pegRev}`,
@@ -615,7 +624,7 @@ const formatDate = (dateStr: string): string => {
   return date.toLocaleString(locale.value)
 }
 
-const projectLogStates = new Map<string, { filters: ReturnType<typeof getDefaultFilters>; logs: SvnLogEntry[]; page: number; cursors: (number | undefined)[]; more: boolean; scroll: number }>()
+const projectLogStates = new Map<string, { filters: ReturnType<typeof getDefaultFilters>; logs: SvnLogEntry[]; page: number; cursors: (Revision | undefined)[]; more: boolean; scroll: number }>()
 let restoringProjectFilters = false
 watch(
   () => workspaceStore.currentPath,
@@ -656,8 +665,8 @@ watch(
 onActivated(() => {
   const saved = sessionStorage.getItem('orca_log_selection')
   if (saved && !dialogVisible.value) {
-    const revision = Number(saved)
-    if (!isNaN(revision)) {
+    const revision = workspaceStore.repositoryKind === 'git' ? saved : Number(saved)
+    if (typeof revision === 'string' || !isNaN(revision)) {
       const log = logs.value.find(l => l.revision === revision)
       if (log) {
         selectedLog.value = log
