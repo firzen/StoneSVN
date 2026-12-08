@@ -35,6 +35,7 @@ fn command(path: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&result.stdout).trim().to_owned()
 }
 fn identity(path: &Path) {
+    command(path, &["config", "core.autocrlf", "false"]);
     command(path, &["config", "user.name", "Integration Test"]);
     command(path, &["config", "user.email", "test@example.invalid"]);
 }
@@ -469,7 +470,7 @@ async fn real_repositories_cover_submission_retry_and_recovery() {
         author_name: "Another Author".into(),
         author_email: "another@example.invalid".into(),
     };
-    command(&f.local, &["config", "core.autocrlf", "false"]);
+    command(&f.local, &["config", "stonesvn.external-edit", "true"]);
     let bytes = fs::read(f.local.join(".git/config")).unwrap();
     assert!(settings::save(&f.local, make_edit(edited.token))
         .await

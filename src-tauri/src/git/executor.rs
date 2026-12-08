@@ -196,8 +196,25 @@ pub(super) async fn git_path(path: &Path, name: &str) -> Result<PathBuf, String>
     Ok(path.join(value))
 }
 
+fn windows_cli_path(value: &str) -> String {
+    if let Some(unc) = value.strip_prefix(r"\\?\UNC\") {
+        format!("//{}", unc.replace('\\', "/"))
+    } else {
+        value
+            .strip_prefix(r"\\?\")
+            .unwrap_or(value)
+            .replace('\\', "/")
+    }
+}
+
 fn configure_child_environment(command: &mut Command, executable: &Path) {
     let actual = fs::canonicalize(executable).unwrap_or_else(|_| executable.to_owned());
+    // Git for Windows' config/helper readers do not accept Rust verbatim paths.
+    let actual = if cfg!(windows) {
+        PathBuf::from(windows_cli_path(&actual.to_string_lossy()))
+    } else {
+        actual
+    };
     let Some(root) = actual.parent().and_then(Path::parent) else {
         return;
     };
@@ -274,4 +291,24 @@ pub(super) fn command(executable: &Path) -> Command {
     }
     configure_child_environment(&mut command, executable);
     command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::windows_cli_path;
+    #[test]
+    fn git_environment_paths_accept_windows_drive_and_unc_paths() {
+        assert_eq!(
+            windows_cli_path(r"\\?\C:\Program Files\Git\etc\gitconfig"),
+            "C:/Program Files/Git/etc/gitconfig"
+        );
+        assert_eq!(
+            windows_cli_path(r"\\?\UNC\server\share\Git\bin\git.exe"),
+            "//server/share/Git/bin/git.exe"
+        );
+        assert_eq!(
+            windows_cli_path(r"C:\Git\bin\git.exe"),
+            "C:/Git/bin/git.exe"
+        );
+    }
 }
