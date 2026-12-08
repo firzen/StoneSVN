@@ -117,6 +117,9 @@ async function main() {
           await (await import('/docs/images/workspace-demo.js')).showPropertiesDemo()
         })
         await settle(page)
+        const ignoredBadge = page.locator('.property-project-tree .tree-row[title=".cache"] .status-badge')
+        const ignoredLabel = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.t('status.ignored'))
+        if ((await ignoredBadge.textContent()).trim() !== '⊘' || await ignoredBadge.getAttribute('title') !== ignoredLabel) throw new Error('Properties must show a localized ignored badge')
         await page.screenshot({ path: path.join(screenshots, `${lang}-properties.png`) })
         if (includeDetails) {
           await page.evaluate(async () => {

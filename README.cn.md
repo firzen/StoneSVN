@@ -18,6 +18,8 @@ StoneSVN 是 [OrcaSVN](https://github.com/wustites/OrcaSVN) 的分支（fork）�
 
 Git 工作区支持选中文件提交并上传、fetch/merge 更新、冲突恢复和按需 Git 运行时。详见 [Git 工作区及首版限制](docs/git-support.zh-CN.md)。
 
+属性树显示被忽略的文件和目录，不将其加入提交变更列表。
+
 ## 主要特性
 
 - **跨平台、开源**：Windows、macOS、Linux 使用同一套工作台，源码采用 MIT 许可证；支持简体中文、繁体中文、英语、日语、韩语和浅色／深色主题。

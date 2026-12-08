@@ -43,9 +43,10 @@ export default (async () => {
       if (command === 'repository_kind') return 'svn'
       if (command === 'repository_root') return path
       if (command === 'git_runtime_info') return null
+      if (command === 'workspace_ignored') return ['.cache']
       if (command === 'workspace_children') {
         const entries = args.directory === '.'
-          ? [['src', true], ['docs', true], ['notes', true], ['README.md', false]]
+          ? [['src', true], ['docs', true], ['notes', true], ['.cache', true], ['README.md', false]]
           : args.directory === 'src'
             ? [['src/config.ts', false], ['src/views', true], ['src/legacy-config.ts', false]]
             : []

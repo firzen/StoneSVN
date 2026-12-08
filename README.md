@@ -20,6 +20,8 @@ Current stable version: **1.7.0**. See the [release notes](docs/releases/v1.7.0.
 
 Git workspaces support selected-file commit-and-upload, fetch/merge updates, conflict recovery and an on-demand Git runtime. See [Git workspaces and current limits](docs/git-support.md).
 
+Show ignored files and directories in Properties without adding them to the commit change list.
+
 ## Highlights
 
 - **Cross-platform and open source:** One workspace across Windows, macOS, and Linux, with MIT-licensed source, light and dark themes, and Simplified Chinese, Traditional Chinese, English, Japanese, and Korean translations.

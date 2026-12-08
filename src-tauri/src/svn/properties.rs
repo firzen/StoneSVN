@@ -583,10 +583,13 @@ mod tests {
         ]);
         fs::write(wc.join("tracked.tmp"), "tracked").unwrap();
         run(&["add", wc.join("tracked.tmp").to_str().unwrap()]);
+        let patterns = root.join("ignore-patterns.txt");
+        fs::write(&patterns, "*.tmp").unwrap();
         run(&[
             "propset",
+            "--file",
+            patterns.to_str().unwrap(),
             "svn:global-ignores",
-            "*.tmp",
             wc.to_str().unwrap(),
         ]);
         run(&["propset", "svn:ignore", ".cache", wc.to_str().unwrap()]);

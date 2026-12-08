@@ -4,7 +4,8 @@
     "items": [
       "Open, clone and initialize Git repositories using the existing workspace, history, diff and Properties screens.",
       "Commit selected files and upload in one action; retry failed uploads without duplicate commits or unrelated history.",
-      "Fetch and merge with local-change protection, conflict continue/abort and staging-aware stashes; install Git only when needed."
+      "Fetch and merge with local-change protection, conflict continue/abort and staging-aware stashes; install Git only when needed.",
+      "Show ignored files and directories in Properties without adding them to the commit change list."
     ]
   },
   "zh-CN": {
@@ -12,7 +13,8 @@
     "items": [
       "沿用现有工作区、历史、差异和属性界面，支持打开、克隆与初始化 Git 仓库。",
       "勾选文件后一次提交并上传，失败重试不重复提交或夹带额外历史。",
-      "更新保护本地修改，支持冲突继续与中止及保留暂存分界的贮藏；按需安装 Git。"
+      "更新保护本地修改，支持冲突继续与中止及保留暂存分界的贮藏；按需安装 Git。",
+      "属性树显示被忽略的文件和目录，不将其加入提交变更列表。"
     ]
   },
   "zh-TW": {
@@ -20,7 +22,8 @@
     "items": [
       "沿用現有工作區、歷史、差異和屬性介面，支援開啟、複製與初始化 Git 儲存庫。",
       "選取檔案後一次提交並上傳，失敗重試不重複提交或夾帶額外歷史。",
-      "更新保護本機修改，支援衝突繼續與中止及保留暫存分界的貯藏；按需安裝 Git。"
+      "更新保護本機修改，支援衝突繼續與中止及保留暫存分界的貯藏；按需安裝 Git。",
+      "屬性樹顯示被忽略的檔案和目錄，不將其加入提交變更清單。"
     ]
   },
   "ja": {
@@ -28,7 +31,8 @@
     "items": [
       "既存の作業画面、履歴、差分、プロパティで Git リポジトリを開き、クローンまたは初期化。",
       "選択ファイルを一度にコミットして送信。失敗時もコミットの重複や無関係な履歴の送信を防止。",
-      "ローカル変更を保護して取得・マージし、競合の続行・中止とステージ状態を保持するスタッシュに対応。Git は必要時に導入。"
+      "ローカル変更を保護して取得・マージし、競合の続行・中止とステージ状態を保持するスタッシュに対応。Git は必要時に導入。",
+      "プロパティのツリーに無視されたファイルとフォルダーを表示し、コミット対象の変更一覧には含めません。"
     ]
   },
   "ko": {
@@ -36,7 +40,8 @@
     "items": [
       "기존 작업 공간, 기록, 차이 및 속성 화면에서 Git 저장소 열기, 복제 및 초기화 지원.",
       "선택한 파일을 한 번에 커밋하고 업로드하며, 실패 시 중복 커밋이나 관련 없는 기록 업로드 없이 재시도.",
-      "로컬 변경을 보호하는 가져오기와 병합, 충돌 계속·중단, 스테이징 상태를 보존하는 보관 지원. Git은 필요할 때 설치."
+      "로컬 변경을 보호하는 가져오기와 병합, 충돌 계속·중단, 스테이징 상태를 보존하는 보관 지원. Git은 필요할 때 설치.",
+      "속성 트리에 무시된 파일과 디렉터리를 표시하며 커밋 변경 목록에는 포함하지 않습니다."
     ]
   }
 }
