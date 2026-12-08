@@ -1,6 +1,7 @@
 """Reuse a verified, relocatable ARM SVN runtime without inheriting host OS requirements."""
 import argparse
 import hashlib
+import http.client
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -8,6 +9,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+import sys
 import urllib.request
 
 URL = "https://github.com/firzen/StoneSVN/releases/download/v1.6.0/StoneSVN_aarch64.app.tar.gz"
@@ -26,6 +29,27 @@ def verify_archive(archive, expected=SHA256):
             digest.update(chunk)
     if digest.hexdigest() != expected:
         raise ValueError("Runtime archive SHA256 mismatch")
+
+
+def download_archive(archive, expected=SHA256):
+    # Retry only into a fresh temporary file; no failed response can be staged.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(URL, timeout=20) as response, archive.open("xb") as output:
+                size = 0
+                while chunk := response.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_ARCHIVE:
+                        raise ValueError("Runtime download exceeds size limit")
+                    output.write(chunk)
+            verify_archive(archive, expected)
+            return
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            archive.unlink(missing_ok=True)
+            if attempt == 2:
+                raise
+            print(f"Runtime download attempt {attempt + 1}/3 failed ({type(error).__name__}); retrying", file=sys.stderr)
+            time.sleep(2 ** attempt)
 
 
 def extract_runtime(archive, destination):
@@ -131,13 +155,7 @@ def main():
         temp = Path(temp)
         archive = args.archive or temp / "app.tar.gz"
         if not args.archive:
-            with urllib.request.urlopen(URL, timeout=60) as response, archive.open("xb") as output:
-                size = 0
-                while chunk := response.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > MAX_ARCHIVE:
-                        raise ValueError("Runtime download exceeds size limit")
-                    output.write(chunk)
+            download_archive(archive)
         verify_archive(archive)
         staged = temp / "runtime"
         extract_runtime(archive, staged)

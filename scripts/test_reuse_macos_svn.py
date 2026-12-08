@@ -44,6 +44,27 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHA256"):
             runtime.verify_archive(archive, digest)
 
+    def test_download_retries_partial_response_before_accepting_verified_bytes(self):
+        class Broken(io.BytesIO):
+            def read(self, size=-1):
+                if self.tell():
+                    raise OSError("connection interrupted")
+                return super().read(size)
+        target = self.root / "download.tar.gz"
+        payload = b"verified complete archive"
+        expected = hashlib.sha256(payload).hexdigest()
+        with patch.object(runtime.urllib.request, "urlopen", side_effect=[Broken(b"partial"), io.BytesIO(payload)]) as opener, patch.object(runtime.time, "sleep"):
+            runtime.download_archive(target, expected)
+        self.assertEqual(opener.call_count, 2)
+        self.assertEqual(target.read_bytes(), payload)
+
+    def test_download_exhaustion_removes_every_invalid_response(self):
+        target = self.root / "download.tar.gz"
+        with patch.object(runtime.urllib.request, "urlopen", side_effect=lambda *a, **k: io.BytesIO(b"invalid")) as opener, patch.object(runtime.time, "sleep"), self.assertRaisesRegex(ValueError, "SHA256"):
+            runtime.download_archive(target, "0" * 64)
+        self.assertEqual(opener.call_count, 3)
+        self.assertFalse(target.exists())
+
     def test_only_runtime_is_extracted_with_licenses(self):
         outside = tarfile.TarInfo("StoneSVN.app/Contents/MacOS/StoneSVN")
         outside.size = 1
