@@ -7,5 +7,5 @@ test('pinned macOS runtime rejects tampering, unsafe archives and raised deploym
     encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, timeout: 30000,
   })
   assert.equal(result.status, 0, `${result.error || ''}\n${result.stdout}\n${result.stderr}`)
-  assert.match(result.stderr, /Ran 8 tests/)
+  assert.match(result.stderr, /Ran 9 tests/)
 })

@@ -23,6 +23,8 @@ GitHub 托管的 Apple Silicon runner 持续不可用时，可为可信的 macOS
 
 本地工具仅用于测试，不复制本机 Homebrew 依赖进行打包。打包复用 v1.6.0 正式资源中的固定 ARM SVN 运行时并校验 SHA256、许可、ARM64 架构、相对依赖和签名；运行时及新应用的最低系统要求不得高于 macOS 15.0，避免较新本机系统提高已发布运行时的兼容基线。
 
+下载使用系统 curl、有界重试及现有代理环境。临时运行器可通过 `STONESVN_PINNED_SVN_ARCHIVE` 指定同一正式资源的离线缓存。构建先复制快照，再校验固定 SHA256 并提取；缓存无效时失败，不安装运行时。
+
 ```bash
 gh workflow run tauri-build.yml --repo firzen/StoneSVN --ref main -f local_macos_arm=true
 ```

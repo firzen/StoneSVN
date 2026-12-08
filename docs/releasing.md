@@ -21,6 +21,8 @@ You do not need to create a tag, upload installers, or update the website manual
 
 If the GitHub-hosted Apple Silicon runner remains unavailable, register a trusted macOS ARM64 runner with the dedicated `stonesvn-release-temp` label and `--ephemeral`. Do not install it as a persistent service. Provision SVN and svnadmin before starting it; this opt-in mode uses those tools for tests without upgrading Homebrew. Packaging reuses the SHA256-pinned ARM SVN runtime from v1.6.0 rather than copying the local Homebrew libraries. It verifies ARM64, licenses, relative dependencies, signatures and a maximum macOS 15.0 deployment target for every runtime binary and the new application. This preserves the published runtime baseline even when the temporary machine runs a newer macOS. Dispatch the current `main` with `-f local_macos_arm=true`. Only the Apple Silicon job changes runner; all four platform checks, packaging, signatures, asset validation and publication gates remain required. Workflow changes need a fresh run at their new commit. After its single job, verify the runner is deregistered, stop its process, and remove its credentials and temporary checkout. Never use an untrusted pull-request checkout on this runner.
 
+The downloader uses system curl with bounded retries and the existing proxy environment. A temporary runner may set `STONESVN_PINNED_SVN_ARCHIVE` to an offline cache of the same official archive. The build snapshots and verifies its pinned SHA256 before extraction; an invalid cache fails without installing it.
+
 ```bash
 gh workflow run tauri-build.yml --repo firzen/StoneSVN --ref main -f local_macos_arm=true
 ```

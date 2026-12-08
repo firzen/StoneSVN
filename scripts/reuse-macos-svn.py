@@ -1,7 +1,6 @@
 """Reuse a verified, relocatable ARM SVN runtime without inheriting host OS requirements."""
 import argparse
 import hashlib
-import http.client
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -11,7 +10,6 @@ import tarfile
 import tempfile
 import time
 import sys
-import urllib.request
 
 URL = "https://github.com/firzen/StoneSVN/releases/download/v1.6.0/StoneSVN_aarch64.app.tar.gz"
 SHA256 = "8d6c9e8e5c46a970b84d4ffa4e335d0a840db804a73d331b7a3edd5433d1a82c"
@@ -35,16 +33,15 @@ def download_archive(archive, expected=SHA256):
     # Retry only into a fresh temporary file; no failed response can be staged.
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(URL, timeout=20) as response, archive.open("xb") as output:
-                size = 0
-                while chunk := response.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > MAX_ARCHIVE:
-                        raise ValueError("Runtime download exceeds size limit")
-                    output.write(chunk)
+            subprocess.run([
+                "curl", "--disable", "--fail", "--location", "--proto", "=https",
+                "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", "180",
+                "--max-filesize", str(MAX_ARCHIVE), "--silent", "--show-error",
+                "--output", str(archive), URL,
+            ], check=True, timeout=200, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             verify_archive(archive, expected)
             return
-        except (OSError, ValueError, http.client.HTTPException) as error:
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
             archive.unlink(missing_ok=True)
             if attempt == 2:
                 raise
@@ -153,8 +150,18 @@ def main():
     args.destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="stonesvn-pinned-svn-", dir=args.destination.parent) as temp:
         temp = Path(temp)
-        archive = args.archive or temp / "app.tar.gz"
-        if not args.archive:
+        archive = temp / "app.tar.gz"
+        cached = args.archive or os.environ.get("STONESVN_PINNED_SVN_ARCHIVE")
+        if cached:
+            # Snapshot before verification so a shared cache cannot change during extraction.
+            with Path(cached).open("rb") as source, archive.open("xb") as output:
+                size = 0
+                while chunk := source.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_ARCHIVE:
+                        raise ValueError("Runtime archive exceeds size limit")
+                    output.write(chunk)
+        else:
             download_archive(archive)
         verify_archive(archive)
         staged = temp / "runtime"
