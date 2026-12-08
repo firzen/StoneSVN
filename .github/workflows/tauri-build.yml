@@ -190,6 +190,10 @@ jobs:
           expected_arch=arm64
           if [[ "${{ matrix.platform }}" == "macos-15-intel" ]]; then expected_arch=x86_64; fi
           test "$(uname -m)" = "$expected_arch"
+      - name: Keep local ARM application deployment compatible
+        if: matrix.platform == 'macos-15' && inputs.local_macos_arm
+        shell: bash
+        run: echo 'MACOSX_DEPLOYMENT_TARGET=15.0' >> "$GITHUB_ENV"
       - run: npm ci
       - name: Generate app icons
         run: npm run icons
@@ -208,7 +212,11 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            python3 scripts/stage-macos-svn.py "$RUNNER_TEMP/svn-runtime"
+            if [[ "${{ matrix.platform == 'macos-15' && inputs.local_macos_arm }}" == true ]]; then
+              python3 scripts/reuse-macos-svn.py "$RUNNER_TEMP/svn-runtime"
+            else
+              python3 scripts/stage-macos-svn.py "$RUNNER_TEMP/svn-runtime"
+            fi
           else
             python3 scripts/stage-linux-svn.py "$RUNNER_TEMP/svn-runtime"
           fi
@@ -248,6 +256,9 @@ jobs:
           [[ "$signature_info" == *"Signature=adhoc"* ]]
 
           node scripts/check-bundled-svn.cjs "$app_bundle/Contents/Resources/svn-runtime/svn" "$(command -v svnadmin)"
+          if [[ "${{ matrix.platform == 'macos-15' && inputs.local_macos_arm }}" == true ]]; then
+            python3 scripts/reuse-macos-svn.py "$app_bundle/Contents/Resources/svn-runtime" --verify-only --app-binary "$app_bundle/Contents/MacOS/StoneSVN"
+          fi
 
       - name: Verify bundled SVN in the Windows installers
         if: runner.os == 'Windows'

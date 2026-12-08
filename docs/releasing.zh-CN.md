@@ -21,6 +21,8 @@ gh workflow run tauri-build.yml --repo firzen/StoneSVN --ref main
 
 GitHub 托管的 Apple Silicon runner 持续不可用时，可为可信的 macOS ARM64 本机注册带有专用 `stonesvn-release-temp` 标签和 `--ephemeral` 参数的临时 runner，不安装常驻服务。启动前准备好 SVN 和 svnadmin；本机模式直接使用现有工具，不升级 Homebrew。对当前 `main` 手动运行并传入 `-f local_macos_arm=true`。仅 Apple Silicon 任务更换 runner，四个平台的检查、打包、签名、产物验证和发布门禁全部保留。工作流有改动时，必须在新提交上重新运行。单次任务完成后确认 runner 已注销、进程已退出，并清除其凭据和临时检出目录。不要让此 runner 执行不可信的拉取请求代码。
 
+本地工具仅用于测试，不复制本机 Homebrew 依赖进行打包。打包复用 v1.6.0 正式资源中的固定 ARM SVN 运行时并校验 SHA256、许可、ARM64 架构、相对依赖和签名；运行时及新应用的最低系统要求不得高于 macOS 15.0，避免较新本机系统提高已发布运行时的兼容基线。
+
 ```bash
 gh workflow run tauri-build.yml --repo firzen/StoneSVN --ref main -f local_macos_arm=true
 ```
