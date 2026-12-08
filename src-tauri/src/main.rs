@@ -1057,6 +1057,13 @@ async fn svn_property_details(path: String, file: String) -> Result<svn::Propert
 }
 
 #[tauri::command]
+async fn workspace_ignored(path: String) -> Result<Vec<String>, String> {
+    svn::workspace_ignored(&path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn workspace_search(path: String, query: String) -> Result<Vec<svn::WorkspaceChild>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         svn::workspace_search(&path, &query).map_err(|e| e.to_string())
@@ -1754,6 +1761,7 @@ fn main() {
             svn_current_user,
             svn_info,
             workspace_children,
+            workspace_ignored,
             workspace_search,
             svn_property_details,
             svn_set_property,

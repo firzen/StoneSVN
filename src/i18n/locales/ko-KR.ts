@@ -637,6 +637,7 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     content: '내용',
   },
   status: {
+    ignored: '무시됨',
     added: '추가됨',
     modified: '수정됨',
     deleted: '삭제됨',

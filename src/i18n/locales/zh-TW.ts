@@ -637,6 +637,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     content: '內容',
   },
   status: {
+    ignored: '已忽略',
     added: '新增',
     modified: '修改',
     deleted: '刪除',

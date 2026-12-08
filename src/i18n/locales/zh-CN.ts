@@ -637,6 +637,7 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     content: '内容',
   },
   status: {
+    ignored: '已忽略',
     added: '新增',
     modified: '修改',
     deleted: '删除',

@@ -637,6 +637,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     content: 'Content',
   },
   status: {
+    ignored: 'Ignored',
     added: 'Added',
     modified: 'Modified',
     deleted: 'Deleted',

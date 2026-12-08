@@ -25,7 +25,7 @@ pub use operations::*;
 pub use preview::{file_preview, FilePreviewResult};
 pub use properties::{
     cancel_add, property_details, restore_file_revision, set_property, workspace_children,
-    workspace_search, PropertyDetails, WorkspaceChild,
+    workspace_ignored, workspace_search, PropertyDetails, WorkspaceChild,
 };
 pub use ssl_compat::configure_server_security;
 pub use status_cache::cached_status;

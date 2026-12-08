@@ -6,7 +6,12 @@ const ts = require('typescript')
 const vue = require('vue')
 const flush = async () => { await vue.nextTick(); await Promise.resolve(); await vue.nextTick() }
 
-function harness() {
+const ignoreContext = { exports: {} }
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/gitignore.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText, ignoreContext)
+
+function harness(ignored = []) {
   const props = vue.reactive({ workspace: '/wc' })
   const store = vue.reactive({ currentPath: '/wc', statusList: [], operationBusy: false })
   const statusContext = { exports: {} }
@@ -17,6 +22,7 @@ function harness() {
   let timerId = 0
   const originalRows = [{ path: '.', directory: true, depth: 0, type: 'entry', workspace: '/wc' }]
   const mocks = {
+    '@/utils/gitignore': ignoreContext.exports,
     '@/utils/gitRepositorySettingsDrafts': { gitRepositorySettingsDrafts: vue.reactive(new Map()) },
     vue: { ...vue, onBeforeUnmount: fn => cleanups.push(fn) },
     'vue-i18n': { useI18n: () => ({ t: (key, params) => params ? `${key}:${Object.values(params).join(' ')}` : key }) },
@@ -25,7 +31,7 @@ function harness() {
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/composables/usePropertyTree': { propertyTree: { rows: () => originalRows, open() {}, refresh: async () => {} }, canExpandPropertyEntry: row => row.expandable ?? row.directory },
     '@/utils/propertyDrafts': {},
-    '@/api/svn': { workspaceSearch: (workspace, query) => new Promise((resolve, reject) => pending.push({ workspace, query, resolve, reject })) },
+    '@/api/svn': { workspaceIgnored: async () => ignored, workspaceSearch: (workspace, query) => new Promise((resolve, reject) => pending.push({ workspace, query, resolve, reject })) },
   }
   const context = { exports: {}, defineProps: () => props, defineEmits: () => () => {}, defineExpose() {},
     setTimeout: fn => { timers.set(++timerId, fn); return timerId }, clearTimeout: id => timers.delete(id),
@@ -95,5 +101,40 @@ test('workspace changes and clearing invalidate pending searches; errors leave t
   h.searchQuery.value = ''; await flush()
   h.pending[2].resolve([{ path: 'late.txt' }]); await flush()
   assert.equal(h.rows.value, h.originalRows)
+  h.stop()
+})
+
+
+test('search results use ignored ancestor badges without adding parent summaries', async () => {
+  const h = harness(['build'])
+  await flush()
+  h.searchQuery.value = 'file'; await flush(); h.runTimer()
+  h.pending[0].resolve([{ path: 'build/deep/file.txt', directory: false }]); await flush()
+  assert.equal(h.rowStatuses(h.rows.value[0]).join(','), 'ignored')
+  assert.equal(h.statusTitle(h.rows.value[0], 'ignored'), 'status.ignored')
+  assert.equal(h.rowStatuses({ workspace: '/wc', path: '.', directory: true }).length, 0)
+  h.stop()
+})
+
+
+test('application global ignores mark folders, children and search results reactively', async () => {
+  const h = harness()
+  const row = { workspace: '/wc', path: '.playwright-cli', directory: true }
+  h.store.gitignorePatterns = ignoreContext.exports.parseFilterRules('.playwright-cli')
+  await flush()
+  assert.equal(h.rowStatuses(row).join(','), 'ignored')
+  assert.equal(h.rowStatuses({ ...row, path: '.playwright-cli/nested/file.txt', directory: false }).join(','), 'ignored')
+  assert.equal(h.rowStatuses({ ...row, path: '.' }).length, 0)
+  h.store.statusList = [{ path: '.playwright-cli', status_code: 'modified' }]
+  await flush()
+  assert.equal(h.rowStatuses(row).join(','), 'modified')
+  h.store.statusList = []
+  h.searchQuery.value = 'file'; await flush(); h.runTimer()
+  h.pending[0].resolve([{ path: '.playwright-cli/file.txt', directory: false }]); await flush()
+  assert.equal(h.rowStatuses(h.rows.value[0]).join(','), 'ignored')
+  h.store.gitignorePatterns = []
+  await flush()
+  assert.equal(h.rowStatuses(row).length, 0)
+  assert.equal(h.rowStatuses(h.rows.value[0]).length, 0)
   h.stop()
 })

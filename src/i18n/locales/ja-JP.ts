@@ -637,6 +637,7 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     content: '内容',
   },
   status: {
+    ignored: '無視',
     added: '追加',
     modified: '変更',
     deleted: '削除',

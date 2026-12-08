@@ -134,6 +134,23 @@ pub fn workspace_search(workspace: &str, query: &str) -> Result<Vec<WorkspaceChi
     Ok(matches)
 }
 
+/// Keep ignored entries separate from the change list used by commit actions.
+pub async fn workspace_ignored(workspace: &str) -> Result<Vec<String>, SvnError> {
+    let output = execute_svn(
+        &["status", "--xml", "--no-ignore", "--", "."],
+        Some(workspace),
+    )
+    .await?;
+    Ok(super::parser::parse_status_xml(&output)?
+        .into_iter()
+        .filter(|entry| entry.status_code == "ignored")
+        .map(|entry| {
+            let path = entry.path.replace('\\', "/");
+            path.strip_prefix("./").unwrap_or(&path).to_string()
+        })
+        .collect())
+}
+
 pub async fn restore_file_revision(
     workspace: &str,
     file: &str,
@@ -524,6 +541,65 @@ pub async fn set_property(
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[tokio::test]
+    async fn ignored_paths_use_svn_rules_and_preserve_hidden_names() {
+        let root = std::env::temp_dir().join(format!(
+            "stone-ignore-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(root.clone());
+        let repo = root.join("repo");
+        let wc = root.join("wc");
+        assert!(Command::new("svnadmin")
+            .arg("create")
+            .arg(&repo)
+            .status()
+            .unwrap()
+            .success());
+        let run = |args: &[&str]| {
+            let output = Command::new("svn").args(args).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        run(&[
+            "checkout",
+            tauri::Url::from_file_path(&repo).unwrap().as_str(),
+            wc.to_str().unwrap(),
+        ]);
+        fs::write(wc.join("tracked.tmp"), "tracked").unwrap();
+        run(&["add", wc.join("tracked.tmp").to_str().unwrap()]);
+        run(&[
+            "propset",
+            "svn:global-ignores",
+            "*.tmp",
+            wc.to_str().unwrap(),
+        ]);
+        run(&["propset", "svn:ignore", ".cache", wc.to_str().unwrap()]);
+        fs::write(wc.join("local.tmp"), "ignored").unwrap();
+        fs::create_dir_all(wc.join(".cache/deep")).unwrap();
+        fs::write(wc.join(".cache/deep/file"), "ignored").unwrap();
+        fs::create_dir(wc.join("folder.tmp")).unwrap();
+        let paths = workspace_ignored(wc.to_str().unwrap()).await.unwrap();
+        assert!(paths.iter().any(|p| p == "local.tmp"), "{paths:?}");
+        assert!(paths.iter().any(|p| p == ".cache"), "{paths:?}");
+        assert!(paths.iter().any(|p| p == "folder.tmp"), "{paths:?}");
+        assert!(!paths.iter().any(|p| p == "tracked.tmp"));
+    }
 
     #[test]
     fn directory_listing_is_shallow_includes_hidden_files_and_excludes_svn() {

@@ -56,3 +56,22 @@ test('tree badges reflect file and property changes and inherit only unversioned
   assert.equal(propertyTreeStatus('new-other/a.php', entries), '')
   assert.equal(propertyTreeStatus('clean.php', entries), '')
 })
+
+
+test('ignored paths inherit downwards without marking parents or replacing tracked states', () => {
+  const ignored = new Set(['build', '.cache', 'temp.log'])
+  const entries = new Map([
+    ['build/tracked.txt', { status_code: 'modified', prop_status: 'none' }],
+    ['build/clean.txt', { status_code: 'normal', prop_status: 'none' }],
+  ])
+  assert.equal(statusSymbol(propertyTreeStatus('temp.log', entries, ignored)), '⊘')
+  assert.equal(propertyTreeStatus('build/deep/file', entries, ignored), 'ignored')
+  assert.equal(propertyTreeStatus('.cache/item', entries, ignored), 'ignored')
+  assert.equal(propertyTreeStatus('build/tracked.txt', entries, ignored), 'modified')
+  assert.equal(propertyTreeStatus('build/clean.txt', entries, ignored), '')
+  assert.equal(propertyTreeStatus('build-other/file', entries, ignored), '')
+  assert.equal(propertyTreeStatus('.', entries, ignored), '')
+  assert.equal(buildPropertyTreeDescendantStatuses(new Map([
+    ['build', { status_code: 'ignored', prop_status: 'none' }],
+  ])).size, 0)
+})

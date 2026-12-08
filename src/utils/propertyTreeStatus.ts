@@ -24,12 +24,18 @@ export function propertyTreeStatuses(own: string, descendants: string[]): string
   return [...summaryOrder.filter(status => statuses.has(status)), ...[...statuses].filter(status => !summaryOrder.includes(status))]
 }
 
-export function propertyTreeStatus(path: string, entries: Map<string, SvnStatus>): string {
+export function propertyTreeStatus(path: string, entries: Map<string, SvnStatus>, ignored: ReadonlySet<string> = new Set()): string {
   const entry = entries.get(path)
   if (entry) {
     if (entry.status_code === 'conflicted' || entry.prop_status === 'conflicted') return 'conflicted'
     if (entry.prop_status === 'modified' && ['normal', 'none', ''].includes(entry.status_code)) return 'modified'
     return statusSymbol(entry.status_code) ? entry.status_code : ''
+  }
+  if (ignored.has(path)) return 'ignored'
+  let ancestor = path
+  while (ancestor.includes('/')) {
+    ancestor = ancestor.slice(0, ancestor.lastIndexOf('/'))
+    if (ignored.has(ancestor)) return 'ignored'
   }
   let parent = path
   while (parent.includes('/')) {
@@ -40,5 +46,5 @@ export function propertyTreeStatus(path: string, entries: Map<string, SvnStatus>
 }
 
 export function statusSymbol(status: string): string {
-  return ({ added: 'A', modified: 'M', unversioned: '?', deleted: 'D', missing: '!', conflicted: 'C', replaced: 'R', obstructed: '~' } as Record<string, string>)[status] || ''
+  return ({ ignored: '⊘', added: 'A', modified: 'M', unversioned: '?', deleted: 'D', missing: '!', conflicted: 'C', replaced: 'R', obstructed: '~' } as Record<string, string>)[status] || ''
 }

@@ -315,3 +315,7 @@ export const prepareGitStash = (path: string, selection: { path: string; ranges:
   invoke<{ patch: string; token: string }>('svn_stash_prepare', { path, selection })
 export const applyGitStash = (path: string, patch: string, index: { patch: string; token: string }, reverse = false) =>
   invoke<CommandResult>('svn_stash_apply', { path, patch, index, reverse })
+
+export async function workspaceIgnored(path: string): Promise<string[]> {
+  return invoke('workspace_ignored', { path })
+}
