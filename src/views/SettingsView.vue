@@ -111,6 +111,20 @@
             </div>
           </el-form-item>
         </div>
+        <el-divider />
+        <div class="settings-section">
+          <h3 class="section-title"><el-icon><FolderOpened /></el-icon>{{ $t('settings.gitSettings') }}</h3>
+          <el-form-item :label="$t('settings.gitRuntime')" class="form-item">
+            <div class="git-runtime-info">
+              <template v-if="gitRuntime">
+                {{ $t(`settings.gitRuntimeSource.${gitRuntime.source}`) }} · Git {{ gitRuntime.version }}
+                <div><code>{{ gitRuntime.path }}</code></div>
+              </template>
+              <span v-else>{{ gitRuntimeError || $t('settings.gitRuntimeInactive') }}</span>
+            </div>
+          </el-form-item>
+
+        </div>
       </el-form>
 
       <el-divider />
@@ -163,9 +177,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus/es/components/message/index'
+import { gitRuntimeInfo, type GitRuntimeInfo } from '@/api/git'
 import { configureSvnServerSecurity } from '@/api/svn'
 import { useSvnRuntime } from '@/composables/useSvnRuntime'
 import { useLocale } from '@/composables/useLocale'
@@ -178,6 +193,13 @@ const { t } = useI18n()
 const { setLocale } = useLocale()
 const { settings, updateSettings } = useSettings()
 const { runtime, configure } = useSvnRuntime()
+const gitRuntime = ref<GitRuntimeInfo | null>(null)
+const gitRuntimeError = ref('')
+const loadGitRuntime = async () => {
+  try { gitRuntime.value = await gitRuntimeInfo(); gitRuntimeError.value = '' }
+  catch (error) { gitRuntime.value = null; gitRuntimeError.value = String(error) }
+}
+onActivated(loadGitRuntime)
 const svnPathDraft = ref(settings.svnPath)
 watch(() => settings.svnPath, value => { svnPathDraft.value = value })
 const filterRulesDraft = ref(settings.filterRules)
@@ -230,12 +252,15 @@ const handleForgetServer = async (server: string) => {
 }
 
 onMounted(() => {
+  void loadGitRuntime()
   setLocale(settings.language)
   applyTheme(settings.theme)
 })
 </script>
 
 <style scoped>
+.git-runtime-info { min-width: 0; overflow-wrap: anywhere; }
+
 .settings-view {
   max-width: 700px;
   margin: 0 auto;

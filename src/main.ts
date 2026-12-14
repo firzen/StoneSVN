@@ -5,6 +5,8 @@ import { ElAside, ElContainer, ElHeader, ElMain } from 'element-plus/es/componen
 import { ElBreadcrumb, ElBreadcrumbItem } from 'element-plus/es/components/breadcrumb/index'
 import { ElButton } from 'element-plus/es/components/button/index'
 import { ElCard } from 'element-plus/es/components/card/index'
+import { ElCheckbox } from 'element-plus/es/components/checkbox/index'
+import { ElTabs, ElTabPane } from 'element-plus/es/components/tabs/index'
 import { ElConfigProvider } from 'element-plus/es/components/config-provider/index'
 import { ElDatePicker } from 'element-plus/es/components/date-picker/index'
 import { ElDescriptions, ElDescriptionsItem } from 'element-plus/es/components/descriptions/index'
@@ -100,6 +102,9 @@ const components = [
   ElBreadcrumbItem,
   ElButton,
   ElCard,
+  ElCheckbox,
+  ElTabs,
+  ElTabPane,
   ElConfigProvider,
   ElContainer,
   ElDatePicker,

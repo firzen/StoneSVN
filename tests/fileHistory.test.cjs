@@ -9,6 +9,7 @@ function harness(fetch) {
   const calls = [], routes = [], errors = []
   const store = vue.reactive({ currentPath: '/wc' })
   const mocks = {
+    '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, watch() {}, onBeforeUnmount() {} },
     'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({ push: value => routes.push(value) }) },
     '@tauri-apps/plugin-dialog': { open: async () => null },
@@ -64,3 +65,14 @@ test('changing files drops late responses and outside-workspace paths never requ
   assert.equal(h.calls.length, 2)
   assert.equal(h.errors.length, 2)
 })
+
+test('Git file history uses the same trace page while preserving SHA cursors and revision navigation', async () => {
+  const rows = Array.from({ length: 25 }, (_, i) => ({ revision: (i + 1).toString(16).padStart(40, '0'), author: 'alice', message: `commit ${i}` }));
+  const h = harness(async (_wc, _file, limit, cursor) => rows.slice(cursor === undefined ? 0 : rows.findIndex(row => row.revision === cursor) + 1).slice(0, limit));
+  h.store.repositoryKind = 'git'; h.currentPath.value = 'a.txt';
+  await h.loadHistory(); await h.changePage(1);
+  assert.equal(h.calls[1][3], rows[19].revision);
+  assert.equal(h.logs.value[0].revision, rows[20].revision);
+  h.openRevision(h.logs.value[0]);
+  assert.equal(h.routes[0].query.revision, rows[20].revision);
+});

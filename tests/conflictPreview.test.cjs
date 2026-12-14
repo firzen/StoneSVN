@@ -30,3 +30,14 @@ test('late conflict loads cannot show the previous file and unknown property val
   finish(detail());await flush();assert.equal(h.mode.value,'property');assert.equal(h.readable.value,false)
   h.stop()
 })
+
+test('Git recovery details keep block choices aligned with whole-file local and incoming sides', async () => {
+  const working = '<<<<<<< Stashed changes\nORIGINAL LOCAL UNSAVED\n=======\nREMOTE SERVER CHANGE\n>>>>>>> Updated upstream\n'
+  const response = detail({ working, local: 'ORIGINAL LOCAL UNSAVED\n', incoming: 'REMOTE SERVER CHANGE\n' })
+  const h = harness(async () => response); await flush()
+  assert.equal(h.local.value, response.local)
+  const blocks = docs.exports.conflictBlocks(working)
+  assert.equal(docs.exports.mergeConflictChoices(working, blocks, { 0: 'local' }), response.local)
+  assert.equal(docs.exports.mergeConflictChoices(working, blocks, { 0: 'incoming' }), response.incoming)
+  h.stop()
+})

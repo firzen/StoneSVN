@@ -1,9 +1,11 @@
+export type Revision = number | string
+
 export interface UpdatedFile {
   directory?: boolean
   path: string
   action: string
-  old_revision: number
-  new_revision: number
+  old_revision: Revision
+  new_revision: Revision
   target: string
 }
 
@@ -33,7 +35,7 @@ export interface SvnStatus {
 }
 
 export interface SvnLogEntry {
-  revision: number
+  revision: Revision
   author: string
   date: string
   message: string
@@ -49,7 +51,7 @@ export interface SvnInfo {
   path: string
   url: string
   repository_root: string
-  revision: number
+  revision: Revision
   node_kind: string
   schedule: string
 }
@@ -62,8 +64,8 @@ export interface SvnAuthUser {
 export interface DiffResult {
   path: string
   diff: string
-  old_revision: number
-  new_revision: number
+  old_revision: Revision
+  new_revision: Revision
 }
 
 export interface FilePreviewResult extends DiffResult {
@@ -73,7 +75,7 @@ export interface FilePreviewResult extends DiffResult {
 }
 
 export interface BlameLine {
-  revision: number
+  revision: Revision
   author: string
   line: string
 }
@@ -101,6 +103,7 @@ export interface StashEntry {
   files: string[]
   hunkCount: number
   unversionedFiles?: StashUnversionedEntry[]
+  gitIndex?: { patch: string; token: string }
 }
 
 export interface StashUnversionedEntry {

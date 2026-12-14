@@ -13,9 +13,10 @@ function harness(entries, options = {}) {
   const commits = [], opened = [], deletions = []
   const routes = [], reverts = [], previews = [], confirmations = []
   let refreshes = 0
-  const store = vue.reactive({ currentPath: '/wc', statusList: entries, commitDrafts: {}, statusIsStale: false,
+  const store = vue.reactive({ currentPath: '/wc', repositoryKind: options.kind || 'svn', gitState: options.gitState || null, statusList: entries, commitDrafts: {}, statusIsStale: false,
     operationBusy: false, setOperationBusy(value) { this.operationBusy = value } })
   const mocks = {
+    '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, getCurrentInstance() {}, onMounted() {}, onBeforeUnmount() {} },
     'vue-router': { useRouter: () => ({ push(route) { routes.push(route) }, replace() {} }), useRoute: () => ({ query: {} }), onBeforeRouteLeave() {} },
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm: async (...args) => {
@@ -25,12 +26,13 @@ function harness(entries, options = {}) {
     '@/components/RevertImpactTree.vue': { default: { render() {} } },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('en-US') }) },
     '@/stores/workspace': { useWorkspaceStore: () => store },
+    '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
       svnLog: options.svnLog,
       openWorkspaceFile: async (...args) => { opened.push(args); if (options.openError) throw options.openError },
       svnDelete: async (...args) => { deletions.push(['svn', ...args]); return { success: !options.deleteError, error: 'delete failed', output: '' } },
       deleteUnversioned: async (...args) => { deletions.push(['disk', ...args]); return { success: true, output: '' } },
-      svnCommit: async (...args) => { commits.push(args); return { success: false, output: 'done' } },
+      svnCommit: async (...args) => { commits.push(args); if (options.commitError) throw options.commitError; return { success: false, output: 'done' } },
       svnRevertPreview: async (...args) => { previews.push(args); return entries },
       svnRevert: async (...args) => { reverts.push(args); return { success: true, output: 'reverted' } },
     },
@@ -273,3 +275,33 @@ test('recent commit messages skip blanks and duplicates across SVN log batches',
   h.useRecentMessage(h.recentMessages.value[0].message)
   assert.equal(h.commitMessage.value, 'latest\nmessage')
 })
+
+
+test('cancelled commit keeps message and selection, refreshes partial changes, and releases busy state', async () => {
+  const h = harness([entry('a.txt')], { commitError: 'STONE_SVN_OPERATION_CANCELLED' })
+  h.commitMessage.value = 'Keep this draft'
+  h.selectedFiles.value = ['a.txt']
+  await h.doCommit()
+  assert.equal(h.output.value, 'operation.commitCancelled')
+  assert.equal(h.commitMessage.value, 'Keep this draft')
+  assert.deepEqual(Array.from(h.selectedFiles.value), ['a.txt'])
+  assert.equal(h.refreshes(), 1)
+  assert.equal(h.store.operationBusy, false)
+  assert.equal(h.loading.value, false)
+})
+
+test('Git untracked files use the original commit selection and commit in one action without SVN add/review', async () => {
+  const h = harness([entry('new.txt', 'unversioned')], { kind: 'git' });
+  h.commitMessage.value = 'new file'; h.selectedFiles.value = ['new.txt'];
+  await h.doCommit();
+  assert.equal(h.commits.length, 1);
+  assert.deepEqual(Array.from(h.commits[0][2]), ['new.txt']);
+  assert.equal(h.refreshes(), 1);
+});
+test('the original commit action retries a recorded Git upload even when the working tree is clean', async () => {
+  const h = harness([], { kind: 'git', gitState: { pending: { base: 'a', commit: 'b', remote: 'origin', target: 'refs/heads/main', files: ['a.txt'] }, update: null } });
+  await h.doCommit();
+  assert.equal(h.commits.length, 1);
+  assert.equal(h.commits[0][2].length, 0);
+  assert.equal(h.store.operationBusy, false);
+});

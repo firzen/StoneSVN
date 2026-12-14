@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Workspace groups and custom display names",
+    "items": [
+      "Organize working copies into single-level groups with saved collapse state, ordering, and menu-based moves.",
+      "Distinguish same-named folders using custom display names without renaming directories or changing SVN paths.",
+      "Search names and full paths; matching groups expand temporarily and existing working copies remain under Ungrouped."
+    ]
+  },
+  "zh-CN": {
+    "title": "工作区分组与自定义显示名",
+    "items": [
+      "支持单层分组、折叠记忆、排序和菜单移动，便于管理多个工作区。",
+      "自定义显示名可区分同名文件夹，不修改实际目录名称或 SVN 路径。",
+      "按名称和完整路径搜索，临时展开匹配分组；现有工作区保留在「未分组」。"
+    ]
+  },
+  "zh-TW": {
+    "title": "工作區群組與自訂顯示名稱",
+    "items": [
+      "支援單層群組、摺疊記憶、排序及選單移動，方便管理多個工作區。",
+      "自訂顯示名稱可區分同名資料夾，不修改實際目錄名稱或 SVN 路徑。",
+      "依名稱與完整路徑搜尋，暫時展開符合的群組；現有工作區保留於「未分組」。"
+    ]
+  },
+  "ja": {
+    "title": "作業コピーのグループと表示名",
+    "items": [
+      "単一階層のグループで作業コピーを整理し、開閉状態の保存、並べ替え、メニューからの移動に対応。",
+      "表示名を設定して同名フォルダーのプロジェクトを区別。実際のフォルダー名や SVN パスは変更しません。",
+      "名前とフルパスで検索し、一致するグループを一時的に展開。既存の作業コピーは未分類に保持します。"
+    ]
+  },
+  "ko": {
+    "title": "작업 사본 그룹 및 사용자 지정 표시 이름",
+    "items": [
+      "단일 단계 그룹으로 작업 사본을 정리하고 접기 상태 저장, 순서 변경 및 메뉴 이동을 지원합니다.",
+      "표시 이름으로 같은 이름의 폴더를 구분하며 실제 폴더 이름이나 SVN 경로는 변경하지 않습니다.",
+      "이름과 전체 경로를 검색하면 일치하는 그룹을 임시로 펼칩니다. 기존 작업 사본은 미분류에 유지됩니다."
+    ]
+  }
+}

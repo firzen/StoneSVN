@@ -88,22 +88,22 @@
               <el-radio-button label="working">{{ $t('diff.workingCopy') }}</el-radio-button>
               <el-radio-button label="revision">{{ $t('diff.betweenRevisions') }}</el-radio-button>
               <el-radio-button v-if="changeRev" label="change">
-                {{ $t('diff.changeRevision', { revision: changeRev }) }}
+                {{ workspaceStore.repositoryKind === 'git' ? `${$t('git.commitId')} ${String(changeRev).slice(0, 12)}` : $t('diff.changeRevision', { revision: changeRev }) }}
               </el-radio-button>
             </el-radio-group>
 
             <div v-if="diffType === 'revision'" class="revision-inputs">
               <el-input
-                v-model.number="oldRev"
-                type="number"
+                v-model="oldRev"
+                :type="workspaceStore.repositoryKind === 'git' ? 'text' : 'number'"
                 :min="0"
                 :placeholder="$t('diff.oldRevision')"
                 class="rev-input"
               />
               <span class="rev-separator">→</span>
               <el-input
-                v-model.number="newRev"
-                type="number"
+                v-model="newRev"
+                :type="workspaceStore.repositoryKind === 'git' ? 'text' : 'number'"
                 :min="0"
                 :placeholder="$t('diff.newRevision')"
                 class="rev-input"
@@ -111,7 +111,7 @@
             </div>
           </div>
 
-          <ConflictInspector v-if="currentHasConflict" :workspace="workspaceStore.currentPath!" :file="currentPath" :diff="diffResult?.diff || ''" @mutated="loadDiff" />
+          <ConflictInspector v-if="currentHasConflict" :repository-kind="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" :workspace="workspaceStore.currentPath!" :file="currentPath" :diff="diffResult?.diff || ''" @mutated="loadDiff" />
           <div v-else-if="!diffResult && !loading" class="empty-diff">
             <el-empty :description="$t('diff.selectFileAndCompare')">
               <template #image>
@@ -159,6 +159,8 @@
 </template>
 
 <script setup lang="ts">
+import { parseRevision } from '@/utils/revision'
+import type { Revision } from '@/types'
 import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -184,9 +186,9 @@ const sidebarViewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
 
 const currentPath = ref('')
 const diffType = ref<'working' | 'revision' | 'change'>('working')
-const oldRev = ref<number>()
-const newRev = ref<number>()
-const changeRev = ref<number>()
+const oldRev = ref<Revision>()
+const newRev = ref<Revision>()
+const changeRev = ref<Revision>()
 const loading = ref(false)
 const diffResult = ref<FilePreviewResult | null>(null)
 let requestGeneration = 0
@@ -265,13 +267,13 @@ const loadDiff = async () => {
     }
     if (
       diffType.value === 'revision' &&
-      (!Number.isInteger(oldRev.value) || !Number.isInteger(newRev.value) || oldRev.value! < 0 || newRev.value! < 0)
+      (parseRevision(String(oldRev.value), workspaceStore.repositoryKind === 'git') === undefined || parseRevision(String(newRev.value), workspaceStore.repositoryKind === 'git') === undefined)
     ) {
       ElMessage.warning(t('diff.invalidRevision'))
       return
     }
-    const old = diffType.value === 'revision' ? oldRev.value : changeRev.value
-    const new_ = diffType.value === 'revision' ? newRev.value : undefined
+    const old = diffType.value === 'revision' ? parseRevision(String(oldRev.value), workspaceStore.repositoryKind === 'git') : changeRev.value
+    const new_ = diffType.value === 'revision' ? parseRevision(String(newRev.value), workspaceStore.repositoryKind === 'git') : undefined
 
     const target = diffType.value === 'revision' && file === route.query.path && typeof route.query.target === 'string'
       ? route.query.target : file
@@ -386,13 +388,13 @@ watch(
     const idx = fileList.value.indexOf(path as string)
     if (idx >= 0) currentFileIndex.value = idx
 
-    const parsedRevision = Number(revision)
+    const parsedRevision = parseRevision(revision, workspaceStore.repositoryKind === 'git')
     if (typeof oldRevision === 'string' && typeof newRevision === 'string') {
       diffType.value = 'revision'
       changeRev.value = undefined
-      oldRev.value = Number(oldRevision)
-      newRev.value = Number(newRevision)
-    } else if (Number.isInteger(parsedRevision) && parsedRevision > 0) {
+      oldRev.value = parseRevision(oldRevision, workspaceStore.repositoryKind === 'git')
+      newRev.value = parseRevision(newRevision, workspaceStore.repositoryKind === 'git')
+    } else if (parsedRevision !== undefined && (typeof parsedRevision === 'string' || parsedRevision > 0)) {
       diffType.value = 'change'
       changeRev.value = parsedRevision
     } else {

@@ -66,7 +66,7 @@ async function perform(action: 'move' | 'revert', rename = false) {
       if (!isCurrent()) return
       if (!revertPreview.length) { ElMessage.success(t('workspace.noChanges')); return }
       await ElMessageBox.confirm(h('div', [
-        h('p', t(props.details?.directory ? 'svnActions.revertDirectoryHint' : 'workspace.revertFileConfirm')),
+        h('p', t(store.repositoryKind === 'git' ? 'git.revertConfirm' : props.details?.directory ? 'svnActions.revertDirectoryHint' : 'workspace.revertFileConfirm')),
         h('code', { style: 'display:block;overflow-wrap:anywhere' }, file),
         h(RevertImpactTree, { entries: revertPreview, root: file }),
       ]),

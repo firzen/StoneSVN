@@ -1,7 +1,7 @@
 <template>
   <aside class="property-inspector" :aria-label="t('properties.title')" :aria-busy="fetching || saving || exporting">
     <header>
-      <strong>{{ t('properties.title') }}</strong><span v-if="dirty" class="dirty-dot" :title="t('properties.unsaved')">●</span>
+      <strong>{{ t('properties.title') }}</strong><span v-if="dirty || gitSettingsDirty" class="dirty-dot" :title="t('properties.unsaved')">●</span>
       <Teleport :to="actionsTarget || 'body'" :disabled="!actionsTarget">
         <div v-if="showBlame && file" v-show="actionsActive !== false" class="target-actions">
           <SvnTargetOperations :workspace="workspace" :file="file" :details="details" :status="status" :disabled="disabled || dirty || fetching || saving || exporting"
@@ -52,12 +52,13 @@
       <p v-if="fetching" class="inspector-note" role="status">{{ t('properties.loading') }}</p>
       <p v-if="error" class="inspector-error" role="alert">{{ error }} <button type="button" :disabled="saving || fetching" @click="load">{{ t('properties.retry') }}</button></p>
       <template v-if="details && !fetching">
-        <section v-if="details.info">
+        <GitRepositorySettings v-if="isGit && file === '.'" :workspace="workspace" :disabled="disabled || saving || exporting || store.operationBusy" @busy="emit('busy', $event)" @dirty="gitSettingsDirty = $event; reportDirty()" @mutated="targetOperationsMutated" />
+        <section v-else-if="details.info">
           <h3>{{ t('workspace.repository') }}</h3>
           <dl><dt>URL</dt><dd>{{ details.info.url }}</dd></dl>
         </section>
-        <p v-if="!details.editable" class="inspector-note">{{ t(details.link_target !== null ? 'properties.linkReadOnly' : details.info ? 'properties.readOnly' : 'properties.addFirst') }}</p>
-        <fieldset v-if="details.info" :disabled="disabled || saving || !details.editable">
+        <p v-if="!isGit && !details.editable" class="inspector-note">{{ t(details.link_target !== null ? 'properties.linkReadOnly' : details.info ? 'properties.readOnly' : 'properties.addFirst') }}</p>
+        <fieldset v-if="details.info && !isGit" :disabled="disabled || saving || !details.editable">
           <section>
             <h3>{{ t('properties.title') }}</h3>
             <label v-for="field in commonFields" :key="field.name" class="property-field">
@@ -96,6 +97,8 @@
 </template>
 
 <script setup lang="ts">
+import GitRepositorySettings from './GitRepositorySettings.vue'
+import { gitRepositorySettingsDrafts } from '@/utils/gitRepositorySettingsDrafts'
 import SvnTargetOperations from './SvnTargetOperations.vue'
 import SvnConflictActions from './SvnConflictActions.vue'
 import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
@@ -108,19 +111,21 @@ import { svnPropertyDetails, svnSetProperty, svnDelete, deleteUnversioned, svnRe
 import { useSettings } from '@/composables/useSettings'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
-import type { PropertyDetails, SvnStatus } from '@/types'
+import type { Revision, PropertyDetails, SvnStatus } from '@/types'
 
 const props = defineProps<{ workspace: string; file: string; status?: SvnStatus; disabled: boolean; showBlame?: boolean; actionsTarget?: string; actionsActive?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean]; dirty: [value: boolean]; blame: [file: string]; mutated: [action: 'delete' | 'restore' | 'refresh'] }>()
 const { t } = useI18n()
 const store = useWorkspaceStore()
+const gitSettingsDirty = ref(false)
+const isGit = computed(() => store.repositoryKind === 'git')
 const { refreshStatusAfterMutation } = useWorkspace()
 const details = ref<PropertyDetails | null>(null)
 const fetching = ref(false)
 const saving = ref(false)
 const error = ref('')
 const exporting = ref(false)
-const canExport = computed(() => Boolean(props.file && details.value?.info && !details.value.link_target
+const canExport = computed(() => Boolean(props.file && details.value?.info && !details.value?.link_target
   && details.value.info.schedule !== 'delete' && !['deleted', 'missing'].includes(props.status?.status_code || '')
   && !fetching.value && !saving.value && !exporting.value && !props.disabled && !store.operationBusy))
 async function exportTarget() {
@@ -137,8 +142,8 @@ async function exportTarget() {
   } catch (err) { ElMessage.error(String(err)) }
   finally { exporting.value = false; emit('busy', false); store.setOperationBusy(false) }
 }
-const canBlame = computed(() => Boolean(props.file && details.value?.info && details.value.info.revision > 0
-  && !details.value.directory && !details.value.link_target && !fetching.value && !saving.value && !props.disabled && !store.operationBusy))
+const canBlame = computed(() => Boolean(props.file && details.value?.info && Boolean(details.value.info.revision)
+  && !details.value.directory && !details.value?.link_target && !fetching.value && !saving.value && !props.disabled && !store.operationBusy))
 function openBlame() { if (canBlame.value) emit('blame', props.file) }
 const values = ref<Record<string, string>>({})
 const original = ref<Record<string, string>>({})
@@ -148,15 +153,15 @@ let generation = 0
 const key = computed(() => JSON.stringify([props.workspace, props.file]))
 const dirty = computed(() => [...new Set([...Object.keys(original.value), ...Object.keys(values.value)])]
   .some(name => values.value[name] !== original.value[name]))
-const canMutate = computed(() => Boolean(props.file && details.value && !dirty.value
+const canMutate = computed(() => Boolean(props.file && details.value && !dirty.value && !gitSettingsDirty.value
   && !fetching.value && !saving.value && !props.disabled && !store.operationBusy && !store.statusIsStale))
 const canResolveConflict = computed(() => canMutate.value && (props.status?.status_code === 'conflicted' || props.status?.prop_status === 'conflicted'))
 const canDelete = computed(() => canMutate.value && props.file !== '.' && !['deleted', 'missing'].includes(props.status?.status_code || '') && details.value?.info?.schedule !== 'delete')
-const canRestore = computed(() => canMutate.value && details.value?.editable && !details.value.link_target
-  && (details.value.info?.revision ?? 0) > 0 && details.value.info?.schedule === 'normal')
-const canAdd = computed(() => canMutate.value && props.file !== '.' && !details.value?.info
+const canRestore = computed(() => canMutate.value && (details.value?.editable || isGit.value) && !details.value?.link_target
+  && Boolean(details.value?.info?.revision) && details.value?.info?.schedule === 'normal')
+const canAdd = computed(() => !isGit.value && canMutate.value && props.file !== '.' && !details.value?.info
   && !['deleted', 'missing', 'external', 'obstructed'].includes(props.status?.status_code || ''))
-const canCancelAdd = computed(() => canMutate.value && details.value?.info?.schedule === 'add' && !props.status?.history)
+const canCancelAdd = computed(() => !isGit.value && canMutate.value && details.value?.info?.schedule === 'add' && !props.status?.history)
 const addTarget = () => mutateTarget('add')
 const cancelAddTarget = () => mutateTarget('cancelAdd')
 const deleteTarget = () => mutateTarget('delete')
@@ -173,16 +178,16 @@ async function mutateTarget(action: 'delete' | 'restore' | 'add' | 'cancelAdd') 
       h('p', t(action === 'add' ? 'properties.addHint' : action === 'cancelAdd' ? 'properties.cancelAddHint' : action === 'restore' ? details.value?.directory ? 'properties.restoreDirectoryHint' : 'properties.restoreHint' : unversioned ? 'workspace.deleteUnversionedConfirm' : 'properties.deleteHint')),
       h('code', { style: 'display:block;overflow-wrap:anywhere' }, file),
     ])
-    let revision = 0
+    let revision: Revision = 0
     if (action === 'restore') {
       const answer = await ElMessageBox.prompt(message, t('properties.restoreTo'), {
-        inputPlaceholder: t('properties.revisionPlaceholder'), inputPattern: /^[1-9]\d*$/,
-        inputValidator: value => Number.isSafeInteger(Number(value)) && Number(value) > 0,
+        inputPlaceholder: t(isGit.value ? 'git.commitId' : 'properties.revisionPlaceholder'), inputPattern: isGit.value ? /^[a-f0-9]{7,64}$/i : /^[1-9]\d*$/,
+        inputValidator: value => isGit.value ? /^[a-f0-9]{7,64}$/i.test(value) : Number.isSafeInteger(Number(value)) && Number(value) > 0,
         inputErrorMessage: t('properties.invalidRevision'),
         confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel'),
         closeOnClickModal: false, distinguishCancelAndClose: true,
       })
-      revision = Number(answer.value)
+      revision = isGit.value ? answer.value : Number(answer.value)
     } else {
       await ElMessageBox.confirm(message, t(actionLabel), {
         type: 'warning', confirmButtonType: action === 'delete' ? 'danger' : 'primary', confirmButtonText: t(actionLabel),
@@ -225,7 +230,7 @@ async function mutateTarget(action: 'delete' | 'restore' | 'add' | 'cancelAdd') 
 
 async function targetOperationsMutated() { await load(); emit('mutated', 'refresh') }
 
-const reportDirty = () => emit('dirty', dirty.value || [...drafts.keys()].some(entry => JSON.parse(entry)[0] === props.workspace))
+const reportDirty = () => emit('dirty', dirty.value || gitSettingsDirty.value || gitRepositorySettingsDrafts.has(props.workspace) || [...drafts.keys()].some(entry => JSON.parse(entry)[0] === props.workspace))
 watch(values, () => {
   if (fetching.value || saving.value || !details.value) return
   if (dirty.value) drafts.set(key.value, { ...values.value })

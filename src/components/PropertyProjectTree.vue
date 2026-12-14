@@ -10,6 +10,7 @@
     <p v-if="searchActive && (searching || searchError || !rows.length)" class="tree-note search-note" :class="{ 'tree-error': searchError }" role="status">
       {{ searching ? t('common.loading') : searchError || t('common.noData') }}
     </p>
+    <p v-if="ignoredError" class="tree-note tree-error" role="status">{{ ignoredError }}</p>
     <VirtualViewport ref="viewport" :item-count="rows.length" :row-height="30" role="tree" :aria-label="t('properties.projectFiles')"
       :reset-key="`${workspace}|${searchQuery}`" :content-width="220" @keydown.self="focusRow(0)">
       <template #default="{ start, end }">
@@ -27,7 +28,7 @@
               tabindex="-1" @click.stop="toggle(row)" @dblclick.stop><el-icon><ArrowDown v-if="tree.project(row.workspace).expanded.has(row.path)" /><ArrowRight v-else /></el-icon></button>
             <span v-else class="toggle-spacer"></span>
             <FileTypeIcon :path="row.path" :directory="row.directory" />
-            <span class="tree-name">{{ row.name }}</span>
+            <span class="tree-name">{{ row.path === '.' ? store.workspaceName(row.workspace) : row.name }}</span>
             <span v-for="status in rowStatuses(row)" :key="status" class="status-badge" :class="getStatusClass(status)"
               :title="statusTitle(row, status)" :aria-label="statusTitle(row, status)">{{ statusSymbol(status) }}</span>
             <span v-if="hasDraft(row)" class="pending-dot" :title="t('properties.unsaved')">●</span>
@@ -47,17 +48,19 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getStatusClass, getStatusLabelKey } from '@/composables/useSvnStatus'
 import { buildPropertyTreeDescendantStatuses, propertyTreeStatuses, propertyTreeStatus, statusSymbol } from '@/utils/propertyTreeStatus'
+import { createGitignoreMatcher } from '@/utils/gitignore'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { propertyTree as tree, canExpandPropertyEntry, type PropertyTreeRow } from '@/composables/usePropertyTree'
+import { gitRepositorySettingsDrafts } from '@/utils/gitRepositorySettingsDrafts'
 import { propertyDrafts, propertyDraftKey } from '@/utils/propertyDrafts'
 import VirtualViewport from '@/components/VirtualViewport.vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { ArrowDown, ArrowRight, Refresh, Search } from '@/components/icons/materialIcons'
-import { workspaceSearch } from '@/api/svn'
+import { workspaceSearch, workspaceIgnored } from '@/api/svn'
 import type { WorkspaceChild } from '@/types'
 
 const props = defineProps<{ workspace: string }>()
-const emit = defineEmits<{ refresh: [] }>()
+const emit = defineEmits<{ refresh: []; select: [entry: WorkspaceChild] }>()
 const { t } = useI18n()
 const store = useWorkspaceStore()
 const viewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
@@ -86,18 +89,39 @@ watch([searchQuery, () => props.workspace], () => {
   searching.value = searchActive.value && Boolean(props.workspace)
   if (searching.value) searchTimer = setTimeout(() => { void runSearch(generation) }, 250)
 })
-onBeforeUnmount(() => { clearTimeout(searchTimer); searchGeneration++ })
+onBeforeUnmount(() => { clearTimeout(searchTimer); searchGeneration++; ignoredGeneration++ })
 const projects = computed(() => props.workspace ? [props.workspace] : [])
 const rows = computed<PropertyTreeRow[]>(() => searchActive.value
   ? searchResults.value.map(child => ({ ...child, name: child.path, workspace: props.workspace, depth: 0, type: 'entry' }))
   : tree.rows(projects.value))
 const canToggle = (row: PropertyTreeRow) => !searchActive.value && canExpandPropertyEntry(row)
+const ignoredPaths = ref<Set<string>>(new Set())
+const ignoredError = ref('')
+let ignoredGeneration = 0
+async function refreshIgnored() {
+  const generation = ++ignoredGeneration, workspace = props.workspace
+  ignoredError.value = ''
+  if (store.repositoryKind === 'git' || store.repositoryKind === 'detecting') { ignoredPaths.value = new Set(); return }
+  try {
+    const paths = await workspaceIgnored(workspace)
+    if (generation === ignoredGeneration) ignoredPaths.value = new Set(paths)
+  } catch (error) {
+    if (generation === ignoredGeneration) { ignoredPaths.value = new Set(); ignoredError.value = String(error) }
+  }
+}
 const statusByPath = computed(() => new Map(store.statusList.map(entry => [entry.path.replace(/\\/g, '/'), entry])))
-const rowStatus = (row: PropertyTreeRow) => row.workspace === store.currentPath ? propertyTreeStatus(row.path, statusByPath.value) : ''
+const matchesGlobalIgnore = computed(() => createGitignoreMatcher(store.gitignorePatterns || []))
+function rowStatus(row: PropertyTreeRow) {
+  if (row.workspace !== store.currentPath) return ''
+  const status = propertyTreeStatus(row.path, statusByPath.value, ignoredPaths.value)
+  if (row.path !== '.' && matchesGlobalIgnore.value(row.path) && (!status || status === 'unversioned')) return 'ignored'
+  return status
+}
 const descendantStatuses = computed(() => buildPropertyTreeDescendantStatuses(statusByPath.value))
 const rowDescendantStatuses = (row: PropertyTreeRow) => row.directory && row.workspace === store.currentPath ? descendantStatuses.value.get(row.path) || [] : []
 const rowStatuses = (row: PropertyTreeRow) => propertyTreeStatuses(rowStatus(row), rowDescendantStatuses(row))
 function statusTitle(row: PropertyTreeRow, status: string) {
+  if (status === 'ignored') return t('status.ignored')
   if (!row.directory) return t(getStatusLabelKey(status))
   const own = rowStatus(row), descendants = rowDescendantStatuses(row)
   return [
@@ -107,6 +131,7 @@ function statusTitle(row: PropertyTreeRow, status: string) {
 }
 const selected = (row: PropertyTreeRow) => row.type === 'entry' && store.currentPath === row.workspace && tree.project(row.workspace).selected === row.path
 function hasDraft(row: PropertyTreeRow) {
+  if (row.path === '.' && gitRepositorySettingsDrafts.has(row.workspace)) return true
   if (propertyDrafts.has(propertyDraftKey(row.workspace, row.path))) return true
   return row.directory && [...propertyDrafts.keys()].some(key => {
     const [workspace, path] = JSON.parse(key)
@@ -116,6 +141,7 @@ function hasDraft(row: PropertyTreeRow) {
 function choose(row: PropertyTreeRow) {
   if (row.type !== 'entry' || store.operationBusy) return
   tree.select(row.workspace, row.path)
+  emit('select', row)
 }
 function toggle(row: PropertyTreeRow) {
   if (!store.operationBusy && canToggle(row)) void tree.toggle(row.workspace, row.path)
@@ -125,7 +151,7 @@ async function refresh(notify = true) {
   if (store.operationBusy || refreshing.value) return
   refreshing.value = true
   try {
-    await Promise.all(projects.value.map(workspace => tree.refresh(workspace)))
+    await Promise.all([refreshIgnored(), ...projects.value.map(workspace => tree.refresh(workspace))])
     if (searchActive.value) { clearTimeout(searchTimer); await runSearch() }
     if (notify) emit('refresh')
   }
@@ -156,7 +182,7 @@ function rowKey(event: KeyboardEvent, row: PropertyTreeRow, index: number) {
   } else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(row) }
   else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); void focusRow(event.key === 'Home' ? 0 : rows.value.length - 1) }
 }
-watch(() => props.workspace, workspace => { if (workspace) void tree.open(workspace) }, { immediate: true })
+watch([() => props.workspace, () => store.repositoryKind], ([workspace]) => { ignoredPaths.value = new Set(); ignoredGeneration++; if (workspace) { void tree.open(workspace); void refreshIgnored() } }, { immediate: true })
 defineExpose({ refresh })
 </script>
 

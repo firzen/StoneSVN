@@ -40,9 +40,13 @@ export default (async () => {
 `
   window.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (command === 'repository_kind') return 'svn'
+      if (command === 'repository_root') return path
+      if (command === 'git_runtime_info') return null
+      if (command === 'workspace_ignored') return ['.cache']
       if (command === 'workspace_children') {
         const entries = args.directory === '.'
-          ? [['src', true], ['docs', true], ['notes', true], ['README.md', false]]
+          ? [['src', true], ['docs', true], ['notes', true], ['.cache', true], ['README.md', false]]
           : args.directory === 'src'
             ? [['src/config.ts', false], ['src/views', true], ['src/legacy-config.ts', false]]
             : []
@@ -79,10 +83,17 @@ export default (async () => {
   const store = useWorkspaceStore(document.querySelector('#app').__vue_app__.config.globalProperties.$pinia)
   store.recentWorkspaces = []
   store.projectSummaries = {}
+  store.organization = {
+    groups: [{ id: 'demo-projects', name: '示例项目', collapsed: false }],
+    names: { [path]: 'Stone Demo' },
+    membership: { [path]: 'demo-projects', '/workspaces/docs-site': 'demo-projects' },
+    ungroupedCollapsed: false,
+  }
   for (const project of [path, '/workspaces/docs-site', '/workspaces/ui-components']) {
     store.rememberWorkspace(project)
   }
   store.setCurrentPath(path)
+  store.repositoryKind = 'svn'
   store.setSvnInfo(info)
   store.setStatusList(files)
   store.setStatusIsStale(false)

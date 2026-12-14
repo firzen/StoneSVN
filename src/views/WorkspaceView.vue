@@ -483,7 +483,7 @@ const handleFileAction = async (file: SvnStatus) => {
     try {
       await ElMessageBox.confirm(
         h('div', [
-          h('p', t(isUnversioned ? 'workspace.deleteUnversionedConfirm' : file.directory ? 'svnActions.revertDirectoryHint' : 'workspace.revertFileConfirm')),
+          h('p', t(isUnversioned ? 'workspace.deleteUnversionedConfirm' : workspaceStore.repositoryKind === 'git' ? 'git.revertConfirm' : file.directory ? 'svnActions.revertDirectoryHint' : 'workspace.revertFileConfirm')),
           h('code', { class: 'workspace-file-confirm__path' }, joinWorkspacePath(workspacePath, path)),
           ...(revertPreview ? [h(RevertImpactTree, { entries: revertPreview, root: path })] : []),
         ]),

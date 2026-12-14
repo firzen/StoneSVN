@@ -1,34 +1,31 @@
 <template>
   <div class="checkout-view">
-    <el-card class="checkout-card animate-fade-in">
+    <el-card class="checkout-card">
       <template #header>
-        <div class="card-header">
-          <span class="card-title">
-            <el-icon><Download /></el-icon>
-            {{ $t('checkout.title') }}
-          </span>
-        </div>
+        <el-tabs v-model="repositoryType" class="repository-tabs">
+          <el-tab-pane label="SVN" name="svn" :disabled="workspaceStore.operationBusy && repositoryType !== 'svn'" />
+          <el-tab-pane label="Git" name="git" :disabled="workspaceStore.operationBusy && repositoryType !== 'git'" />
+        </el-tabs>
       </template>
-
       <el-form
         :model="form"
-        label-width="120px"
+        :disabled="loading"
         class="checkout-form"
-        label-position="left"
+        label-position="top"
         require-asterisk-position="right"
       >
-        <el-form-item :label="$t('checkout.repositoryUrl')" required class="form-item">
+        <el-form-item :label="$t(repositoryType === 'git' ? 'git.cloneUrl' : 'checkout.repositoryUrl')" :required="repositoryType === 'svn'" class="form-item">
           <el-input
             v-model="form.url"
-            @keyup.enter="browse"
-            :placeholder="$t('checkout.repositoryUrlPlaceholder')"
+            @keyup.enter="repositoryType === 'svn' ? browse() : doCheckout()"
+            :placeholder="repositoryType === 'git' ? 'https://… / git@…' : $t('checkout.repositoryUrlPlaceholder')"
             class="checkout-control"
             clearable
           >
             <template #prefix>
               <el-icon><Link /></el-icon>
             </template>
-            <template #append>
+            <template v-if="repositoryType === 'svn'" #append>
               <el-button @click="browse" :loading="browsing" :disabled="!form.url.trim() || loading">{{ $t('common.browse') }}</el-button>
             </template>
           </el-input>
@@ -75,7 +72,7 @@
           </el-input>
         </el-form-item>
 
-        <el-form-item :label="$t('checkout.revision')" class="form-item">
+        <el-form-item v-if="repositoryType === 'svn'" :label="$t('checkout.revision')" class="form-item">
           <el-input
             v-model.number="form.revision"
             type="number"
@@ -90,25 +87,26 @@
         </el-form-item>
 
         <el-form-item class="form-actions">
-          <el-button type="primary" @click="doCheckout" :loading="loading" :disabled="!selectedUrl || !form.path || browsing" size="large">
+          <el-button type="primary" @click="doCheckout" :loading="loading" :disabled="(repositoryType === 'svn' && !selectedUrl) || !form.path || browsing" size="large">
             <el-icon><Download /></el-icon>
-            {{ $t('checkout.startCheckout') }}
+            {{ $t(repositoryType === 'git' ? form.url.trim() ? 'git.clone' : 'git.init' : 'checkout.startCheckout') }}
           </el-button>
-          <el-button @click="resetForm" size="large">
+          <el-button @click="resetForm" :disabled="loading" size="large">
             <el-icon><RefreshLeft /></el-icon>
             {{ $t('common.reset') }}
           </el-button>
         </el-form-item>
       </el-form>
 
+      <SvnOperationProgress :task="operation" :protocol="repositoryType === 'git' ? 'git' : 'svn'" />
       <div v-if="output" class="output-area animate-fade-in">
         <div class="output-header">
           <span class="output-title">
             <el-icon><Document /></el-icon>
             {{ $t('checkout.output') }}
           </span>
-          <el-tag :type="output.includes('Error') ? 'danger' : 'success'" size="small">
-            {{ output.includes('Error') ? $t('common.error') : $t('common.success') }}
+          <el-tag :type="outputFailed ? 'danger' : 'success'" size="small">
+            {{ outputFailed ? $t('common.error') : $t('common.success') }}
           </el-tag>
         </div>
         <el-input
@@ -128,7 +126,10 @@ import { ref, reactive, watch } from 'vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { ElTree } from 'element-plus/es/components/tree/index'
 import type { LoadFunction } from 'element-plus/es/components/tree/src/tree.type'
-import { useRouter } from 'vue-router'
+import { useRouter, onBeforeRouteLeave } from 'vue-router'
+import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
+import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
+import { useWorkspace } from '@/composables/useWorkspace'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { svnCheckout, svnBrowseEntries } from '@/api/svn'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -136,7 +137,10 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const router = useRouter()
+const operation = useSvnOperation()
+const repositoryType = ref<'svn' | 'git'>('svn')
 const workspaceStore = useWorkspaceStore()
+const { loadWorkspace } = useWorkspace()
 
 const form = reactive({
   url: '',
@@ -210,6 +214,8 @@ const loadDirectories: LoadFunction = async (node, resolve, reject) => {
 }
 const loading = ref(false)
 const output = ref('')
+const outputFailed = ref(false)
+onBeforeRouteLeave(() => !loading.value)
 
 const selectDirectory = async () => {
   const selected = await open({
@@ -224,30 +230,31 @@ const selectDirectory = async () => {
 }
 
 const doCheckout = async () => {
-  if (!selectedUrl.value || !form.path) {
-    return
-  }
-
+  if (loading.value || workspaceStore.operationBusy || (repositoryType.value === 'svn' && !selectedUrl.value) || !form.path) return
+  const request = { url: repositoryType.value === 'git' ? form.url.trim() : selectedUrl.value, path: form.path, revision: form.revision || undefined, protocol: repositoryType.value }
   loading.value = true
+  workspaceStore.setOperationBusy(true)
   output.value = ''
-
+  outputFailed.value = false
+  let completed = false
   try {
-    const result = await svnCheckout(selectedUrl.value, form.path, form.revision || undefined)
+    const result = await operation.run(options => svnCheckout(request.url, request.path, request.protocol === 'git' ? undefined : request.revision, options, request.protocol === 'git' ? 'git' : undefined))
+    if (!result.success) throw new Error(result.error || result.output)
     output.value = result.output
-
-    workspaceStore.setCurrentPath(form.path)
-
-    setTimeout(() => {
-      router.push({ name: 'workspace' })
-    }, 1500)
+    completed = await loadWorkspace(request.path)
   } catch (err) {
-    output.value = `${t('common.error')}：${err}`
+    outputFailed.value = true
+    output.value = operationCancelled(err) ? t('operation.cancelled') : `${t('common.error')}：${err}`
   } finally {
+    workspaceStore.setOperationBusy(false)
     loading.value = false
   }
+  if (completed) await router.push({ name: 'workspace' })
 }
 
 const resetForm = () => {
+  if (loading.value) return
+  outputFailed.value = false
   form.url = ''
   form.path = ''
   form.revision = undefined
@@ -256,6 +263,13 @@ const resetForm = () => {
 </script>
 
 <style scoped>
+.repository-tabs :deep(.el-tabs__header) { margin: 0; }
+.repository-tabs :deep(.el-tabs__nav-wrap::after) { display: none; }
+.repository-tabs :deep(.el-tabs__content) { display: none; }
+.repository-tabs :deep(.el-tabs__item) { min-width: 84px; height: 40px; font-size: 14px; }
+.svn-checkout-panel { min-width: 0; }
+.checkout-form :deep(.el-form-item__content) { min-width: 0; }
+
 .checkout-view {
   max-width: 800px;
   margin: 0 auto;
@@ -281,15 +295,16 @@ const resetForm = () => {
 }
 
 .checkout-form {
-  margin-top: var(--app-spacing-md);
+  margin-top: 0;
+  width: min(680px, 100%);
 }
 
 .checkout-form :deep(.el-form-item__label) {
   position: relative;
   display: block;
   overflow: hidden;
-  padding-right: 20px;
-  line-height: 32px;
+  padding-right: 0;
+  line-height: 22px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -309,8 +324,8 @@ const resetForm = () => {
 }
 
 .checkout-control {
-  width: 520px;
-  max-width: 100%;
+  width: 100%;
+  min-width: 0;
 }
 
 .repository-browser {

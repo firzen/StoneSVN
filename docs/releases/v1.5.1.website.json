@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Checkout safeguards and cancellable SVN tasks",
+    "items": [
+      "Correctly show localized checkout errors and protect the checkout form while a task is running.",
+      "Show status, elapsed time, and Cancel for checkout, update, commit, and connection checks.",
+      "Keep entered data after cancellation and refresh working-copy state. Cancellation does not undo completed changes; check the log before retrying a cancelled commit."
+    ]
+  },
+  "zh-CN": {
+    "title": "检出保护与 SVN 任务取消",
+    "items": [
+      "正确显示本地化检出错误，执行期间保护表单并阻止重复操作。",
+      "检出、更新、提交及连接检查显示状态、耗时和取消入口。",
+      "取消后保留输入并刷新工作副本。取消不会撤销已完成的修改，再次提交前应核对日志。"
+    ]
+  },
+  "zh-TW": {
+    "title": "簽出保護與 SVN 工作取消",
+    "items": [
+      "正確顯示本地化簽出錯誤，執行期間保護表單並防止重複操作。",
+      "簽出、更新、提交及連線檢查顯示狀態、耗時和取消入口。",
+      "取消後保留輸入並重新整理工作副本。取消不會復原已完成的修改，再次提交前應核對日誌。"
+    ]
+  },
+  "ja": {
+    "title": "チェックアウトの保護と SVN 操作のキャンセル",
+    "items": [
+      "各言語のチェックアウトエラーを正しく表示し、実行中のフォーム変更や重複操作を防ぎます。",
+      "チェックアウト、更新、コミット、接続確認に状態、経過時間、キャンセルを表示します。",
+      "キャンセル後も入力を保持し、作業コピーを更新します。完了済みの変更は元に戻りません。再コミット前にログを確認してください。"
+    ]
+  },
+  "ko": {
+    "title": "체크아웃 보호 및 SVN 작업 취소",
+    "items": [
+      "현지화된 체크아웃 오류를 올바르게 표시하고 실행 중 양식 변경과 중복 작업을 방지합니다.",
+      "체크아웃, 업데이트, 커밋 및 연결 확인에 상태, 경과 시간과 취소 기능을 표시합니다.",
+      "취소 후 입력을 유지하고 작업 사본 상태를 새로 고칩니다. 완료된 변경은 되돌리지 않으므로 다시 커밋하기 전에 로그를 확인하세요."
+    ]
+  }
+}

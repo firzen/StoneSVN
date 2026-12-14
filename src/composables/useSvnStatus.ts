@@ -13,6 +13,7 @@ export function prioritizeConflicts<T extends ConflictStatus>(files: readonly T[
 
 export function getStatusClass(statusCode: string): string {
   switch (statusCode) {
+    case 'ignored': return 'status-ignored'
     case 'added': return 'status-added'
     case 'modified': return 'status-modified'
     case 'deleted': return 'status-deleted'
@@ -27,6 +28,7 @@ export function getStatusClass(statusCode: string): string {
 
 export function getStatusLabelKey(statusCode: string): string {
   switch (statusCode) {
+    case 'ignored': return 'status.ignored'
     case 'added': return 'status.added'
     case 'modified': return 'status.modified'
     case 'deleted': return 'status.deleted'

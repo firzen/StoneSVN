@@ -9,7 +9,7 @@
           <button v-if="details.text" type="button" role="tab" :aria-selected="mode === 'text'" @click="mode = 'text'">{{ t('conflicts.text') }}</button>
           <button v-if="details.property" type="button" role="tab" :aria-selected="mode === 'property'" @click="mode = 'property'">{{ t('conflicts.property') }} · {{ details.properties.length || '—' }}</button>
           <button v-if="details.tree" type="button" role="tab" :aria-selected="mode === 'tree'" @click="mode = 'tree'">{{ t('conflicts.tree') }}</button>
-          <button type="button" role="tab" :aria-selected="mode === 'raw'" @click="mode = 'raw'">{{ t('conflicts.rawDiff') }}</button>
+          <button type="button" role="tab" :aria-selected="mode === 'raw'" @click="mode = 'raw'">{{ t(repositoryKind === 'git' ? 'git.rawDiff' : 'conflicts.rawDiff') }}</button>
         </div>
         <label v-if="mode === 'text' || mode === 'property'"><input v-model="wordWrap" type="checkbox" /> {{ t('conflicts.wrap') }}</label>
       </div>
@@ -82,6 +82,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
+import { gitConflictDetails, gitApplyConflict } from '@/api/git'
 import { svnConflictDetails, svnApplyConflict } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
@@ -89,7 +90,7 @@ import { conflictBlocks, mergeConflictChoices, hasConflictMarkers } from '@/util
 import type { ConflictDetails } from '@/types'
 import DiffViewer from './DiffViewer.vue'
 const ConflictCodeCompare = defineAsyncComponent(() => import('./ConflictCodeCompare.vue'))
-const props = defineProps<{ workspace: string; file: string; diff: string }>()
+const props = defineProps<{ workspace: string; file: string; diff: string; repositoryKind?: 'svn' | 'git' }>()
 const emit = defineEmits<{ mutated: [] }>()
 const { t } = useI18n(), store = useWorkspaceStore()
 const { refreshStatusAfterMutation } = useWorkspace()
@@ -149,7 +150,7 @@ async function load() {
   textReviewed.value = false; propertyManual.value = false; treeReviewed.value = false; treeChoice.value = ''; edited.value = false; index.value = 0
   propertyIndex.value = 0; reference.value = 'incoming'; choices.value = {}; propertyValues.value = {}; deletedProperties.value = {}; propertyReviewed.value = {}
   try {
-    const d = await svnConflictDetails(workspace, file)
+    const d = await (props.repositoryKind === 'git' ? gitConflictDetails : svnConflictDetails)(workspace, file)
     if (generation !== request) return
     details.value = d; mode.value = d.text ? 'text' : d.property ? 'property' : d.tree ? 'tree' : 'raw'
     textResult.value = mergeConflictChoices(d.working || '', conflictBlocks(d.working || ''), Object.fromEntries(conflictBlocks(d.working || '').map((_, i) => [i, 'local'])))
@@ -173,7 +174,7 @@ async function apply() {
   if (!canApply.value || request !== generation || workspace !== props.workspace || file !== props.file) return
   busy.value = true; store.setOperationBusy(true)
   try {
-    await svnApplyConflict(workspace, file, { token: d.token, text: d.text && d.working !== null ? textResult.value : null,
+    await (props.repositoryKind === 'git' ? gitApplyConflict : svnApplyConflict)(workspace, file, { token: d.token, text: d.text && d.working !== null ? textResult.value : null,
       properties: d.property && !propertyManual.value ? d.properties.map(p => ({ name: p.name, value: deletedProperties.value[p.name] ? null : propertyValues.value[p.name] })) : [],
       manual_text: textReviewed.value, manual_properties: propertyManual.value, tree: d.tree ? (simpleTree.value ? treeChoice.value : 'manual') : '' })
     ElMessage.success(t('svnActions.resolved'))

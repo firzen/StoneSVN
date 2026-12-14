@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod finder;
+mod git;
+mod operation;
 mod svn;
 mod system_icons;
 
@@ -18,6 +20,174 @@ pub struct CommandResult {
     pub success: bool,
     pub output: String,
     pub error: Option<String>,
+}
+
+#[tauri::command]
+async fn git_repository_settings(
+    path: String,
+) -> Result<git::settings::RepositorySettings, String> {
+    git::settings::read(Path::new(&path)).await
+}
+#[tauri::command]
+async fn git_save_repository_settings(
+    path: String,
+    edit: git::settings::SettingsEdit,
+) -> Result<git::settings::RepositorySettings, String> {
+    git::settings::save(Path::new(&path), edit).await
+}
+#[tauri::command]
+async fn git_workspace_command(
+    command: String,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let operation_id = args["operationId"].as_str().map(str::to_owned);
+    operation::step(operation_id, git::shared::invoke(&command, args)).await
+}
+#[tauri::command]
+async fn git_configure(
+    app: tauri::AppHandle,
+    executable: Option<String>,
+) -> Result<String, String> {
+    git::runtime::configure(
+        &app.path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("git-runtime"),
+        executable.as_deref(),
+    )
+    .await
+}
+#[tauri::command]
+fn git_runtime_info(app: tauri::AppHandle) -> Result<Option<git::RuntimeInfo>, String> {
+    let mut info = git::runtime_info()?;
+    if let Some(active) = &mut info {
+        let managed = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("git-runtime");
+        if Path::new(&active.path).starts_with(managed) {
+            active.source = "managed".into();
+        }
+    }
+    Ok(info)
+}
+#[tauri::command]
+fn git_runtime_cancel() {
+    git::runtime::cancel();
+}
+#[tauri::command]
+fn git_runtime_source() -> Result<git::runtime::Source, String> {
+    git::runtime::source()
+}
+#[tauri::command]
+async fn git_runtime_install(
+    app: tauri::AppHandle,
+    offline: Option<String>,
+) -> Result<String, String> {
+    git::runtime::install(
+        &app.path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("git-runtime"),
+        offline.as_deref().map(Path::new),
+    )
+    .await
+}
+#[tauri::command]
+fn repository_root(path: String) -> Result<String, String> {
+    let root = fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let mut current = Some(root.as_path());
+    while let Some(p) = current {
+        if p.join(".git").exists() || p.join(".svn").is_dir() {
+            let value = p.to_string_lossy();
+            return Ok(if let Some(unc) = value.strip_prefix(r"\\?\UNC\") {
+                format!(r"\\{unc}")
+            } else {
+                value.strip_prefix(r"\\?\").unwrap_or(&value).to_owned()
+            });
+        }
+        current = p.parent();
+    }
+    Err("No repository found".into())
+}
+#[tauri::command]
+fn repository_kind(path: String) -> String {
+    let mut current = Some(Path::new(&path));
+    while let Some(p) = current {
+        if p.join(".svn").is_dir() {
+            return "svn".into();
+        }
+        if p.join(".git").exists() {
+            return "git".into();
+        }
+        current = p.parent();
+    }
+    "svn".into()
+}
+#[tauri::command]
+async fn git_snapshot(path: String) -> Result<git::Snapshot, String> {
+    git::snapshot(Path::new(&path)).await
+}
+#[tauri::command]
+async fn git_submit(path: String, files: Vec<String>, message: String) -> Result<String, String> {
+    git::submit(Path::new(&path), &files, &message).await
+}
+#[tauri::command]
+async fn git_update(path: String, action: String) -> Result<String, String> {
+    git::update(Path::new(&path), &action).await
+}
+#[tauri::command]
+async fn git_diff(path: String, file: String) -> Result<String, String> {
+    git::diff(Path::new(&path), &file).await
+}
+#[tauri::command]
+async fn git_history(path: String) -> Result<Vec<git::LogEntry>, String> {
+    git::history(Path::new(&path)).await
+}
+#[tauri::command]
+async fn git_commit_diff(path: String, oid: String) -> Result<String, String> {
+    git::commit_diff(Path::new(&path), &oid).await
+}
+#[tauri::command]
+async fn git_restore_revision(path: String, oid: String, file: String) -> Result<String, String> {
+    git::restore_revision(Path::new(&path), &oid, &file).await
+}
+#[tauri::command]
+async fn git_revert(path: String, files: Vec<String>) -> Result<String, String> {
+    git::revert(Path::new(&path), &files).await
+}
+#[tauri::command]
+async fn git_resolve(path: String, files: Vec<String>) -> Result<String, String> {
+    git::resolve(Path::new(&path), &files).await
+}
+#[tauri::command]
+async fn git_branch(path: String, name: String, create: bool) -> Result<String, String> {
+    git::branch(Path::new(&path), &name, create).await
+}
+#[tauri::command]
+async fn git_conflict_details(path: String, file: String) -> Result<svn::ConflictDetails, String> {
+    git::conflict_details(Path::new(&path), &file).await
+}
+#[tauri::command]
+async fn git_apply_conflict(
+    path: String,
+    file: String,
+    resolution: svn::ConflictResolution,
+) -> Result<String, String> {
+    git::apply_conflict(Path::new(&path), &file, resolution).await
+}
+#[tauri::command]
+async fn git_configure_author(path: String, name: String, email: String) -> Result<String, String> {
+    git::configure_author(Path::new(&path), &name, &email).await
+}
+#[tauri::command]
+async fn git_configure_remote(path: String, url: String, branch: String) -> Result<String, String> {
+    git::configure_remote(Path::new(&path), &url, &branch).await
+}
+#[tauri::command]
+async fn git_create(path: String, url: Option<String>) -> Result<String, String> {
+    git::create(Path::new(&path), url.as_deref()).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,10 +261,16 @@ fn configure_svn_credentials(
 }
 
 #[tauri::command]
-async fn svn_connection_info(target: String) -> Result<SvnInfo, String> {
-    svn::connection_info(&target)
-        .await
-        .map_err(|e| e.to_string())
+async fn svn_connection_info(
+    target: String,
+    operation_id: Option<String>,
+) -> Result<SvnInfo, String> {
+    operation::step(operation_id, async {
+        svn::connection_info(&target)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -206,9 +382,76 @@ fn spawn_command(mut command: Command) -> Result<(), String> {
         .map_err(|e| format!("failed to open workspace: {e}"))
 }
 
+fn administrative_component(path: &Path) -> bool {
+    path.components().any(|part| matches!(part, Component::Normal(value) if value.to_str().is_some_and(|s| s.eq_ignore_ascii_case(".git") || s.eq_ignore_ascii_case(".svn"))))
+}
+fn unversioned_roots(files: Vec<String>) -> Result<Vec<String>, String> {
+    let mut paths = Vec::new();
+    for file in files {
+        let file = file.replace('\\', "/").trim_end_matches('/').to_owned();
+        let path = Path::new(&file);
+        if file.is_empty() || file == "." || administrative_component(path) {
+            return Err("Repository metadata cannot be stashed, restored or deleted".into());
+        }
+        if path.is_absolute()
+            || path
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_)))
+        {
+            return Err("Invalid workspace-relative path".into());
+        }
+        paths.push(
+            path.components()
+                .map(|component| component.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+        );
+    }
+    paths.sort_by_key(|path| (path.split('/').count(), path.clone()));
+    paths.dedup();
+    let mut roots: Vec<String> = Vec::new();
+    for path in paths {
+        if !roots
+            .iter()
+            .any(|parent| path == *parent || path.starts_with(&format!("{parent}/")))
+        {
+            roots.push(path);
+        }
+    }
+    Ok(roots)
+}
+fn reject_nested_administration(target: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(target)
+        .map_err(|e| e.to_string())?
+        .is_dir()
+    {
+        for entry in fs::read_dir(target).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if administrative_component(Path::new(&entry.file_name())) {
+                return Err("Nested repository metadata cannot be stashed or deleted".into());
+            }
+            if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                reject_nested_administration(&entry.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn delete_unversioned(path: String, files: Vec<String>) -> Result<CommandResult, String> {
     let workspace = fs::canonicalize(&path).map_err(|e| format!("invalid workspace path: {e}"))?;
+    let files = unversioned_roots(files)?;
+    for file in &files {
+        let target = resolve_workspace_child(&workspace, file)?;
+        validate_restore_target(&workspace, &target)?;
+        if repository_kind(path.clone()) == "git"
+            && !git::shared::is_unversioned(&workspace, file).await?
+        {
+            return Err(format!("path is not unversioned: {file}"));
+        }
+        reject_nested_administration(&target)?;
+    }
     let mut removed = Vec::new();
 
     for file in files {
@@ -289,6 +532,9 @@ fn collect_unversioned_entry(
         ));
     }
     let relative = target.strip_prefix(workspace).map_err(|e| e.to_string())?;
+    if administrative_component(relative) {
+        return Err("Repository metadata cannot be stashed".into());
+    }
     let path = relative.to_string_lossy().replace('\\', "/");
     if metadata.is_dir() {
         entries.push(StashUnversionedEntry {
@@ -325,17 +571,29 @@ async fn read_unversioned_files(
     files: Vec<String>,
 ) -> Result<Vec<StashUnversionedEntry>, String> {
     let workspace = fs::canonicalize(&path).map_err(|e| format!("invalid workspace path: {e}"))?;
-    let statuses = svn::status(&path).await.map_err(|e| e.to_string())?;
-    let unversioned: std::collections::HashSet<String> = statuses
-        .into_iter()
-        .filter(|status| status.status_code == "unversioned")
-        .map(|status| status.path.replace('\\', "/"))
-        .collect();
+    let git_workspace = repository_kind(path.clone()) == "git";
+    let unversioned: std::collections::HashSet<String> = if git_workspace {
+        Default::default()
+    } else {
+        svn::status(&path)
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|status| status.status_code == "unversioned")
+            .map(|status| status.path.replace('\\', "/"))
+            .collect()
+    };
+    let files = unversioned_roots(files)?;
     let mut entries = Vec::new();
     let mut total_bytes = 0;
     for file in files {
         let normalized = file.replace('\\', "/");
-        if !unversioned.contains(&normalized) {
+        let allowed = if git_workspace {
+            git::shared::is_unversioned(&workspace, &normalized).await?
+        } else {
+            unversioned.contains(&normalized)
+        };
+        if !allowed {
             return Err(format!("path is not unversioned: {file}"));
         }
         let target = resolve_workspace_child(&workspace, &file)?;
@@ -386,29 +644,60 @@ async fn restore_unversioned_files(
     }
 
     let mut resolved = Vec::with_capacity(files.len());
+    let mut seen = std::collections::HashMap::new();
+    let mut total_bytes = 0u64;
     for entry in &files {
         if entry.kind != "file" && entry.kind != "directory" {
             return Err(format!("invalid stored entry kind: {}", entry.kind));
         }
-        if entry.kind == "file" && entry.content_base64.is_none() {
-            return Err(format!("stored file has no content: {}", entry.path));
+        let normalized = unversioned_roots(vec![entry.path.clone()])?.remove(0);
+        let target = resolve_workspace_child(&workspace, &normalized)?;
+        if seen.insert(target.clone(), entry.kind.clone()).is_some() {
+            return Err(format!("duplicate stored path: {}", entry.path));
         }
-        let target = resolve_workspace_child(&workspace, &entry.path)?;
+        let content = if entry.kind == "file" {
+            let encoded = entry
+                .content_base64
+                .as_deref()
+                .ok_or_else(|| format!("stored file has no content: {}", entry.path))?;
+            let content = BASE64_STANDARD
+                .decode(encoded)
+                .map_err(|e| format!("invalid stored content for '{}': {e}", entry.path))?;
+            total_bytes = total_bytes.saturating_add(content.len() as u64);
+            if total_bytes > MAX_UNVERSIONED_STASH_BYTES {
+                return Err("unversioned files exceed the 2 MB stash limit".into());
+            }
+            Some(content)
+        } else {
+            None
+        };
         validate_restore_target(&workspace, &target)?;
-        if target.exists() {
+        if fs::symlink_metadata(&target).is_ok() {
             return Err(format!(
                 "cannot restore because the path already exists: {}",
                 entry.path
             ));
         }
-        resolved.push((entry, target));
+        resolved.push((entry, target, content));
+    }
+    for (entry, target, _) in &resolved {
+        let mut parent = target.parent();
+        while let Some(path) = parent {
+            if seen.get(path).is_some_and(|kind| kind == "file") {
+                return Err(format!(
+                    "stored file is also a parent directory: {}",
+                    entry.path
+                ));
+            }
+            parent = path.parent();
+        }
     }
     if dry_run {
         return Ok(());
     }
-
-    resolved.sort_by_key(|(_, target)| target.components().count());
-    for (entry, target) in resolved {
+    resolved.sort_by_key(|(_, target, _)| target.components().count());
+    for (entry, target, content) in resolved {
+        validate_restore_target(&workspace, &target)?;
         if entry.kind == "directory" {
             fs::create_dir_all(&target)
                 .map_err(|e| format!("failed to restore directory '{}': {e}", entry.path))?;
@@ -416,11 +705,15 @@ async fn restore_unversioned_files(
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            let encoded = entry.content_base64.as_deref().unwrap_or_default();
-            let content = BASE64_STANDARD
-                .decode(encoded)
-                .map_err(|e| format!("invalid stored content for '{}': {e}", entry.path))?;
-            fs::write(&target, content)
+            validate_restore_target(&workspace, &target)?;
+            use std::io::Write;
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+                .map_err(|e| format!("failed to restore file '{}': {e}", entry.path))?;
+            output
+                .write_all(content.as_deref().unwrap_or_default())
                 .map_err(|e| format!("failed to restore file '{}': {e}", entry.path))?;
         }
     }
@@ -436,7 +729,12 @@ fn resolve_workspace_child(workspace: &Path, file: &str) -> Result<PathBuf, Stri
     let mut target = workspace.to_path_buf();
     for component in relative.components() {
         match component {
-            Component::Normal(part) => target.push(part),
+            Component::Normal(part) => {
+                if administrative_component(Path::new(part)) {
+                    return Err("Repository administrative paths are not workspace files".into());
+                }
+                target.push(part)
+            }
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return Err(format!("invalid path outside workspace: {file}"));
@@ -610,26 +908,50 @@ async fn svn_browse_entries(
 }
 
 #[tauri::command]
+fn svn_begin_operation(operation_id: String) -> Result<(), String> {
+    operation::begin(operation_id)
+}
+#[tauri::command]
+fn svn_cancel_operation(operation_id: String) -> Result<bool, String> {
+    operation::cancel(&operation_id)
+}
+#[tauri::command]
+fn svn_finish_operation(operation_id: String) {
+    operation::finish(&operation_id);
+}
+
+#[tauri::command]
 async fn svn_checkout(
     url: String,
     path: String,
     revision: Option<u64>,
+    operation_id: Option<String>,
 ) -> Result<CommandResult, String> {
-    svn::checkout(&url, &path, revision)
-        .await
-        .map(|output| CommandResult {
-            success: true,
-            output,
-            error: None,
-        })
-        .map_err(|e| e.to_string())
+    operation::run(operation_id, async {
+        svn::checkout(&url, &path, revision)
+            .await
+            .map(|output| CommandResult {
+                success: true,
+                output,
+                error: None,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-async fn svn_update(path: String, revision: Option<u64>) -> Result<svn::UpdateResult, String> {
-    svn::update_with_result(&path, revision)
-        .await
-        .map_err(|e| e.to_string())
+async fn svn_update(
+    path: String,
+    revision: Option<u64>,
+    operation_id: Option<String>,
+) -> Result<svn::UpdateResult, String> {
+    operation::run(operation_id, async {
+        svn::update_with_result(&path, revision)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -638,22 +960,26 @@ async fn svn_commit(
     message: String,
     files: Option<Vec<String>>,
     filter_rules: Option<Vec<String>>,
+    operation_id: Option<String>,
 ) -> Result<CommandResult, String> {
-    let filter = svn::FileFilter::new(filter_rules.as_deref().unwrap_or_default());
-    if !filter.is_empty() && files.is_none() {
-        return Err("过滤已启用，提交时必须明确选择文件".to_string());
-    }
-    filter
-        .validate_targets(files.as_deref().unwrap_or_default())
-        .map_err(|error| error.to_string())?;
-    svn::commit(&path, &message, files.as_deref())
-        .await
-        .map(|output| CommandResult {
-            success: true,
-            output,
-            error: None,
-        })
-        .map_err(|e| e.to_string())
+    operation::run(operation_id, async {
+        let filter = svn::FileFilter::new(filter_rules.as_deref().unwrap_or_default());
+        if !filter.is_empty() && files.is_none() {
+            return Err("过滤已启用，提交时必须明确选择文件".to_string());
+        }
+        filter
+            .validate_targets(files.as_deref().unwrap_or_default())
+            .map_err(|error| error.to_string())?;
+        svn::commit(&path, &message, files.as_deref())
+            .await
+            .map(|output| CommandResult {
+                success: true,
+                output,
+                error: None,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -744,6 +1070,13 @@ async fn workspace_children(
 #[tauri::command]
 async fn svn_property_details(path: String, file: String) -> Result<svn::PropertyDetails, String> {
     svn::property_details(&path, &file)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn workspace_ignored(path: String) -> Result<Vec<String>, String> {
+    svn::workspace_ignored(&path)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1297,7 +1630,13 @@ mod file_filter_tests {
             .block_on(svn_add(workspace.clone(), vec!["new".into()], None))
             .unwrap();
         runtime
-            .block_on(svn_commit(workspace.clone(), "initial".into(), None, None))
+            .block_on(svn_commit(
+                workspace.clone(),
+                "initial".into(),
+                None,
+                None,
+                None,
+            ))
             .unwrap();
         fs::write(wc.join("new/deep/secret.log"), "changed").unwrap();
         fs::write(wc.join("new/allowed.txt"), "changed").unwrap();
@@ -1308,7 +1647,8 @@ mod file_filter_tests {
                 workspace.clone(),
                 "blocked".into(),
                 Some(vec!["new/deep/secret.log".into()]),
-                rules.clone()
+                rules.clone(),
+                None,
             ))
             .is_err());
         assert!(runtime
@@ -1316,7 +1656,8 @@ mod file_filter_tests {
                 workspace.clone(),
                 "blocked".into(),
                 None,
-                rules.clone()
+                rules.clone(),
+                None,
             ))
             .is_err());
         // Directory property plus one file commits at depth empty.
@@ -1326,6 +1667,7 @@ mod file_filter_tests {
                 "allowed".into(),
                 Some(vec!["new".into(), "new/allowed.txt".into()]),
                 rules.clone(),
+                None,
             ))
             .unwrap();
         assert_eq!(run(&["cat", "-r", "HEAD", "new/deep/secret.log"]), "local");
@@ -1343,7 +1685,8 @@ mod file_filter_tests {
                     "new/allowed.txt".into(),
                     "new/deep".into()
                 ]),
-                rules.clone()
+                rules.clone(),
+                None,
             ))
             .is_err());
         assert!(run(&["list", "-r", "HEAD", &url]).contains("new/"));
@@ -1354,7 +1697,8 @@ mod file_filter_tests {
                 workspace,
                 "blocked copy".into(),
                 Some(vec!["copy".into()]),
-                rules
+                rules,
+                None,
             ))
             .is_err());
         assert!(!run(&["list", "-r", "HEAD", &url]).contains("copy/"));
@@ -1396,12 +1740,40 @@ fn main() {
             finder::set_finder_workspaces,
             #[cfg(target_os = "macos")]
             finder::take_finder_action,
+            git_repository_settings,
+            git_save_repository_settings,
+            git_workspace_command,
+            git_runtime_cancel,
+            git_runtime_info,
+            git_runtime_source,
+            git_runtime_install,
+            git_conflict_details,
+            git_apply_conflict,
+            git_configure_author,
+            git_configure_remote,
+            repository_root,
+            repository_kind,
+            git_configure,
+            git_snapshot,
+            git_submit,
+            git_update,
+            git_diff,
+            git_history,
+            git_commit_diff,
+            git_restore_revision,
+            git_revert,
+            git_resolve,
+            git_branch,
+            git_create,
             system_icons::file_type_icon,
             configure_svn_executable,
             configure_svn_server_security,
             configure_svn_credentials,
             svn_connection_info,
             launch_workspace_path,
+            svn_begin_operation,
+            svn_cancel_operation,
+            svn_finish_operation,
             svn_checkout,
             svn_browse_entries,
             svn_update,
@@ -1411,6 +1783,7 @@ fn main() {
             svn_current_user,
             svn_info,
             workspace_children,
+            workspace_ignored,
             workspace_search,
             svn_property_details,
             svn_set_property,

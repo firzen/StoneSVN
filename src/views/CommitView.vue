@@ -12,6 +12,7 @@
       <el-alert v-if="workspaceStore.statusIsStale" :title="$t('workspace.cachedStatus')"
         type="warning" :closable="false" show-icon class="commit-warning" />
 
+      <el-alert v-if="pendingUpload" :title="$t('git.pending')" :description="pendingUploadDescription" type="warning" :closable="false" show-icon class="commit-warning" />
       <section class="message-panel" aria-labelledby="commit-message-heading">
         <div class="section-toolbar">
           <h2 id="commit-message-heading">{{ $t('commit.commitMessage') }}</h2>
@@ -30,7 +31,7 @@
             </template>
           </el-dropdown>
         </div>
-        <el-input v-model="commitMessage" type="textarea" :rows="4" :disabled="loading" resize="none"
+        <el-input v-model="commitMessage" type="textarea" :rows="4" :disabled="loading || !!pendingUpload" resize="none"
           :aria-label="$t('commit.commitMessage')" :placeholder="$t('commit.enterCommitMessage')" class="commit-textarea" />
       </section>
 
@@ -63,7 +64,7 @@
               <span class="checkbox-cell" role="columnheader">
                 <input type="checkbox" class="commit-checkbox" :checked="allSelected"
                   :indeterminate="selectedFiles.length > 0 && !allSelected"
-                  :disabled="loading || workspaceStore.statusIsStale || allChangedFiles.length === 0"
+                  :disabled="loading || !!pendingUpload || workspaceStore.statusIsStale || allChangedFiles.length === 0"
                   :aria-label="$t('commit.selectAll')" @change="toggleAll(($event.target as HTMLInputElement).checked)" />
               </span>
               <span role="columnheader">{{ $t('commit.file') }}</span>
@@ -88,7 +89,7 @@
                 @dblclick="handleRowDoubleClick($event, row.node)">
                 <span class="checkbox-cell" role="gridcell">
                   <input type="checkbox" class="commit-checkbox" :checked="isChecked(row.node)" :indeterminate="isPartial(row.node)"
-                    :disabled="loading || workspaceStore.statusIsStale" :aria-label="row.node.path"
+                    :disabled="loading || !!pendingUpload || workspaceStore.statusIsStale" :aria-label="row.node.path"
                     @click.stop="toggleSelection(row.node, ($event.target as HTMLInputElement).checked, $event.shiftKey)" />
                 </span>
                 <span class="name-cell" role="gridcell" :style="{ paddingLeft: `${row.depth * 16 + 8}px` }">
@@ -103,7 +104,7 @@
                   </span>
                   <small v-if="row.node.children.length" class="tree-count">{{ row.node.targets.length }}</small>
                   <button v-if="row.node.entry && row.node.children.length" type="button" class="subtree-select-button"
-                    :disabled="loading || workspaceStore.statusIsStale" :aria-pressed="isSubtreeChecked(row.node)"
+                    :disabled="loading || !!pendingUpload || workspaceStore.statusIsStale" :aria-pressed="isSubtreeChecked(row.node)"
                     @click.stop="toggleSubtree(row.node, !isSubtreeChecked(row.node))">{{ $t('commit.selectWithChildren') }}</button>
                 </span>
                 <span class="status-cell" role="gridcell">
@@ -138,6 +139,7 @@
         <pre role="status">{{ output }}</pre>
       </details>
 
+      <SvnOperationProgress :task="operation" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
       <footer class="commit-footer">
         <div class="footer-context">
           <span class="workspace-path" :title="workspaceStore.currentPath">{{ workspaceStore.currentPath }}</span>
@@ -150,9 +152,9 @@
             @click="deleteSelectedFiles">{{ $t('common.delete') }}</el-button>
           <el-button size="small" :disabled="loading" @click="resetForm">{{ $t('common.reset') }}</el-button>
           <el-button type="primary" size="small" @click="doCommit" :loading="loading"
-            :aria-label="$t(hasUnversionedSelection ? 'commit.addAndReview' : 'common.commit')"
-            :disabled="!commitMessage || selectedFiles.length === 0 || workspaceStore.statusIsStale">
-            <el-icon><Upload /></el-icon>{{ $t(hasUnversionedSelection ? 'commit.addAndReview' : 'common.commit') }}
+            :aria-label="$t(pendingUpload ? 'git.retryUpload' : workspaceStore.repositoryKind === 'git' ? 'git.submit' : hasUnversionedSelection ? 'commit.addAndReview' : 'common.commit')"
+            :disabled="(!pendingUpload && (!commitMessage || selectedFiles.length === 0)) || workspaceStore.statusIsStale">
+            <el-icon><Upload /></el-icon>{{ $t(pendingUpload ? 'git.retryUpload' : workspaceStore.repositoryKind === 'git' ? 'git.submit' : hasUnversionedSelection ? 'commit.addAndReview' : 'common.commit') }}
           </el-button>
         </div>
       </footer>
@@ -161,6 +163,10 @@
 </template>
 
 <script setup lang="ts">
+import { previousCursor } from '@/utils/revision'
+import type { Revision } from '@/types'
+import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
+import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, h, getCurrentInstance } from 'vue'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
@@ -179,6 +185,7 @@ import { buildChangeTree, filterChangeTree, flattenChangeTree, isDirectoryChange
 const { t, locale } = useI18n()
 const messageContext = getCurrentInstance()?.appContext
 const router = useRouter()
+const operation = useSvnOperation()
 const route = useRoute()
 const workspaceStore = useWorkspaceStore()
 const { openWorkspace: openWorkspaceDialog, refreshStatusAfterMutation } = useWorkspace()
@@ -194,6 +201,8 @@ const selectedFiles = ref<string[]>([])
 const commitMessage = ref('')
 const loading = ref(false)
 const output = ref('')
+const pendingUpload = computed(() => workspaceStore.repositoryKind === 'git' ? workspaceStore.gitState?.pending : null)
+const pendingUploadDescription = computed(() => pendingUpload.value ? `${pendingUpload.value.base || pendingUpload.value.parent || '—'} → ${pendingUpload.value.commit}\n${pendingUpload.value.remote} · ${pendingUpload.value.target}\n${pendingUpload.value.files.join('\n')}` : '')
 const recentMessages = ref<RecentCommitMessage[]>([])
 const loadingRecentMessages = ref(false)
 let recentMessagesRequest = 0
@@ -388,7 +397,7 @@ const revertFile = async (file: SvnStatus) => {
     const preview = await svnRevertPreview(workspace, path)
     if (workspaceStore.currentPath !== workspace || workspaceStore.statusIsStale || !preview.length) return
     await ElMessageBox.confirm(h('div', [
-      h('p', t(file.directory ? 'svnActions.revertDirectoryHint' : 'workspace.revertFileConfirm')),
+      h('p', t(workspaceStore.repositoryKind === 'git' ? 'git.revertConfirm' : file.directory ? 'svnActions.revertDirectoryHint' : 'workspace.revertFileConfirm')),
       h('code', { class: 'workspace-file-confirm__path' }, path),
       h(RevertImpactTree, { entries: preview, root: path }),
     ]), t('common.revert'), {
@@ -558,7 +567,7 @@ const openWorkspace = async () => {
 }
 
 const doCommit = async () => {
-  if (!workspaceStore.currentPath || workspaceStore.operationBusy || workspaceStore.statusIsStale || !commitMessage.value || selectedFiles.value.length === 0) {
+  if (!workspaceStore.currentPath || workspaceStore.operationBusy || workspaceStore.statusIsStale || (!pendingUpload.value && (!commitMessage.value || selectedFiles.value.length === 0))) {
     return
   }
 
@@ -569,7 +578,7 @@ const doCommit = async () => {
   try {
     const availablePaths = new Set(allChangedFiles.value.map(file => file.path))
     const files = selectedFiles.value.filter(path => availablePaths.has(path))
-    if (files.length === 0) return
+    if (files.length === 0 && !pendingUpload.value) return
 
     const { settings } = useSettings()
     const filterRules = settings.gitignoreEnabled ? settings.filterRules.split('\n') : []
@@ -578,7 +587,7 @@ const doCommit = async () => {
       .filter(file => file.status_code === 'unversioned' && targetFileSet.has(file.path))
       .map(file => file.path)
 
-    if (unversionedFiles.length > 0) {
+    if (workspaceStore.repositoryKind !== 'git' && unversionedFiles.length > 0) {
       await svnAdd(workspaceStore.currentPath, unversionedFiles, filterRules)
       await refreshStatusAfterMutation()
       selectedFiles.value = allChangedFiles.value
@@ -588,12 +597,16 @@ const doCommit = async () => {
       return
     }
 
-    const result = await svnCommit(workspaceStore.currentPath, commitMessage.value, files, filterRules)
+    const workspace = workspaceStore.currentPath
+    const message = commitMessage.value
+    const result = await operation.run(options => svnCommit(workspace, message, files, filterRules, options))
     if (result.success) void loadRecentMessages()
     output.value = result.output
     await refreshStatusAfterMutation()
   } catch (err) {
-    output.value = `${t('common.error')}：${err}`
+    output.value = operationCancelled(err) ? t('operation.commitCancelled') : `${t('common.error')}：${err}`
+    // Cancellation and transport failures may leave local or server changes.
+    try { await refreshStatusAfterMutation() } catch { /* retain the original result */ }
   } finally {
     workspaceStore.setOperationBusy(false)
     loading.value = false
@@ -645,7 +658,7 @@ const loadRecentMessages = async (visible = true) => {
     const batchSize = 50
     const messages: RecentCommitMessage[] = []
     const seen = new Set<string>()
-    let startRev: number | undefined
+    let startRev: Revision | undefined
 
     while (messages.length < messageLimit) {
       const logs = await svnLog(workspacePath, batchSize, startRev, startRev === undefined ? undefined : 1)
@@ -660,8 +673,8 @@ const loadRecentMessages = async (visible = true) => {
       }
 
       if (logs.length < batchSize) break
-      startRev = logs[logs.length - 1].revision - 1
-      if (startRev < 1) break
+      startRev = previousCursor(logs[logs.length - 1].revision)
+      if (typeof startRev === 'number' && startRev < 1) break
     }
     recentMessages.value = messages
   } catch (err) {

@@ -9,10 +9,10 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
-function harness() {
+function harness(options = {}) {
   const remoteChecks = [], requests = [], snapshots = new Map(), writes = [], invalidations = []
   const store = {
-    currentPath: '/a', statusList: [], svnInfo: null, gitignorePatterns: [],
+    currentPath: '/a', repositoryKind: 'svn', statusList: [], svnInfo: null, gitignorePatterns: [],
     setCurrentPath(path) { this.currentPath = path },
     setStatusList(list) { this.statusList = list },
     setSvnInfo(info) { this.svnInfo = info },
@@ -29,9 +29,11 @@ function harness() {
   const mocks = {
     '@/composables/useIncomingUpdates': { useIncomingUpdates: () => ({ check: async (...args) => { remoteChecks.push(args); return true } }) },
     '@/stores/workspace': { useWorkspaceStore: () => store },
+    '@/api/git': { repositoryRoot: async path => path, repositoryKind: options.detect || (async () => options.kind || 'svn') },
     '@/api/svn': {
       svnStatus: (path, force = false) => { const request = { path, force, ...deferred() }; requests.push(request); return request.promise },
-      svnLocalRevision: async () => 12,
+      svnLocalRevision: async () => options.kind === 'git' ? 'a'.repeat(40) : 12,
+      svnInfo: async () => ({ path: '/git', url: 'https://example.invalid/repo', repository_root: '/git', revision: 'a'.repeat(40), node_kind: 'dir', schedule: 'normal' }),
     },
     '@tauri-apps/plugin-dialog': {},
     '@/composables/useSettings': { useSettings: () => ({ settings }) },
@@ -92,6 +94,7 @@ test('workspace switch rejects late results from the previous workspace', async 
   const h = harness(), workspace = h.useWorkspace()
   const previous = workspace.refreshStatus()
   const current = workspace.loadWorkspace('/b')
+  await new Promise(setImmediate) // Repository type is resolved before any SVN command.
   assert.equal(h.requests[1].path, '/b')
   h.requests[1].resolve([{ path: 'b' }])
   assert.equal(await current, true)
@@ -120,6 +123,7 @@ test('reopening shows a cached small change list synchronously and verifies it i
   const h = harness(), workspace = h.useWorkspace()
   h.snapshots.set('/b', { statusList: [{ path: 'cached.ts' }], svnInfo: { revision: 11 } })
   const pending = workspace.loadWorkspace('/b')
+  await new Promise(setImmediate) // Repository type is resolved before any SVN command.
   assert.equal(h.store.currentPath, '/b')
   assert.equal(h.store.statusList[0].path, 'cached.ts')
   assert.equal(h.store.svnInfo.revision, 11)
@@ -139,6 +143,7 @@ test('an empty cached list is still marked unverified until the scan succeeds', 
   const h = harness()
   h.snapshots.set('/b', { statusList: [], svnInfo: { revision: 11 } })
   const pending = h.useWorkspace().loadWorkspace('/b')
+  await new Promise(setImmediate) // Repository type is resolved before any SVN command.
   assert.equal(h.store.statusIsStale, true)
   h.requests[0].resolve([{ path: 'new.ts' }])
   assert.equal(await pending, true)
@@ -149,6 +154,7 @@ test('failed verification preserves the cached view but does not mark it fresh',
   const h = harness(), workspace = h.useWorkspace()
   h.snapshots.set('/b', { statusList: [{ path: 'cached.ts' }], svnInfo: { revision: 11 } })
   const pending = workspace.loadWorkspace('/b')
+  await new Promise(setImmediate) // Repository type is resolved before any SVN command.
   h.requests[0].reject(new Error('workspace unavailable'))
   assert.equal(await pending, false)
   assert.equal(h.store.currentPath, '/b')
@@ -220,3 +226,42 @@ test('enabled filters select names at any depth and paths only at the workspace 
   assert.equal(await refresh, true)
   assert.deepEqual(h.store.statusList.map(file => file.path), ['other/_tmp1010/logs/x', 'source.ts'])
 })
+
+test('Git uses the same workspace loading and refresh lifecycle with native SHA revisions', async () => {
+  const h = harness({ kind: 'git' });
+  const loaded = h.useWorkspace().loadWorkspace('/git');
+  await new Promise(setImmediate);
+  h.requests[0].resolve([{ path: 'a.txt', status_code: 'modified' }]);
+  assert.equal(await loaded, true);
+  assert.equal(h.store.repositoryKind, 'git');
+  assert.equal(h.store.svnInfo.revision, 'a'.repeat(40));
+  assert.equal(h.store.statusList[0].path, 'a.txt');
+  assert.equal(h.store.isLoading, false);
+  const refreshed = h.useWorkspace().refreshStatus();
+  h.requests[1].resolve([]);
+  assert.equal(await refreshed, true);
+  assert.equal(h.remoteChecks.length, 1);
+});
+test('late repository detection cannot change the active repository type', async () => {
+  const first = deferred();
+  const h = harness({ detect: path => path === '/old' ? first.promise : Promise.resolve('git') });
+  const workspace = h.useWorkspace();
+  const old = workspace.loadWorkspace('/old');
+  const current = workspace.loadWorkspace('/new');
+  await new Promise(setImmediate);
+  h.requests[0].resolve([]);
+  assert.equal(await current, true);
+  first.resolve('svn');
+  assert.equal(await old, false);
+  assert.equal(h.store.repositoryKind, 'git');
+  assert.equal(h.store.currentPath, '/new');
+  assert.equal(h.requests.length, 1);
+});
+test('failed repository detection ends loading and retains the prior workspace', async () => {
+  const h = harness({ detect: async () => { throw new Error('inaccessible directory') } });
+  assert.equal(await h.useWorkspace().loadWorkspace('/missing'), false);
+  assert.equal(h.store.currentPath, '/a');
+  assert.equal(h.store.repositoryKind, 'svn');
+  assert.equal(h.store.isLoading, false);
+  assert.match(h.store.error, /inaccessible/);
+});

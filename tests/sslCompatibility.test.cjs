@@ -233,3 +233,30 @@ test('concurrent authentication failures share one account prompt', async () => 
   assert.deepEqual(await Promise.all(requests), ['a', 'b'])
   assert.equal(h.calls.filter(call => call.command === 'configure_svn_credentials').length, 1)
 })
+
+test('task cancellation during connection checking prevents checkout, update and commit mutations', async () => {
+  for (const name of ['checkout', 'update', 'commit']) {
+    let ready = false
+    const operation = { operationId: `cancel-${name}`, onReady() { ready = true } }
+    const h = harness({ run: async (command, args) => {
+      assert.equal(command, 'svn_connection_info')
+      assert.equal(args.operationId, operation.operationId)
+      assert.equal(ready, true)
+      throw 'STONE_SVN_OPERATION_CANCELLED'
+    } })
+    const action = name === 'checkout' ? () => h.api.svnCheckout('https://example.test/repo', '/wc', undefined, operation)
+      : name === 'update' ? () => h.api.svnUpdate('/wc', undefined, operation)
+      : () => h.api.svnCommit('/wc', 'message', ['a.txt'], undefined, operation)
+    await assert.rejects(action(), error => error === 'STONE_SVN_OPERATION_CANCELLED')
+    assert.equal(h.calls.length, 1)
+    assert.equal(h.dialogs.length, 0)
+  }
+})
+
+test('connection probes and the mutation share the task ID without retrying mutations', async () => {
+  const h = harness()
+  await h.api.svnUpdate('/wc', undefined, { operationId: 'update-task', onReady() {} })
+  assert.deepEqual(h.calls.map(call => call.command), ['svn_connection_info', 'svn_update'])
+  assert.equal(h.calls[0].args.operationId, 'update-task')
+  assert.equal(h.calls[1].args.operationId, 'update-task')
+})

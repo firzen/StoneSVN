@@ -17,7 +17,7 @@
         <div v-if="loadedFile" class="blame-header"><span :title="loadedFile" class="path-label">{{ loadedFile }}</span></div>
         <el-table :data="logs" v-loading="loading" height="100%" row-key="revision" stripe class="blame-table" @row-dblclick="openRevision">
           <el-table-column prop="revision" :label="$t('log.revision')" width="100" align="center">
-            <template #default="{ row }"><el-tag size="small" effect="plain">r{{ row.revision }}</el-tag></template>
+            <template #default="{ row }"><el-tag size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag></template>
           </el-table-column>
           <el-table-column prop="author" :label="$t('log.author')" width="150" show-overflow-tooltip />
           <el-table-column prop="date" :label="$t('log.date')" width="190">
@@ -49,7 +49,8 @@ import { svnFileLog } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useI18n } from 'vue-i18n'
 import { toWorkspaceRelativePath } from '@/utils/workspacePath'
-import type { SvnLogEntry } from '@/types'
+import { previousCursor, revisionText } from '@/utils/revision'
+import type { Revision, SvnLogEntry } from '@/types'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -61,7 +62,7 @@ const loading = ref(false)
 const logs = ref<SvnLogEntry[]>([])
 const pageIndex = ref(0)
 const hasMore = ref(false)
-const cursors = ref<(number | undefined)[]>([undefined])
+const cursors = ref<(Revision | undefined)[]>([undefined])
 const PAGE_SIZE = 20
 let generation = 0
 
@@ -78,7 +79,7 @@ const changePage = async (page: number) => {
     pageIndex.value = page
     hasMore.value = entries.length > PAGE_SIZE
     cursors.value = cursors.value.slice(0, page + 1)
-    if (hasMore.value) cursors.value.push(logs.value[PAGE_SIZE - 1].revision - 1)
+    if (hasMore.value) cursors.value.push(previousCursor(logs.value[PAGE_SIZE - 1].revision))
   } catch (err) {
     if (request === generation) ElMessage.error(`${t('common.error')}：${err}`)
   } finally {
