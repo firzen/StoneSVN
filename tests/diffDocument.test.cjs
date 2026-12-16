@@ -51,3 +51,10 @@ test('full-text search finds offscreen matches, cycles in both directions, and h
   assert.equal(findDiffMatch(text, 'NEEDLE', 0, 'next'), -1)
   assert.equal(findDiffMatch(text, '', 0, 'next'), -1)
 })
+
+test('counts without a line index match full indexing including patch headers', () => {
+  for (const patch of ['', '--- old\r\n+++ new\r\n-\r\n+\r\n', '++text\n--text\n---a\n+++b\n+中文\n-old']) {
+    const { added, removed } = indexDiff(patch)
+    assert.deepEqual({ ...context.exports.diffStats(patch) }, { added, removed })
+  }
+})

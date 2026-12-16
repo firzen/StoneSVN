@@ -1,4 +1,5 @@
 export interface CompareRow { old?: number; new?: number; left?: string; right?: string; kind: 'context' | 'added' | 'removed' | 'changed' | 'meta'; block?: number; change?: [number, number] }
+export interface CompareBlock { index: number; start: number; end: number; oldCount: number; newCount: number; kind: CompareRow['kind'] }
 export function compareRows(original: string, modified: string, patch: string): CompareRow[] {
   const lines = (text: string) => text ? text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : []
   const old = lines(original), next = lines(modified), rows: CompareRow[] = []
@@ -127,4 +128,47 @@ export function unifiedRows(patch: string): CompareRow[] {
     inHunk = false
     return { left: line, kind: 'meta' }
   })
+}
+
+// Syntax tokens and non-overlapping search hits are already ordered. Walk
+// both once, including hits spanning multiple syntax tokens.
+export function highlightParts(value: string, tokens: SyntaxToken[], change: [number, number] | undefined, query: string) {
+  const from = change?.[0] ?? 0, to = change?.[1] ?? 0
+  let hit = query ? value.indexOf(query) : -1
+  if (hit === -1 && from === to) return tokens.map(token => ({ text: token.text, kind: token.kind, changed: false, match: false }))
+  const result: { text: string; kind: string; changed: boolean; match: boolean }[] = []
+  for (const token of tokens) {
+    const limit = token.start + token.text.length
+    let start = token.start
+    while (start < limit) {
+      if (hit >= 0 && start >= hit + query.length) hit = value.indexOf(query, hit + query.length)
+      const match = hit >= 0 && start >= hit
+      const changed = start >= from && start < to
+      let end = limit
+      if (hit >= 0) end = Math.min(end, match ? hit + query.length : hit)
+      if (start < from) end = Math.min(end, from)
+      else if (changed) end = Math.min(end, to)
+      result.push({ text: value.slice(start, end), kind: token.kind, changed, match })
+      start = end
+    }
+  }
+  return result
+}
+
+// Stop at the requested hit. Only reverse wraparound needs the last hit.
+export function matchIndex(rows: CompareRow[], query: string) {
+  const hits: number[] = []
+  let cursor = 0
+  return (active: number, direction: number) => {
+    if (!query) return
+    const target = active < 0 ? (direction > 0 ? 0 : -1) : active + direction
+    while (cursor < rows.length && (target < 0 || hits.length <= target)) {
+      const row = rows[cursor]
+      if (row.left?.includes(query) || (row.right !== row.left && row.right?.includes(query))) hits.push(cursor)
+      cursor++
+    }
+    if (!hits.length) return
+    const index = (target + hits.length) % hits.length
+    return { index, row: hits[index] }
+  }
 }

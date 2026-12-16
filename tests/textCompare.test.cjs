@@ -37,3 +37,31 @@ assert.equal(rows[4].kind,'meta')
 assert.equal(rows[5].left,'--old');assert.equal(rows[5].kind,'removed')
 assert.equal(rows[6].right,'++new');assert.equal(rows[6].kind,'added')
 })
+
+test('search finds rows lazily, wraps both ways and counts a matching pair once', () => {
+  const { matchIndex } = context.exports
+  let reads = 0
+  const rows = [{ left: 'hit', right: 'hit' }, { left: 'HIT' }, { get right() { reads++; return 'hit' } }]
+  const find = matchIndex(rows, 'hit')
+  assert.equal(find(-1, 1).row, 0)
+  assert.equal(reads, 0)
+  assert.equal(find(0, 1).row, 2)
+  assert.equal(find(1, 1).row, 0)
+  assert.equal(find(0, -1).row, 2)
+  assert.equal(find(1, -1).row, 0)
+  assert.equal(matchIndex(rows, 'missing')(-1, 1), undefined)
+  assert.equal(matchIndex(rows, 'hit')(-1, -1).row, 2)
+})
+
+test('search and change highlights preserve syntax across overlapping boundaries', () => {
+  const { highlightParts } = context.exports
+  const value = 'const 11 11'
+  const tokens = syntaxReader(value, 'a.js')(value, 1)
+  const parts = highlightParts(value, tokens, [4, 7], 't 1')
+  assert.equal(parts.map(p => p.text).join(''), value)
+  assert.equal(parts.filter(p => p.match).map(p => p.text).join(''), 't 1')
+  assert.equal(parts.filter(p => p.changed).map(p => p.text).join(''), 't 1')
+  assert.deepEqual(plain(parts.filter(p => p.match).map(p => p.kind)), ['keyword', '', 'number'])
+  const adjacent = highlightParts('aaaaa', [{ text: 'aaaaa', start: 0, kind: '' }], [1, 3], 'aa')
+  assert.deepEqual(plain(adjacent.map(p => [p.changed, p.match])), [[false,true],[true,true],[true,true],[false,true],[false,false]])
+})
