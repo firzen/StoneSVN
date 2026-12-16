@@ -278,7 +278,7 @@ const loadDiff = async () => {
     const target = diffType.value === 'revision' && file === route.query.path && typeof route.query.target === 'string'
       ? route.query.target : file
     const result = await svnFilePreview(workspaceStore.currentPath, target, old, new_)
-    if (generation === requestGeneration) diffResult.value = { ...result, path: file }
+    if (generation === requestGeneration) diffResult.value = { ...result, path: file, source_path: target }
   } catch (err) {
     if (generation === requestGeneration) {
       diffResult.value = null

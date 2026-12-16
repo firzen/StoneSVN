@@ -547,6 +547,16 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     selectDirectory: '選擇目錄',
   },
   diff: {
+    findPlaceholder: '尋找文字…',
+    defaultView: '預設比較檢視',
+    unifiedView: '統一檢視',
+    splitView: '左右檢視',
+    previousChange: '上一處修改',
+    nextChange: '下一處修改',
+    changeCount: '{count} 處差異',
+    syncScroll: '同步捲動',
+    workingCopyLabel: '工作複本',
+
     fontSize: '字型大小',
     decreaseFontSize: '縮小字型',
     increaseFontSize: '放大字型',

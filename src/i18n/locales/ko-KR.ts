@@ -547,6 +547,16 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     selectDirectory: '디렉터리 선택',
   },
   diff: {
+    findPlaceholder: '텍스트 찾기…',
+    defaultView: '기본 비교 보기',
+    unifiedView: '통합 보기',
+    splitView: '나란히 보기',
+    previousChange: '이전 변경',
+    nextChange: '다음 변경',
+    changeCount: '차이 {count}개',
+    syncScroll: '동기화 스크롤',
+    workingCopyLabel: '작업 사본',
+
     fontSize: '글꼴 크기',
     decreaseFontSize: '글꼴 크기 줄이기',
     increaseFontSize: '글꼴 크기 늘리기',

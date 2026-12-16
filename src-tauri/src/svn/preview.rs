@@ -18,6 +18,105 @@ pub struct FilePreviewResult {
     pub can_open: bool,
 }
 
+#[derive(Debug, Serialize)]
+pub struct CompareContents {
+    pub original: String,
+    pub modified: String,
+}
+
+// Repository URLs from history already carry a peg revision. Keep that peg
+// (including when reading an older operative revision across a rename).
+fn comparison_target(file: &str, peg: &str) -> String {
+    if file.contains("://") {
+        if let Some((path, revision)) = file.rsplit_once('@') {
+            if path
+                .rfind('/')
+                .is_some_and(|slash| slash > path.find("://").unwrap() + 2)
+                && !revision.is_empty()
+                && (revision.bytes().all(|byte| byte.is_ascii_digit())
+                    || matches!(revision, "HEAD" | "BASE" | "COMMITTED" | "PREV"))
+            {
+                return file.to_string();
+            }
+        }
+    }
+    format!("{file}@{peg}")
+}
+
+// Only missing-node errors represent an empty side. Authentication and I/O
+// failures must remain visible rather than being presented as file deletions.
+async fn revision_text(
+    workspace: &str,
+    file: &str,
+    revision: &str,
+    peg: &str,
+) -> Result<String, SvnError> {
+    let target = comparison_target(file, peg);
+    match super::executor::execute_svn(&["cat", "-r", revision, "--", &target], Some(workspace))
+        .await
+    {
+        Ok(text) => Ok(text),
+        Err(error)
+            if [
+                "E160013", "W160013", "E155010", "W200017", "W200005", "E195012",
+            ]
+            .iter()
+            .any(|code| error.to_string().contains(code)) =>
+        {
+            Ok(String::new())
+        }
+        Err(error) if revision == "BASE" && error.to_string().contains("E200009") => {
+            let xml = super::executor::execute_svn(
+                &["status", "--xml", "--depth", "empty", "--", &target],
+                Some(workspace),
+            )
+            .await?;
+            let entries = super::parser::parse_status_xml(&xml)?;
+            if entries
+                .iter()
+                .any(|entry| entry.status_code == "added" || entry.status_code == "unversioned")
+            {
+                Ok(String::new())
+            } else {
+                Err(error)
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub async fn compare_contents(
+    workspace: &str,
+    file: &str,
+    old_rev: Option<u64>,
+    new_rev: Option<u64>,
+) -> Result<CompareContents, SvnError> {
+    let file = normalize_workspace_diff_file(workspace, file)?;
+    if old_rev.is_none() && new_rev.is_some() {
+        return Err(SvnError::InvalidArguments(
+            "Missing original revision".into(),
+        ));
+    }
+    if let Some(old) = old_rev {
+        let (old, new) = new_rev.map_or((old.saturating_sub(1), old), |new| (old, new));
+        let original = revision_text(workspace, &file, &old.to_string(), &old.to_string()).await?;
+        let modified = revision_text(workspace, &file, &new.to_string(), &new.to_string()).await?;
+        return Ok(CompareContents { original, modified });
+    }
+    let local = Path::new(workspace).join(&file);
+    let modified = match fs::metadata(&local) {
+        Ok(_) => {
+            let target = resolve_workspace_file_path(workspace, &file)?;
+            fs::read_to_string(target)
+                .map_err(|error| SvnError::CommandFailed(error.to_string()))?
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(SvnError::CommandFailed(error.to_string())),
+    };
+    let original = revision_text(workspace, &file, "BASE", "").await?;
+    Ok(CompareContents { original, modified })
+}
+
 fn image_mime(file: &str) -> Option<&'static str> {
     match Path::new(file)
         .extension()?
@@ -193,6 +292,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn comparison_targets_preserve_url_pegs_and_escape_literal_at_signs() {
+        assert_eq!(
+            comparison_target("https://user@host/repo/file.php@3213", "3212"),
+            "https://user@host/repo/file.php@3213"
+        );
+        assert_eq!(
+            comparison_target("https://user@host/repo/file.php", "3212"),
+            "https://user@host/repo/file.php@3212"
+        );
+        assert_eq!(comparison_target("新增@123", ""), "新增@123@");
+    }
+
+    #[test]
     fn distinguishes_text_images_and_binary_content() {
         assert!(is_text("正文\nhello\tworld\r\n".as_bytes()));
         assert!(is_text(b""));
@@ -272,6 +384,43 @@ mod tests {
         assert_eq!(result.preview_kind, "text");
         assert!(result.result.diff.contains("+# After 正文"));
         assert!(result.result.diff.contains("-# Before"));
+        let workspace = root.join("wc");
+        let workspace = workspace.to_str().unwrap();
+        let pair = runtime
+            .block_on(compare_contents(workspace, "README.md", None, None))
+            .unwrap();
+        assert_eq!(pair.original, "# Before\n");
+        assert_eq!(pair.modified, "# After 正文\n");
+        let pair = runtime
+            .block_on(compare_contents(workspace, "README.md", Some(1), None))
+            .unwrap();
+        assert_eq!(pair.original, "");
+        assert_eq!(pair.modified, "# Before\n");
+        let historical_url = format!("{url}/README.md@1");
+        let pair = runtime
+            .block_on(compare_contents(workspace, &historical_url, Some(1), None))
+            .unwrap();
+        assert_eq!(pair.original, "");
+        assert_eq!(pair.modified, "# Before\n");
+
+        fs::write(root.join("wc/新增@文件.txt"), "new\n").unwrap();
+        let pair = runtime
+            .block_on(compare_contents(workspace, "新增@文件.txt", None, None))
+            .unwrap();
+        assert_eq!(pair.original, "");
+        assert_eq!(pair.modified, "new\n");
+        run("svn", &["add", "wc/新增@文件.txt@"]);
+        let pair = runtime
+            .block_on(compare_contents(workspace, "新增@文件.txt", None, None))
+            .unwrap();
+        assert_eq!(pair.original, "");
+        assert_eq!(pair.modified, "new\n");
+        fs::remove_file(&file).unwrap();
+        let pair = runtime
+            .block_on(compare_contents(workspace, "README.md", None, None))
+            .unwrap();
+        assert_eq!(pair.original, "# Before\n");
+        assert_eq!(pair.modified, "");
         fs::write(&file, b"binary\0data").unwrap();
         let result = runtime
             .block_on(file_preview(

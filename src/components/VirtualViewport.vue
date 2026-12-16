@@ -1,8 +1,8 @@
 <template>
   <div ref="element" class="virtual-viewport" tabindex="0" @scroll="updateScroll">
-    <div class="virtual-spacer" :style="{ height: `${range.height}px`, width: `max(100%, ${contentWidth}px)` }">
-      <div class="virtual-window" :style="{ top: `${range.start * rowHeight}px` }">
-        <slot :start="range.start" :end="range.end" />
+    <div class="virtual-spacer" :style="{ height: `${windowRange.height}px`, width: `max(100%, ${contentWidth}px)` }">
+      <div class="virtual-window" :style="{ top: `${windowRange.start * rowHeight}px` }">
+        <slot :start="windowRange.start" :end="windowRange.end" />
       </div>
     </div>
   </div>
@@ -16,12 +16,24 @@ const props = withDefaults(defineProps<{
   itemCount: number
   rowHeight: number
   contentWidth?: number
+  windowStep?: number
   resetKey?: string | number
-}>(), { contentWidth: 0 })
+}>(), { contentWidth: 0, windowStep: 1 })
 const element = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
 const viewportHeight = ref(0)
 const range = computed(() => getVirtualWindow(props.itemCount, props.rowHeight, scrollTop.value, viewportHeight.value))
+// Keep the rendered slice stable while the browser scrolls inside a batch.
+// Both ends include overscan, even when the viewport straddles a batch.
+const windowRange = computed<{ start: number; end: number; height: number }>(previous => {
+  const { start, end, height } = range.value
+  const step = Math.max(1, props.windowStep)
+  const first = Math.floor(start / step) * step
+  const last = step === 1 ? end : Math.min(props.itemCount,
+    first + step + 12 + Math.ceil(viewportHeight.value / props.rowHeight))
+  if (previous && previous.start === first && previous.end === last && previous.height === height) return previous
+  return { start: first, end: last, height }
+})
 let observer: ResizeObserver | undefined
 
 function updateScroll() {
@@ -50,6 +62,12 @@ function scrollToIndex(index: number, align: 'nearest' | 'center' = 'nearest') {
   }
   updateScroll()
 }
+function setScrollPosition(top: number, left: number) {
+  if (!element.value) return
+  if (element.value.scrollTop !== top) element.value.scrollTop = top
+  if (element.value.scrollLeft !== left) element.value.scrollLeft = left
+  updateScroll()
+}
 function resetScroll() {
   if (element.value) {
     element.value.scrollTop = 0
@@ -63,7 +81,7 @@ onMounted(observe)
 onActivated(observe)
 onDeactivated(() => observer?.disconnect())
 onBeforeUnmount(() => observer?.disconnect())
-defineExpose({ scrollToIndex, resetScroll, element })
+defineExpose({ scrollToIndex, resetScroll, setScrollPosition, element })
 </script>
 
 <style scoped>

@@ -68,6 +68,9 @@ export interface DiffResult {
 }
 
 export interface FilePreviewResult extends DiffResult {
+  source_path?: string
+  compare_old?: Revision
+  compare_new?: Revision
   preview_kind: 'text' | 'image' | 'binary' | 'directory'
   image_data: string | null
   can_open: boolean

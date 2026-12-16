@@ -262,6 +262,64 @@ async fn preview(path: &Path, args: &Value) -> Result<Value, String> {
         json!({"path":file,"diff":diff,"old_revision":old_id,"new_revision":new_id,"preview_kind":kind,"image_data":image,"can_open":path.join(file).is_file() && !fs::symlink_metadata(&working_target).is_ok_and(|m|m.file_type().is_symlink())}),
     )
 }
+async fn compare_contents(path: &Path, args: &Value) -> Result<Value, String> {
+    let file = string(args, "file");
+    valid_files(&[file.into()])?;
+    let target = checked_target(path, file)?;
+    let old = if args["oldRev"].is_string() {
+        Some(oid(path, &args["oldRev"]).await?)
+    } else {
+        None
+    };
+    let (before, after) = if let Some(old) = old {
+        if args["newRev"].is_string() {
+            (old, Some(oid(path, &args["newRev"]).await?))
+        } else {
+            (
+                run(path, &["rev-parse", &format!("{old}^1")])
+                    .await
+                    .unwrap_or_default(),
+                Some(old),
+            )
+        }
+    } else {
+        (
+            run(path, &["rev-parse", "--verify", "HEAD"])
+                .await
+                .unwrap_or_default(),
+            None,
+        )
+    };
+    async fn text(path: &Path, revision: &str, file: &str) -> Result<String, String> {
+        if revision.is_empty() {
+            return Ok(String::new());
+        }
+        let entry = run(path, &["ls-tree", revision, "--", file]).await?;
+        if entry.is_empty() {
+            return Ok(String::new());
+        }
+        String::from_utf8(run_env(path, &["show", &format!("{revision}:{file}")], None).await?)
+            .map_err(|error| error.to_string())
+    }
+    let original = text(path, &before, file).await?;
+    let modified = if let Some(after) = after {
+        text(path, &after, file).await?
+    } else if fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        fs::read_link(&target)
+            .map_err(|error| error.to_string())?
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        match fs::read_to_string(target) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    Ok(json!({"original":original,"modified":modified}))
+}
+
 pub async fn invoke(command: &str, args: Value) -> Result<Value, String> {
     let path_text = args["workspacePath"]
         .as_str()
@@ -277,6 +335,7 @@ pub async fn invoke(command: &str, args: Value) -> Result<Value, String> {
     let root = root(Path::new(path_text)).await?;
     let path = root.as_path();
     match command {
+        "svn_compare_contents" => compare_contents(path, &args).await,
         "svn_status" => statuses(path).await,
         "svn_stash_prepare" => Ok(serde_json::to_value(
             super::stash::prepare(

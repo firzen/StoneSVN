@@ -1,5 +1,6 @@
 <template>
-  <section class="diff-viewer" :class="{ compact }" @keydown="handleFindShortcut">
+  <TextDiffCompare v-if="original !== undefined && modified !== undefined" :original="original" :modified="modified" :diff="text" :file="file || ''" :split="split" :original-label="originalLabel || ''" :modified-label="modifiedLabel || ''" @stats="$emit('stats', $event)"><template #view-controls><slot name="view-controls" /></template></TextDiffCompare>
+  <section v-else class="diff-viewer" :class="{ compact }" @keydown="handleFindShortcut">
     <div class="diff-tools">
       <input ref="searchInput" v-model="query" class="diff-search" type="search"
         :placeholder="$t('diff.findText')" :aria-label="$t('diff.findText')"
@@ -39,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import VirtualViewport from './VirtualViewport.vue'
@@ -47,7 +48,8 @@ import { findDiffMatch, getDiffRows, indexDiff, lineAtOffset, type DiffIndex, ty
 import { writeClipboardText } from '@/utils/clipboard'
 import { useSettings } from '@/composables/useSettings'
 
-const props = withDefaults(defineProps<{ text: string; compact?: boolean }>(), { compact: false })
+const TextDiffCompare = defineAsyncComponent(() => import('./TextDiffCompare.vue'))
+const props = withDefaults(defineProps<{ text: string; compact?: boolean; original?: string; modified?: string; file?: string; split?: boolean; originalLabel?: string; modifiedLabel?: string }>(), { compact: false, split: false })
 const emit = defineEmits<{ stats: [stats: { added: number; removed: number }] }>()
 const { t } = useI18n()
 const { settings, updateSettings } = useSettings()
@@ -141,6 +143,7 @@ async function copyAll() {
   }
 }
 watch(() => props.text, text => {
+  if (props.original !== undefined) return
   const generation = ++documentGeneration
   worker?.terminate()
   worker = undefined

@@ -1133,6 +1133,18 @@ async fn svn_apply_conflict(
 }
 
 #[tauri::command]
+async fn svn_compare_contents(
+    workspace_path: String,
+    file: String,
+    old_rev: Option<u64>,
+    new_rev: Option<u64>,
+) -> Result<svn::CompareContents, String> {
+    svn::compare_contents(&workspace_path, &file, old_rev, new_rev)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn svn_file_preview(
     workspace_path: String,
     file: String,
@@ -1771,6 +1783,7 @@ fn main() {
             svn_incoming_state,
             svn_diff,
             svn_file_preview,
+            svn_compare_contents,
             svn_conflict_details,
             svn_apply_conflict,
             svn_apply_patch,

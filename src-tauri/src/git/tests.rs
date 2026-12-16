@@ -390,6 +390,14 @@ async fn real_repositories_cover_submission_retry_and_recovery() {
     .await
     .unwrap();
     assert!(preview["diff"].as_str().unwrap().contains("+shared commit"));
+    let contents = shared(
+        "svn_compare_contents",
+        json!({"file":"新文件.txt","oldRev":current}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(contents["original"], "");
+    assert_eq!(contents["modified"], "shared commit\n");
     let properties = shared("svn_property_details", json!({"file":"新文件.txt"}))
         .await
         .unwrap();
@@ -425,6 +433,11 @@ async fn real_repositories_cover_submission_retry_and_recovery() {
     assert_eq!(fs::read_to_string(f.local.join("a.txt")).unwrap(), "base\n");
     // The existing application stash saves and reapplies Git patches through the shared API.
     fs::write(f.local.join("a.txt"), "stash through existing page\n").unwrap();
+    let contents = shared("svn_compare_contents", json!({"file":"a.txt"}))
+        .await
+        .unwrap();
+    assert_eq!(contents["original"], "base\n");
+    assert_eq!(contents["modified"], "stash through existing page\n");
     let diff = shared("svn_diff", json!({"file":"a.txt"})).await.unwrap();
     let patch = diff["diff"].as_str().unwrap();
     shared("svn_apply_patch", json!({"patch":patch,"reverse":true}))

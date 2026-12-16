@@ -45,3 +45,18 @@ test('old settings retain defaults and invalid saved diff sizes are rejected', (
     assert.equal(load(storage(JSON.stringify({ diffFontSize }))).settings.diffFontSize, diffFontSize)
   }
 })
+
+test('default diff view persists, validates old preferences, and resets', async () => {
+  const saved = storage()
+  const first = load(saved)
+  assert.equal(first.settings.diffView, 'unified')
+  first.updateSettings({ diffView: 'split' })
+  await vue.nextTick()
+  assert.equal(load(saved).settings.diffView, 'split')
+  first.resetSettings()
+  await vue.nextTick()
+  assert.equal(load(saved).settings.diffView, 'unified')
+  for (const diffView of [null, 'invalid', 2]) {
+    assert.equal(load(storage(JSON.stringify({ diffView }))).settings.diffView, 'unified')
+  }
+})

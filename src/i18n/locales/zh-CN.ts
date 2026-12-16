@@ -547,6 +547,16 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     selectDirectory: '选择目录',
   },
   diff: {
+    findPlaceholder: '查找文本…',
+    defaultView: '默认对比视图',
+    unifiedView: '统一视图',
+    splitView: '左右视图',
+    previousChange: '上一处修改',
+    nextChange: '下一处修改',
+    changeCount: '{count} 处差异',
+    syncScroll: '同步滚动',
+    workingCopyLabel: '工作副本',
+
     fontSize: '字体大小',
     decreaseFontSize: '缩小字体',
     increaseFontSize: '放大字体',
