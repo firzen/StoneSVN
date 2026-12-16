@@ -181,6 +181,17 @@ jobs:
             # Reuse the explicitly provisioned local toolchain without upgrading Homebrew.
             command -v svn
             command -v svnadmin
+          elif [[ "${{ matrix.platform }}" == macos-15-intel ]]; then
+            # Current formulae no longer ship Intel bottles. Use the same
+            # 1.14.5_4 bottle as v1.7.0 and its matching dependency metadata.
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1
+            core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+            ref=4c5920760046d702aac1788e885c3de660d6b513
+            git init -q "$core"
+            git -C "$core" fetch --depth=1 --no-tags https://github.com/Homebrew/homebrew-core.git "$ref"
+            git -C "$core" checkout -q --detach "$ref"
+            brew install --force-bottle subversion
+            test "$(svn --version --quiet)" = 1.14.5
           else
             brew install subversion
           fi
