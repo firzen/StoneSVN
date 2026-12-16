@@ -77,7 +77,7 @@
           </template>
           <template v-else>
             <div class="result-summary" role="status" :class="{ 'has-conflicts': hasUpdateConflicts }">
-              <strong>{{ $t(updateAborted ? 'git.updateAborted' : hasUpdateConflicts ? 'update.completedConflicts' : 'update.completed') }}</strong>
+              <strong>{{ $t(updateAborted ? 'git.updateAborted' : hasUpdateConflicts ? 'update.completedConflicts' : updateWarning ? 'update.resultFailed' : 'update.completed') }}</strong>
               <span>{{ revisionText(updateStartRevision) }} → {{ revisionText(updateEndRevision) }}</span>
               <time v-if="completedAt" :datetime="completedAt">{{ formatDate(completedAt) }}</time>
             </div>
@@ -104,6 +104,7 @@ import { svnUpdate } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { useIncomingUpdates } from '@/composables/useIncomingUpdates'
+import { isConflicted } from '@/composables/useSvnStatus'
 import { revisionText } from '@/utils/revision'
 import type { Revision, SvnLogEntry, UpdatedFile } from '@/types'
 import UpdateFileList from '@/components/UpdateFileList.vue'
@@ -127,7 +128,8 @@ const completedAt = ref('')
 const updateStartRevision = ref<Revision>(0)
 const updateEndRevision = ref<Revision>(0)
 const updateOutput = ref('')
-const hasUpdateConflicts = computed(() => updatedFiles.value.some(file => file.action === 'C'))
+const workspaceConflicts = computed(() => workspaceStore.statusList.filter(isConflicted))
+const hasUpdateConflicts = computed(() => updatedFiles.value.some(file => file.action === 'C') || workspaceConflicts.value.length > 0)
 const visibleTabs = computed(() => [
   { key: 'incoming', label: t('update.incomingTitle'), count: incoming.state.value?.total ?? '—' },
   ...(updateCompleted.value ? [{ key: 'result', label: t('update.updatedTitle'), count: updateWarning.value ? '—' : updatedFiles.value.length }] : []),
@@ -148,13 +150,16 @@ const viewIncomingDiff = (row: { path: string }) => {
   const repositoryPath = row.path.startsWith('/') ? row.path : `/${row.path}`
   router.push({ name: 'diff', query: { path: `${repositoryRoot}${repositoryPath}@${pegRevision}`, revision: String(entry.revision) } })
 }
-const updatedRows = computed(() => updatedFiles.value.map(file => ({ path: file.path,
-  status: actionStatus(file.action),
-  directory: file.directory,
-})))
-const openUpdatedRow = (row: { path: string }) => {
+const updatedRows = computed(() => {
+  const rows = new Map(updatedFiles.value.map(file => [file.path, { path: file.path,
+    status: actionStatus(file.action), directory: file.directory }]))
+  for (const file of workspaceConflicts.value) rows.set(file.path, { path: file.path, status: 'conflicted', directory: file.directory })
+  return [...rows.values()]
+})
+const openUpdatedRow = (row: { path: string; status: string }) => {
   const file = updatedFiles.value.find(file => file.path === row.path)
-  if (file) viewUpdatedDiff(file)
+  if (row.status === 'conflicted') router.push({ name: 'diff', query: { path: row.path } })
+  else if (file) viewUpdatedDiff(file)
 }
 const navigateTabs = (event: KeyboardEvent, key: string) => {
   const tabs = visibleTabs.value

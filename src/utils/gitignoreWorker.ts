@@ -31,5 +31,5 @@ export async function filterByGitignoreAsync(statuses: SvnStatus[], patterns: Gi
       reject(error)
     }
   })
-  return statuses.filter((_status, index) => visible[index])
+  return statuses.filter((status, index) => status.status_code === 'conflicted' || status.prop_status === 'conflicted' || status.tree_conflicted || status.text_conflicted || visible[index])
 }

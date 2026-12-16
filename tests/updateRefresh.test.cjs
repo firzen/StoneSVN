@@ -40,7 +40,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
       },
     }) },
     '@/composables/useSettings': { useSettings: () => ({ settings: {} }) },
-    '@/composables/useSvnStatus': {},
+    '@/composables/useSvnStatus': { isConflicted: file => file.status_code === 'conflicted' || file.prop_status === 'conflicted' },
     '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
       svnUpdate: async (...args) => { updateArgs.push(args); calls.push('update'); await update.promise; await updateRequest(); return { files: updated, warning } },
@@ -74,7 +74,7 @@ test('leaving during an update still refreshes the shared revision and conflict 
   h.update.resolve()
   h.refresh.resolve()
   await pending
-  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming'])
+  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming', 'warning'])
   assert.equal(h.store.svnInfo.revision, 2)
   assert.equal(h.store.statusList[0].status_code, 'conflicted')
   assert.equal(h.updating.value, false)
@@ -91,7 +91,7 @@ test('deactivation during the post-update refresh still updates the global badge
   h.lifecycle.deactivate()
   h.refresh.resolve()
   await pending
-  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming'])
+  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming', 'warning'])
   assert.equal(h.store.svnInfo.revision, 2)
 })
 
@@ -102,7 +102,7 @@ test('an active update refreshes local state once before querying the remote rev
   h.update.resolve()
   h.refresh.resolve()
   await pending
-  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming'])
+  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming', 'warning'])
 })
 
 test('completion in a different workspace does not refresh that workspace', async () => {
@@ -210,7 +210,7 @@ test('slow remote history does not hold a completed update busy or repeat the lo
   assert.equal(h.store.operationBusy, false)
   assert.equal(h.updateCompleted.value, true)
   assert.equal(h.checkState.value, 'checking')
-  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming'])
+  assert.deepEqual(h.calls, ['update', 'refresh', 'incoming', 'warning'])
   remote.resolve([])
   for (let i = 0; i < 10; i++) await Promise.resolve()
   assert.equal(h.checkState.value, 'ready')
@@ -228,7 +228,7 @@ test('completion selects the result tab and warns about conflicts or unavailable
     assert.equal(h.activeTab.value, 'result')
     assert.equal(h.updateEndRevision.value, 2)
     assert.ok(h.calls.includes('warning'))
-    assert.equal(h.hasUpdateConflicts.value, !!options.updated)
+    assert.equal(h.hasUpdateConflicts.value, true)
   }
 })
 

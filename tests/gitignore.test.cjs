@@ -57,3 +57,14 @@ test('global filters match shared name, root path and wildcard cases without par
     for (const path of visible) assert.equal(matches(path), false, JSON.stringify({ rules, path }))
   }
 })
+
+test('ignore rules preserve text, property and tree conflicts in tracked directories', () => {
+  const statuses = [
+    { path: '_devel/tests', status_code: 'conflicted', tree_conflicted: true },
+    { path: '_devel/text.php', status_code: 'conflicted' },
+    { path: '_devel/props.php', status_code: 'normal', prop_status: 'conflicted' },
+    { path: '_devel/other.php', status_code: 'modified' },
+  ]
+  const visible = filterByGitignore(statuses, parseGitignore('_devel/'))
+  assert.deepEqual(Array.from(visible, status => status.path), statuses.slice(0, 3).map(status => status.path))
+})

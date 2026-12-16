@@ -1,0 +1,37 @@
+{
+  "en": {
+    "title": "Update conflict reporting fixes",
+    "items": [
+      "Updates warn when conflicts remain.",
+      "Ignore rules no longer hide conflicts; existing conflicts appear in update results."
+    ]
+  },
+  "zh-CN": {
+    "title": "修复更新冲突提示",
+    "items": [
+      "仍有冲突时显示警告，不再提示更新成功。",
+      "忽略规则不再隐藏冲突，更新结果补充显示已有冲突。"
+    ]
+  },
+  "zh-TW": {
+    "title": "修正更新衝突提示",
+    "items": [
+      "仍有衝突時顯示警告，不再提示更新成功。",
+      "忽略規則不再隱藏衝突，更新結果補充顯示既有衝突。"
+    ]
+  },
+  "ja": {
+    "title": "更新時の競合表示を修正",
+    "items": [
+      "競合が残っている場合、更新成功ではなく警告を表示します。",
+      "無視ルールで競合を非表示にせず、既存の競合も更新結果に表示します。"
+    ]
+  },
+  "ko": {
+    "title": "업데이트 충돌 표시 수정",
+    "items": [
+      "충돌이 남아 있으면 업데이트 성공 대신 경고를 표시합니다.",
+      "무시 규칙이 충돌을 숨기지 않으며 기존 충돌도 업데이트 결과에 표시합니다."
+    ]
+  }
+}
