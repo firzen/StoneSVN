@@ -62,6 +62,11 @@ export default (async () => {
         ],
       }
       if (command === 'svn_connection_info') return info
+      if (command === 'svn_compare_contents') {
+        const lines = diff.trimEnd().split('\n').slice(5)
+        const side = marker => lines.filter(line => !line.startsWith(marker)).map(line => line.slice(1)).join('\n') + '\n'
+        return { original: side('+'), modified: side('-') }
+      }
       if (command === 'svn_file_preview') return { path: args.file, diff, old_revision: 128, new_revision: 128, preview_kind: 'text', image_data: null, can_open: !args.oldRev && !args.newRev && args.file !== 'src/legacy-config.ts' }
       if (command === 'open_workspace_file') {
         window.__documentationOpenedFile = { ...args }

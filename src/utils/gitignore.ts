@@ -147,5 +147,5 @@ export function filterByGitignore(
   patterns: GitignorePattern[],
 ): SvnStatus[] {
   if (patterns.length === 0) return statuses
-  return statuses.filter(status => !isIgnored(status.path, patterns))
+  return statuses.filter(status => status.status_code === 'conflicted' || status.prop_status === 'conflicted' || status.tree_conflicted || status.text_conflicted || !isIgnored(status.path, patterns))
 }

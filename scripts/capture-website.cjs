@@ -98,13 +98,13 @@ async function main() {
           if (await page.locator('.workspace-files .file-item.selected .file-path').getAttribute('title') !== 'src/config.ts') throw new Error('Opening a file changed the workspace selection')
           await page.locator('.right-panel .open-file-button').click()
           await page.waitForFunction(() => window.__documentationOpenedFile?.file === 'src/config.ts')
-          const fontControls = page.locator('.diff-font-controls').first()
+          const fontControls = page.locator('.reader-tools .font-controls').first()
           await fontControls.locator('button').last().click()
-          await page.waitForFunction(() => getComputedStyle(document.querySelector('.diff-lines')).fontSize === '14px')
+          await page.waitForFunction(() => getComputedStyle(document.querySelector('.text-lines')).fontSize === '14px')
           const savedSize = await page.evaluate(() => JSON.parse(localStorage.getItem('orcasvn-settings')).diffFontSize)
           if (savedSize !== 14) throw new Error(`Diff font size was not saved: ${savedSize}`)
           await fontControls.locator('button').first().click()
-          await page.waitForFunction(() => getComputedStyle(document.querySelector('.diff-lines')).fontSize === '13px')
+          await page.waitForFunction(() => getComputedStyle(document.querySelector('.text-lines')).fontSize === '13px')
           await settle(page)
           await page.screenshot({ path: path.join(screenshots, `${lang}-workspace-${theme}.png`) })
           if (includeDetails && lang === 'en' && theme === 'light') {
@@ -138,12 +138,12 @@ async function main() {
             if (await row.locator('.diff-link').count() !== count) throw new Error(`Wrong commit actions for ${file}`)
           }
           await page.locator('.commit-file-row .tree-name[title="src/config.ts"]').dblclick()
-          await page.waitForSelector('.diff-view .diff-lines')
+          await page.waitForSelector('.diff-view .text-lines')
           const openFile = page.locator('.diff-view .open-file-button')
           await openFile.click()
           await page.waitForFunction(() => window.__documentationOpenedFile?.file === 'src/config.ts')
           const selection = await page.evaluate(() => {
-            const codes = [...document.querySelectorAll('.diff-view .diff-code')]
+            const codes = [...document.querySelectorAll('.diff-view .text-row code')]
             const range = document.createRange()
             range.setStart(codes[0], 0)
             range.setEnd(codes.at(-1), codes.at(-1).childNodes.length)

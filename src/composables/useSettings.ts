@@ -15,6 +15,7 @@ export interface AppSettings {
   language: string
   gitignoreEnabled: boolean
   filterRules: string
+  diffView: 'unified' | 'split'
   diffFontSize: number
 }
 
@@ -29,6 +30,7 @@ const defaults: AppSettings = {
   language: detectSystemLocale(),
   gitignoreEnabled: false,
   filterRules: '.gitignore',
+  diffView: 'unified',
   diffFontSize: 13,
 }
 
@@ -62,6 +64,7 @@ function loadSettings(): AppSettings {
       }
       return { ...defaults, ...saved, filterRules: typeof saved.filterRules === 'string' ? saved.filterRules : defaults.filterRules,
         diffFontSize: Number.isInteger(saved.diffFontSize) && saved.diffFontSize >= 10 && saved.diffFontSize <= 28 ? saved.diffFontSize : defaults.diffFontSize,
+        diffView: saved.diffView === 'split' ? 'split' : 'unified',
         svnServerSecurity: servers }
     }
   } catch {

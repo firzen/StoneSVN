@@ -23,6 +23,13 @@
             </el-select>
           </el-form-item>
 
+          <el-form-item :label="$t('diff.defaultView')" class="form-item">
+            <el-select v-model="settings.diffView" class="settings-control">
+              <el-option value="unified" :label="$t('diff.unifiedView')" />
+              <el-option value="split" :label="$t('diff.splitView')" />
+            </el-select>
+          </el-form-item>
+
           <el-form-item :label="$t('settings.theme')" class="form-item">
             <el-radio-group v-model="settings.theme" @change="applyTheme" class="theme-group">
               <el-radio label="light" class="theme-radio">

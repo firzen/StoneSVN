@@ -166,7 +166,8 @@ export async function svnFilePreview(
   oldRev?: Revision,
   newRev?: Revision,
 ): Promise<FilePreviewResult> {
-  return invokeWithConnectionPrompt<FilePreviewResult>('svn_file_preview', { workspacePath, file, oldRev, newRev })
+  const result = await invokeWithConnectionPrompt<FilePreviewResult>('svn_file_preview', { workspacePath, file, oldRev, newRev })
+  return { ...result, compare_old: oldRev, compare_new: newRev }
 }
 
 export async function openWorkspaceFile(path: string, file: string): Promise<void> {
@@ -318,4 +319,8 @@ export const applyGitStash = (path: string, patch: string, index: { patch: strin
 
 export async function workspaceIgnored(path: string): Promise<string[]> {
   return invoke('workspace_ignored', { path })
+}
+
+export function svnCompareContents(workspacePath: string, file: string, oldRev?: Revision, newRev?: Revision) {
+  return invokeWithConnectionPrompt<{ original: string; modified: string }>('svn_compare_contents', { workspacePath, file, oldRev, newRev })
 }

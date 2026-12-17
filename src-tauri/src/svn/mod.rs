@@ -22,7 +22,7 @@ pub use executor::{configure_credentials, configure_svn_executable, SvnRuntimeIn
 pub use file_filter::FileFilter;
 pub use incoming::{incoming_logs, incoming_state, IncomingState};
 pub use operations::*;
-pub use preview::{file_preview, FilePreviewResult};
+pub use preview::{compare_contents, file_preview, CompareContents, FilePreviewResult};
 pub use properties::{
     cancel_add, property_details, restore_file_revision, set_property, workspace_children,
     workspace_ignored, workspace_search, PropertyDetails, WorkspaceChild,

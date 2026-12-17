@@ -79,3 +79,17 @@ export function findDiffMatch(text: string, query: string, from: number, directi
   const match = from < 0 ? -1 : text.lastIndexOf(query, from)
   return match === -1 ? text.lastIndexOf(query) : match
 }
+
+// The full-file reader already has aligned rows. Skip offset allocation
+// and per-character width calculations when only counts are needed.
+export function diffStats(text: string) {
+  let added = 0, removed = 0
+  for (let start = 0; start < text.length;) {
+    if (text[start] === '+' && !text.startsWith('+++', start)) added++
+    if (text[start] === '-' && !text.startsWith('---', start)) removed++
+    const end = text.indexOf('\n', start)
+    if (end < 0) break
+    start = end + 1
+  }
+  return { added, removed }
+}

@@ -547,6 +547,16 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     selectDirectory: 'ディレクトリを選択',
   },
   diff: {
+    findPlaceholder: 'テキストを検索…',
+    defaultView: '既定の差分表示',
+    unifiedView: '統合表示',
+    splitView: '左右表示',
+    previousChange: '前の変更',
+    nextChange: '次の変更',
+    changeCount: '{count} 件の差分',
+    syncScroll: '同期スクロール',
+    workingCopyLabel: '作業コピー',
+
     fontSize: '文字サイズ',
     decreaseFontSize: '文字を小さくする',
     increaseFontSize: '文字を大きくする',

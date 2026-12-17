@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Side-by-side file comparison",
+    "items": [
+      "Compare complete files in synchronized panes or switch to the unified patch. Choose your default in Settings → Appearance.",
+      "Deleted text is red and added text is green. Darker highlights show changes within a line.",
+      "Press ← or → in the comparison to jump to the previous or next change. Search and copy the full patch. Large files use on-demand highlighting and smoother scrolling."
+    ]
+  },
+  "zh-CN": {
+    "title": "新增左右文件对比",
+    "items": [
+      "左右视图同步滚动，展示两版完整文件。可切换到统一视图查看补丁，在设置的外观选项中指定默认视图。",
+      "删除用红色，新增用绿色，行内变化用同色加深标出。",
+      "在对比区按 ← 或 → 跳到上一处或下一处差异。支持搜索和复制完整补丁。大文件按需高亮，滚动更流畅。"
+    ]
+  },
+  "zh-TW": {
+    "title": "新增左右檔案比較",
+    "items": [
+      "左右檢視同步捲動，顯示兩版完整檔案。可切換至統一檢視查看修補檔，並在外觀設定中選擇預設檢視。",
+      "刪除以紅色顯示，新增以綠色顯示，行內變更以較深的同色標示。",
+      "在比較區按 ← 或 → 跳至上一處或下一處差異。支援搜尋及複製完整修補檔。大型檔案按需套用語法醒目提示，捲動更流暢。"
+    ]
+  },
+  "ja": {
+    "title": "ファイルの左右比較",
+    "items": [
+      "両方のファイルを同期スクロールで比較できます。統合表示への切り替えや、外観設定での既定表示の選択も可能です。",
+      "削除は赤、追加は緑で表示し、行内の変更箇所を濃い色で示します。",
+      "比較画面で ← または → を押すと、前後の変更箇所に移動できます。検索と差分全体のコピーに対応し、大きなファイルでもスクロールが滑らかになりました。"
+    ]
+  },
+  "ko": {
+    "title": "파일 나란히 비교",
+    "items": [
+      "두 파일 전체를 동기화된 스크롤로 비교하거나 통합 보기로 전환할 수 있습니다. 모양 설정에서 기본 보기를 선택하세요.",
+      "삭제는 빨간색, 추가는 초록색으로 표시하고 줄 안의 변경 부분은 더 진하게 강조합니다.",
+      "비교 영역에서 ← 또는 → 키로 이전 또는 다음 변경 위치로 이동할 수 있습니다. 검색과 전체 차이 복사를 지원하며 큰 파일에서도 스크롤이 더 부드러워졌습니다."
+    ]
+  }
+}

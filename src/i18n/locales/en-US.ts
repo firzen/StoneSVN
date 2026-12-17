@@ -547,6 +547,16 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     selectDirectory: 'Select Directory',
   },
   diff: {
+    findPlaceholder: 'Find text…',
+    defaultView: 'Default diff view',
+    unifiedView: 'Unified',
+    splitView: 'Side by side',
+    previousChange: 'Previous change',
+    nextChange: 'Next change',
+    changeCount: '{count} differences',
+    syncScroll: 'Synchronized scrolling',
+    workingCopyLabel: 'Working copy',
+
     fontSize: 'Font size',
     decreaseFontSize: 'Decrease font size',
     increaseFontSize: 'Increase font size',
