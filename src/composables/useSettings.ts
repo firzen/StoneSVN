@@ -13,6 +13,7 @@ export interface AppSettings {
   logLimit: number
   theme: 'light' | 'dark' | 'auto'
   language: string
+  finderIntegration: boolean
   gitignoreEnabled: boolean
   filterRules: string
   diffView: 'unified' | 'split'
@@ -28,6 +29,7 @@ const defaults: AppSettings = {
   logLimit: 50,
   theme: 'auto',
   language: detectSystemLocale(),
+  finderIntegration: false,
   gitignoreEnabled: false,
   filterRules: '.gitignore',
   diffView: 'unified',
@@ -62,7 +64,7 @@ function loadSettings(): AppSettings {
           servers[origin] = { legacyTls: true, trustInvalidCertificates: svnLegacyTlsTrustInvalidCertificates === true }
         }
       }
-      return { ...defaults, ...saved, filterRules: typeof saved.filterRules === 'string' ? saved.filterRules : defaults.filterRules,
+      return { ...defaults, ...saved, finderIntegration: saved.finderIntegration === true, filterRules: typeof saved.filterRules === 'string' ? saved.filterRules : defaults.filterRules,
         diffFontSize: Number.isInteger(saved.diffFontSize) && saved.diffFontSize >= 10 && saved.diffFontSize <= 28 ? saved.diffFontSize : defaults.diffFontSize,
         diffView: saved.diffView === 'split' ? 'split' : 'unified',
         svnServerSecurity: servers }

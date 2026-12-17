@@ -315,6 +315,7 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     detect: '再度自動検出',
     apply: '検証して続行',
   },
+  finder: { targets: '対象：' },
   settings: {
     appearance: '外観',
     svnSettings: 'SVN 設定',
@@ -332,6 +333,7 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     legacyTlsTrustCertificates: "このサーバーの無効な証明書を許可",
     encoding: 'デフォルトのエンコーディング',
     gitignore: 'ファイルフィルター',
+    finderIntegration: 'Finder 連携',
     gitignoreHint: '全体に適用、1 行に 1 ルール。/ のない名前は全階層、/ を含むパスは作業コピーのルートから照合。既定では .gitignore 自体を非表示にし、内容は読み取りません。',
     filterRules: 'フィルタールール',
     filterRulesPlaceholder: '.gitignore\n*.log\n/_tmp1010/log*',

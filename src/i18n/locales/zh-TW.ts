@@ -315,6 +315,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     detect: '重新自動偵測',
     apply: '驗證並繼續',
   },
+  finder: { targets: '目標：' },
   settings: {
     appearance: '外觀',
     svnSettings: 'SVN 設定',
@@ -332,6 +333,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     legacyTlsTrustCertificates: "允許此伺服器的無效憑證",
     encoding: '預設編碼',
     gitignore: '檔案過濾',
+    finderIntegration: 'Finder 整合',
     gitignoreHint: '全域生效，每行一條。不含 / 的名稱匹配任意層級；含 / 的路徑從工作區根目錄匹配。預設僅隱藏 .gitignore 檔案本身，不讀取內容。',
     filterRules: '過濾規則',
     filterRulesPlaceholder: '.gitignore\n*.log\n/_tmp1010/log*',

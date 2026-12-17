@@ -1,18 +1,22 @@
 use crate::SvnStatus;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{ErrorKind, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, Url};
 
-static CACHE: Mutex<Option<(PathBuf, Badges)>> = Mutex::new(None);
+static CACHE: Mutex<()> = Mutex::new(());
 static ACTION: Mutex<Option<FinderAction>> = Mutex::new(None);
 
 #[derive(Default, Deserialize, Serialize)]
 struct Snapshot {
-    roots: BTreeMap<PathBuf, Option<Badges>>,
+    roots: BTreeMap<PathBuf, String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -36,6 +40,8 @@ enum Badge {
 pub struct FinderAction {
     path: PathBuf,
     view: &'static str,
+    files: Vec<String>,
+    directory: Option<String>,
 }
 
 fn snapshot_path(app: &AppHandle) -> Option<PathBuf> {
@@ -47,55 +53,135 @@ fn snapshot_path(app: &AppHandle) -> Option<PathBuf> {
         app.path()
             .app_local_data_dir()
             .ok()?
-            .join("Finder/status.json"),
+            .join("Finder/workspaces.json"),
     )
 }
 
-fn read_snapshot(path: &Path) -> Snapshot {
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
 }
 
-fn write_snapshot(path: &Path, snapshot: &Snapshot) -> Result<(), String> {
+fn write_json(path: &Path, snapshot: &impl Serialize) -> Result<(), String> {
     let directory = path.parent().ok_or("Invalid Finder cache location")?;
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-    let temporary = directory.join(format!("status-{}.tmp", std::process::id()));
+    let temporary = directory.join(format!(
+        ".finder-{}-{}.tmp",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
     let bytes = serde_json::to_vec(snapshot).map_err(|error| error.to_string())?;
-    fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
-    fs::rename(temporary, path).map_err(|error| error.to_string())
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = file.write_all(&bytes) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.to_string());
+    }
+    let result = fs::rename(&temporary, path);
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result.map_err(|error| error.to_string())
+}
+
+fn remove_cache_file(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 #[tauri::command]
-pub async fn set_finder_workspaces(app: AppHandle, paths: Vec<PathBuf>) -> Result<(), String> {
+pub async fn set_finder_workspaces(
+    app: AppHandle,
+    paths: Vec<PathBuf>,
+    workspace: Option<PathBuf>,
+    entries: Option<Vec<SvnStatus>>,
+) -> Result<(), String> {
     let Some(cache) = snapshot_path(&app) else {
         return Ok(());
     };
     tokio::task::spawn_blocking(move || {
-        let roots: BTreeSet<_> = paths
-            .iter()
-            .filter_map(|path| fs::canonicalize(path).ok())
-            .filter(|path| path.is_dir())
-            .collect();
-        let mut pending = CACHE.lock().map_err(|error| error.to_string())?;
-        let mut snapshot = read_snapshot(&cache);
-        if snapshot.roots.keys().eq(roots.iter()) {
-            return Ok(());
-        }
-        snapshot.roots.retain(|root, _| roots.contains(root));
-        for root in roots {
-            snapshot.roots.entry(root).or_insert(None);
-        }
-        if let Some((root, badges)) = pending.take() {
-            if let Some(entry) = snapshot.roots.get_mut(&root) {
-                *entry = Some(badges);
+        let _guard = CACHE.lock().map_err(|error| error.to_string())?;
+        if paths.is_empty() {
+            if let Ok(mut action) = ACTION.lock() {
+                *action = None;
             }
         }
-        write_snapshot(&cache, &snapshot)
+        sync_cache(&cache, &paths, workspace.as_deref().zip(entries.as_deref()))
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn sync_cache(
+    cache: &Path,
+    paths: &[PathBuf],
+    scan: Option<(&Path, &[SvnStatus])>,
+) -> Result<(), String> {
+    let directory = cache.parent().ok_or("Invalid Finder cache location")?;
+    let statuses = directory.join("statuses");
+    remove_cache_file(&directory.join("status.json"))?;
+    if paths.is_empty() {
+        remove_cache_file(cache)?;
+        return match fs::remove_dir_all(&statuses) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        };
+    }
+    let roots: BTreeSet<_> = paths
+        .iter()
+        .filter_map(|path| fs::canonicalize(path).ok())
+        .filter(|root| {
+            [".svn", "_svn"]
+                .iter()
+                .any(|name| root.join(name).join("wc.db").is_file())
+        })
+        .collect();
+    let previous: Snapshot = read_json(cache).unwrap_or_default();
+    let snapshot = Snapshot {
+        roots: roots
+            .into_iter()
+            .map(|root| {
+                let key = format!("{:x}.json", Sha256::digest(root.as_os_str().as_bytes()));
+                (root, key)
+            })
+            .collect(),
+    };
+    if let Some((workspace, entries)) = scan {
+        if let Some(key) = fs::canonicalize(workspace)
+            .ok()
+            .and_then(|root| snapshot.roots.get(&root))
+        {
+            let file = statuses.join(key);
+            let badges = Badges::from_status(entries);
+            if !read_json::<Badges>(&file).is_some_and(|previous| {
+                previous.paths == badges.paths
+                    && badges.scanned_at.saturating_sub(previous.scanned_at) < 60
+            }) {
+                write_json(&file, &badges)?;
+            }
+        }
+    }
+    if previous.roots != snapshot.roots {
+        write_json(cache, &snapshot)?;
+        for (root, key) in previous.roots {
+            if !snapshot.roots.contains_key(&root) && !key.contains('/') && key.ends_with(".json") {
+                remove_cache_file(&statuses.join(key))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Badges {
@@ -139,7 +225,14 @@ impl Badges {
             }
         }
         for (path, badge) in directory_badges {
-            paths.entry(path).or_insert(badge);
+            paths
+                .entry(path)
+                .and_modify(|current| {
+                    if badge == Badge::Conflicted {
+                        *current = badge;
+                    }
+                })
+                .or_insert(badge);
         }
         Self {
             scanned_at: SystemTime::now()
@@ -149,22 +242,6 @@ impl Badges {
             paths,
         }
     }
-}
-
-pub fn publish(app: &AppHandle, workspace: &str, entries: &[SvnStatus]) -> Result<(), String> {
-    let Some(cache) = snapshot_path(app) else {
-        return Ok(());
-    };
-    let root = fs::canonicalize(workspace).map_err(|error| error.to_string())?;
-    let mut pending = CACHE.lock().map_err(|error| error.to_string())?;
-    let mut snapshot = read_snapshot(&cache);
-    if let Some(badges) = snapshot.roots.get_mut(&root) {
-        *badges = Some(Badges::from_status(entries));
-        write_snapshot(&cache, &snapshot)?;
-    } else {
-        *pending = Some((root, Badges::from_status(entries)));
-    }
-    Ok(())
 }
 
 fn action_from_url(url: &Url, registered: impl FnOnce(&Path) -> bool) -> Option<FinderAction> {
@@ -177,15 +254,42 @@ fn action_from_url(url: &Url, registered: impl FnOnce(&Path) -> bool) -> Option<
     };
     let mut pairs = url.query_pairs();
     let (key, path) = pairs.next()?;
-    if key != "path"
-        || pairs.next().is_some()
-        || url.fragment().is_some()
-        || !Path::new(path.as_ref()).is_absolute()
-    {
+    if key != "path" || url.fragment().is_some() || !Path::new(path.as_ref()).is_absolute() {
         return None;
     }
     let path = fs::canonicalize(path.as_ref()).ok()?;
-    (path.is_dir() && registered(&path)).then_some(FinderAction { path, view })
+    if !path.is_dir() || !registered(&path) {
+        return None;
+    }
+    let mut files = Vec::new();
+    for (key, value) in pairs {
+        if view == "workspace" || key != "target" || files.len() == 128 {
+            return None;
+        }
+        let target = Path::new(value.as_ref());
+        if target.as_os_str().is_empty()
+            || !target
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+        {
+            return None;
+        }
+        files.push(value.into_owned());
+    }
+    if view == "log" && files.len() > 1 {
+        return None;
+    }
+    let directory = if view == "commit" && files.len() == 1 && path.join(&files[0]).is_dir() {
+        files.pop()
+    } else {
+        None
+    };
+    Some(FinderAction {
+        path,
+        view,
+        files,
+        directory,
+    })
 }
 
 pub fn receive(app: &AppHandle, urls: Vec<Url>) -> bool {
@@ -195,7 +299,7 @@ pub fn receive(app: &AppHandle, urls: Vec<Url>) -> bool {
     let Some(cache) = snapshot_path(app) else {
         return false;
     };
-    let snapshot = read_snapshot(&cache);
+    let snapshot: Snapshot = read_json(&cache).unwrap_or_default();
     let Some(action) = urls
         .iter()
         .find_map(|url| action_from_url(url, |path| snapshot.roots.contains_key(path)))
@@ -227,10 +331,67 @@ mod tests {
     }
 
     #[test]
+    fn large_workspace_snapshot_updates_only_its_own_file() {
+        let directory = std::env::temp_dir().join(format!(
+            "stonesvn-finder-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        let first = directory.join("first");
+        let second = directory.join("second");
+        for root in [&first, &second] {
+            fs::create_dir_all(root.join(".svn")).unwrap();
+            fs::write(root.join(".svn/wc.db"), "").unwrap();
+        }
+        let cache = directory.join("Finder/workspaces.json");
+        let paths = [first.clone(), second.clone()];
+        let large: Vec<_> = (0..20_000)
+            .map(|n| status(&format!("dir/{n}.txt"), "modified", "none"))
+            .collect();
+        sync_cache(&cache, &paths, Some((&first, &large))).unwrap();
+        let index: Snapshot = read_json(&cache).unwrap();
+        let first_file = cache
+            .parent()
+            .unwrap()
+            .join("statuses")
+            .join(&index.roots[&fs::canonicalize(&first).unwrap()]);
+        let before = fs::metadata(&first_file).unwrap().modified().unwrap();
+        let started = std::time::Instant::now();
+        sync_cache(
+            &cache,
+            &paths,
+            Some((&second, &[status("a.txt", "added", "none")])),
+        )
+        .unwrap();
+        eprintln!(
+            "Second workspace update with 20,000 cached paths: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            fs::metadata(&first_file).unwrap().modified().unwrap(),
+            before
+        );
+        assert_eq!(
+            read_json::<Badges>(&first_file).unwrap().paths.len(),
+            20_002
+        );
+        sync_cache(&cache, &[second], None).unwrap();
+        assert!(!first_file.exists());
+        sync_cache(&cache, &[], None).unwrap();
+        assert!(!cache.exists());
+        assert!(!cache.parent().unwrap().join("statuses").exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn badges_preserve_explicit_status_and_propagate_conflicts_to_ancestor_folders() {
         let badges = Badges::from_status(&[
             status("added", "added", "none"),
             status("added/a.txt", "added", "none"),
+            status("other", "normal", "modified"),
             status("other/settings.json", "normal", "conflicted"),
             status("../outside", "modified", "none"),
         ]);
@@ -250,6 +411,14 @@ mod tests {
         assert_eq!(action.path, directory);
         assert_eq!(action.view, "commit");
         assert!(action_from_url(&url, |_| false).is_none());
+        url.query_pairs_mut().append_pair("target", "src/a+b @.txt");
+        let scoped = action_from_url(&url, |_| true).unwrap();
+        assert_eq!(scoped.files, ["src/a+b @.txt"]);
+        url.query_pairs_mut().append_pair("target", "../outside");
+        assert!(action_from_url(&url, |_| true).is_none());
+        url.query_pairs_mut()
+            .clear()
+            .append_pair("path", directory.to_str().unwrap());
         url.set_path("/delete");
         assert!(action_from_url(&url, |_| true).is_none());
     }

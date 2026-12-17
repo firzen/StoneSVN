@@ -75,12 +75,12 @@ export async function svnCheckout(
   return invoke<CommandResult>('svn_checkout', { url, path, revision, operationId: operation?.operationId })
 }
 
-export async function svnUpdate(path: string, revision?: Revision, operation?: SvnOperationOptions, action?: string): Promise<UpdateResult> {
+export async function svnUpdate(path: string, revision?: Revision, operation?: SvnOperationOptions, action?: string, targets?: string[]): Promise<UpdateResult> {
   if (operation) {
     await checkConnection(path, operation)
-    return invoke<UpdateResult>('svn_update', { path, revision, action, operationId: operation.operationId })
+    return invoke<UpdateResult>('svn_update', { path, revision, action, targets, operationId: operation.operationId })
   }
-  return invokeWithConnectionPrompt<UpdateResult>('svn_update', { path, revision })
+  return invokeWithConnectionPrompt<UpdateResult>('svn_update', { path, revision, targets })
 }
 
 export async function svnCommit(
@@ -106,9 +106,10 @@ export async function svnLog(
   keyword?: string,
   author?: string,
   dateFrom?: string,
-  dateTo?: string
+  dateTo?: string,
+  target?: string
 ): Promise<SvnLogEntry[]> {
-  return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_log', { path, limit, startRev, endRev, keyword, author, dateFrom, dateTo })
+  return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_log', { path, limit, startRev, endRev, keyword, author, dateFrom, dateTo, target })
 }
 
 export async function svnFileLog(path: string, file: string, limit: number, startRev?: Revision): Promise<SvnLogEntry[]> {

@@ -68,6 +68,7 @@
         </div>
 
         <div class="log-query-state">
+          <span v-if="logTarget">{{ $t('finder.targets') }} {{ logTarget }}</span>
           <span v-if="loading" class="query-status">
             <el-icon class="is-loading"><Loading /></el-icon>
             {{ $t('log.querying') }}
@@ -241,12 +242,19 @@ import { svnCurrentUser, svnExportRevision, svnLog } from '@/api/svn'
 import type { Revision, SvnLogEntry, SvnLogPath } from '@/types'
 import { useI18n } from 'vue-i18n'
 import { useWorkspace } from '@/composables/useWorkspace'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { save as selectExportPath } from '@tauri-apps/plugin-dialog'
 import { ElMessage } from 'element-plus'
 
 const { t, locale } = useI18n()
 const router = useRouter()
+const route = useRoute()
+const logTarget = computed(() => {
+  if (route.name !== 'log' || route.query.finderWorkspace !== workspaceStore.currentPath) return undefined
+  const targets = route.query.targets
+  const target = Array.isArray(targets) && targets.length === 1 ? targets[0] : targets
+  return typeof target === 'string' && target.length ? target : undefined
+})
 const workspaceStore = useWorkspaceStore()
 const { openWorkspace: openWorkspaceDialog } = useWorkspace()
 
@@ -458,10 +466,11 @@ const fetchLogPage = async (index: number, refreshCache = false) => {
   const dt = filters.dateTo || undefined
   loading.value = true
   try {
-    const cached = refreshCache ? null : getCachedLogPage(requestedPath, limit, startRev, endRev, kw, author, df, dt)
-    const batch = cached || normalizeLogEntries(await svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt))
-    if (generation !== requestGeneration || requestedPath !== workspaceStore.currentPath) return
-    if (!cached) setCachedLogPage(requestedPath, limit, batch, startRev, endRev, kw, author, df, dt)
+    const target = logTarget.value
+    const cached = refreshCache || target ? null : getCachedLogPage(requestedPath, limit, startRev, endRev, kw, author, df, dt)
+    const batch = cached || normalizeLogEntries(await (target ? svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt, target) : svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt)))
+    if (generation !== requestGeneration || requestedPath !== workspaceStore.currentPath || target !== logTarget.value) return
+    if (!cached && !target) setCachedLogPage(requestedPath, limit, batch, startRev, endRev, kw, author, df, dt)
     logs.value = batch.slice(0, DEFAULT_LOG_PAGE_SIZE)
     hasMore.value = batch.length > DEFAULT_LOG_PAGE_SIZE
     pageIndex.value = index
@@ -627,9 +636,9 @@ const formatDate = (dateStr: string): string => {
 const projectLogStates = new Map<string, { filters: ReturnType<typeof getDefaultFilters>; logs: SvnLogEntry[]; page: number; cursors: (Revision | undefined)[]; more: boolean; scroll: number }>()
 let restoringProjectFilters = false
 watch(
-  () => workspaceStore.currentPath,
-  (path, oldPath) => {
-    if (oldPath) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], page: pageIndex.value, cursors: [...pageCursors.value], more: hasMore.value, scroll: logScroller.value?.scrollTop || 0 })
+  [() => workspaceStore.currentPath, logTarget],
+  ([path, target], [oldPath, oldTarget]) => {
+    if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], page: pageIndex.value, cursors: [...pageCursors.value], more: hasMore.value, scroll: logScroller.value?.scrollTop || 0 })
     requestGeneration += 1
     authorRequestGeneration += 1
     if (filterReloadTimer !== undefined) window.clearTimeout(filterReloadTimer)
@@ -638,7 +647,7 @@ watch(
     dialogVisible.value = false
     selectedLog.value = null
     currentAuthor.value = ''
-    const saved = path ? projectLogStates.get(path) : undefined
+    const saved = path && !target ? projectLogStates.get(path) : undefined
     restoringProjectFilters = true
     Object.assign(filters, saved?.filters || getDefaultFilters())
     logs.value = saved?.logs || []

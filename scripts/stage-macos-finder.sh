@@ -14,6 +14,9 @@ esac
 extension="$output_dir/StoneSVNFinder.appex"
 mkdir -p "$extension/Contents/MacOS" "$extension/Contents/Resources" "$output_dir/module-cache"
 cp "$source_dir/Info.plist" "$extension/Contents/Info.plist"
+version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$extension/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$extension/Contents/Info.plist"
 for localization in "$source_dir"/*.lproj; do
   cp -R "$localization" "$extension/Contents/Resources/"
 done

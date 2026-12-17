@@ -128,7 +128,27 @@ pub async fn checkout(url: &str, path: &str, revision: Option<u64>) -> Result<St
     execute_svn(&args_refs, None).await
 }
 
-pub async fn update(path: &str, revision: Option<u64>) -> Result<String, SvnError> {
+fn validate_scoped_target(workspace: &str, target: &str) -> Result<(), SvnError> {
+    use std::path::Component;
+    if target.is_empty()
+        || target.contains("://")
+        || !Path::new(target)
+            .components()
+            .all(|part| matches!(part, Component::Normal(name) if name != ".svn" && name != "_svn"))
+    {
+        return Err(SvnError::InvalidArguments(
+            "Invalid working copy target".into(),
+        ));
+    }
+    resolve_workspace_file_path(workspace, target)?;
+    Ok(())
+}
+
+pub async fn update(
+    path: &str,
+    revision: Option<u64>,
+    targets: &[String],
+) -> Result<String, SvnError> {
     let mut args: Vec<String> = vec!["update".to_string()];
 
     if let Some(rev) = revision {
@@ -136,6 +156,10 @@ pub async fn update(path: &str, revision: Option<u64>) -> Result<String, SvnErro
         args.push(rev.to_string());
     }
 
+    for target in targets {
+        validate_scoped_target(path, target)?;
+    }
+    append_targets(&mut args, targets);
     let args_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     execute_svn(&args_refs, Some(path)).await
 }
@@ -500,13 +524,17 @@ fn build_log_args(
 
 async fn fetch_log_batch(
     path: &str,
+    target: Option<&str>,
     limit: Option<u32>,
     start_rev: Option<u64>,
     end_rev: Option<u64>,
     date_from: Option<&str>,
     date_to: Option<&str>,
 ) -> Result<Vec<SvnLogEntry>, SvnError> {
-    let args = build_log_args(limit, start_rev, end_rev, date_from, date_to);
+    let mut args = build_log_args(limit, start_rev, end_rev, date_from, date_to);
+    if let Some(target) = target {
+        append_targets(&mut args, &[target.to_string()]);
+    }
     let args_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     let output = execute_svn(&args_refs, Some(path)).await?;
     let entries = parse_log_xml(&output)?;
@@ -572,6 +600,7 @@ fn append_unique_log_matches(
 
 async fn filtered_log(
     path: &str,
+    target: Option<&str>,
     limit: Option<u32>,
     start_rev: Option<u64>,
     end_rev: Option<u64>,
@@ -586,8 +615,16 @@ async fn filtered_log(
     let mut seen_revisions = HashSet::new();
 
     loop {
-        let batch =
-            fetch_log_batch(path, Some(scan_limit), cursor, end_rev, date_from, date_to).await?;
+        let batch = fetch_log_batch(
+            path,
+            target,
+            Some(scan_limit),
+            cursor,
+            end_rev,
+            date_from,
+            date_to,
+        )
+        .await?;
         if batch.is_empty() {
             break;
         }
@@ -628,6 +665,7 @@ pub async fn file_log(
 
 pub async fn log(
     path: &str,
+    target: Option<&str>,
     limit: Option<u32>,
     start_rev: Option<u64>,
     end_rev: Option<u64>,
@@ -636,11 +674,15 @@ pub async fn log(
     date_from: Option<&str>,
     date_to: Option<&str>,
 ) -> Result<Vec<SvnLogEntry>, SvnError> {
+    if let Some(target) = target {
+        validate_scoped_target(path, target)?;
+    }
     let has_keyword = keyword.is_some_and(|value| !value.trim().is_empty());
     let has_author = author.is_some_and(|value| !value.trim().is_empty());
     if has_keyword || has_author {
         return filtered_log(
             path,
+            target,
             limit.map(|limit| limit.max(1)),
             start_rev,
             end_rev,
@@ -652,7 +694,7 @@ pub async fn log(
         .await;
     }
 
-    fetch_log_batch(path, limit, start_rev, end_rev, date_from, date_to).await
+    fetch_log_batch(path, target, limit, start_rev, end_rev, date_from, date_to).await
 }
 
 pub async fn current_user(path: &str) -> Result<Option<SvnAuthUser>, SvnError> {

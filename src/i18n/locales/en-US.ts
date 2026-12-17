@@ -315,6 +315,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     detect: 'Detect again',
     apply: 'Validate and continue',
   },
+  finder: { targets: 'Targets:' },
   settings: {
     appearance: 'Appearance',
     svnSettings: 'SVN Configuration',
@@ -332,6 +333,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     legacyTlsTrustCertificates: "Allow invalid certificates for this server",
     encoding: 'Default Encoding',
     gitignore: 'File Filters',
+    finderIntegration: 'Finder integration',
     gitignoreHint: 'Global rules, one per line. Names without / match at any depth; paths containing / match from the workspace root. The default hides .gitignore itself without reading its contents.',
     filterRules: 'Filter rules',
     filterRulesPlaceholder: '.gitignore\n*.log\n/_tmp1010/log*',

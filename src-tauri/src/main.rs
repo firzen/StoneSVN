@@ -943,11 +943,12 @@ async fn svn_checkout(
 #[tauri::command]
 async fn svn_update(
     path: String,
+    targets: Option<Vec<String>>,
     revision: Option<u64>,
     operation_id: Option<String>,
 ) -> Result<svn::UpdateResult, String> {
     operation::run(operation_id, async {
-        svn::update_with_result(&path, revision)
+        svn::update_with_result(&path, revision, targets.as_deref().unwrap_or_default())
             .await
             .map_err(|e| e.to_string())
     })
@@ -988,7 +989,7 @@ async fn svn_status(
     path: String,
     force: Option<bool>,
 ) -> Result<Vec<SvnStatus>, String> {
-    let entries = svn::cached_status(
+    svn::cached_status(
         &path,
         force.unwrap_or(false),
         app.path()
@@ -997,26 +998,13 @@ async fn svn_status(
             .map(|path| path.join("workspace-status")),
     )
     .await
-    .map_err(|e| e.to_string())?;
-    #[cfg(target_os = "macos")]
-    {
-        let entries = std::sync::Arc::new(entries);
-        let publish_entries = entries.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Err(error) = finder::publish(&app, &path, &publish_entries) {
-                tracing::warn!(%error, "failed to publish Finder badges");
-            }
-        })
-        .await;
-        return Ok(std::sync::Arc::unwrap_or_clone(entries));
-    }
-    #[cfg(not(target_os = "macos"))]
-    Ok(entries)
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 async fn svn_log(
     path: String,
+    target: Option<String>,
     file: Option<String>,
     limit: Option<u32>,
     start_rev: Option<u64>,
@@ -1033,6 +1021,7 @@ async fn svn_log(
     }
     svn::log(
         &path,
+        target.as_deref(),
         limit,
         start_rev,
         end_rev,
