@@ -1,4 +1,6 @@
 """Reuse a verified, relocatable ARM SVN runtime without inheriting host OS requirements."""
+from macos_sqlite import privatize_sqlite, reject_system_sqlite
+
 import argparse
 import hashlib
 import os
@@ -124,6 +126,7 @@ def verify_runtime(root):
         verify_binary(binary)
         for line in run("otool", "-L", str(binary)).splitlines()[1:]:
             name = line.strip().split(" (compatibility version ", 1)[0]
+            reject_system_sqlite(name)
             if name.startswith(("/usr/lib/", "/System/Library/")):
                 continue
             if not name.startswith("@loader_path/"):
@@ -166,6 +169,7 @@ def main():
         verify_archive(archive)
         staged = temp / "runtime"
         extract_runtime(archive, staged)
+        privatize_sqlite(staged)
         verify_runtime(staged)
         os.replace(staged, args.destination)
     print("Verified v1.6.0 ARM SVN runtime: SHA256, licenses, ARM64, relative dependencies, macOS <= 15.0")

@@ -534,6 +534,8 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     noIncoming: 'The working copy is up to date',
   },
   checkout: {
+    cleanupRetry: "Cleanup and retry",
+    lockedHint: "The working copy is locked. Close other SVN operations before cleaning up and retrying.",
     wholeProject: 'Entire project',
     title: 'Checkout Code',
     output: 'Checkout Output',

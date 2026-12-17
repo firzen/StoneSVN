@@ -534,6 +534,8 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     noIncoming: '目前工作副本已是最新',
   },
   checkout: {
+    cleanupRetry: "清理並重試",
+    lockedHint: "工作副本已鎖定。請先結束其他 SVN 操作，再清理並重試。",
     wholeProject: '整個專案',
     title: '檢出程式碼',
     output: '檢出輸出',

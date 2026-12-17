@@ -448,25 +448,27 @@ async fn execute_svn_with_credentials(
         &mut cmd,
         deadline,
         credentials.as_ref().map(|value| value.password.as_str()),
+        args.first() == Some(&"checkout"),
     )
     .await
 }
 
 #[cfg(test)]
 async fn collect_command_output(cmd: &mut Command, deadline: Duration) -> Result<String, SvnError> {
-    collect_command_output_with_password(cmd, deadline, None).await
+    collect_command_output_with_password(cmd, deadline, None, false).await
 }
 
 async fn collect_command_output_with_password(
     cmd: &mut Command,
     deadline: Duration,
     password: Option<&str>,
+    checkout: bool,
 ) -> Result<String, SvnError> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     if password.is_none() {
         cmd.stdin(Stdio::null());
     }
-    let output = timeout(deadline, async {
+    let operation = async {
         use tokio::io::AsyncWriteExt;
         let mut child = cmd.spawn()?;
         if let Some(password) = password {
@@ -476,9 +478,17 @@ async fn collect_command_output_with_password(
             }
         }
         child.wait_with_output().await
-    })
-    .await
-    .map_err(|_| SvnError::Timeout)?
+    };
+    // Checkout can transfer large files without emitting progress for minutes.
+    // Leave network timeouts to SVN rather than interrupting a healthy checkout
+    // and leaving its working copy locked. Other commands keep their deadline.
+    let output = if checkout {
+        operation.await
+    } else {
+        timeout(deadline, operation)
+            .await
+            .map_err(|_| SvnError::Timeout)?
+    }
     .map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             SvnError::SvnNotFound
@@ -634,7 +644,8 @@ done
                     super::collect_command_output_with_password(
                         &mut cmd,
                         std::time::Duration::from_secs(5),
-                        Some("test secret")
+                        Some("test secret"),
+                        false,
                     )
                     .await
                     .unwrap(),
@@ -1006,6 +1017,34 @@ done
                 assert!(exited, "cancelled executor child is still alive");
             });
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn checkout_can_outlive_the_normal_command_deadline() {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                for checkout in [false, true] {
+                    let mut cmd = Command::new("sh");
+                    cmd.args(["-c", "sleep 0.1; printf completed"])
+                        .kill_on_drop(true);
+                    let result = collect_command_output_with_password(
+                        &mut cmd,
+                        Duration::from_millis(20),
+                        None,
+                        checkout,
+                    )
+                    .await;
+                    if checkout {
+                        assert_eq!(result.unwrap(), "completed");
+                    } else {
+                        assert!(matches!(result, Err(SvnError::Timeout)));
+                    }
+                }
+            });
     }
 
     #[cfg(unix)]

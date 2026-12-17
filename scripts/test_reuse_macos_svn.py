@@ -16,6 +16,11 @@ spec.loader.exec_module(runtime)
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_system_sqlite_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "bundled SQLite"):
+            runtime.reject_system_sqlite("/usr/lib/libsqlite3.dylib")
+        runtime.reject_system_sqlite("@loader_path/libsqlite3.0.dylib")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

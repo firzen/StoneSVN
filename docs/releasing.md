@@ -113,3 +113,5 @@ Every platform still runs `npm run check`. Packaging uses `src-tauri/tauri.ci.co
 Compare two `validate_only=true` runs of the same source to measure cold and warm cache performance without publishing. Inspect individual step durations and Rust `Finished` messages; the slowest desktop job determines release time. Website synchronization is a separate build/deployment and should be measured separately.
 
 The official repository is `firzen/StoneSVN`; installers are distributed through GitHub Releases. The application identifier remains `com.orcasvn.desktop` for existing local-data compatibility. Historical WinGet distribution identifiers are not reused.
+
+macOS packaging replaces system SQLite references with a private Homebrew SQLite library, including when reusing the pinned ARM runtime. SQLite must match the SVN architecture; ARM deployment-target verification still applies after replacement.

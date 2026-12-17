@@ -98,6 +98,9 @@
         </el-form-item>
       </el-form>
 
+      <el-alert v-if="lockedRequest && repositoryType === 'svn'" type="warning" :closable="false" :title="$t('checkout.lockedHint')">
+        <el-button :loading="loading" :disabled="loading || workspaceStore.operationBusy" @click="cleanupAndRetry">{{ $t('checkout.cleanupRetry') }}</el-button>
+      </el-alert>
       <SvnOperationProgress :task="operation" :protocol="repositoryType === 'git' ? 'git' : 'svn'" />
       <div v-if="output" class="output-area animate-fade-in">
         <div class="output-header">
@@ -131,7 +134,7 @@ import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { svnCheckout, svnBrowseEntries } from '@/api/svn'
+import { svnCheckout, svnBrowseEntries, svnCleanup } from '@/api/svn'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useI18n } from 'vue-i18n'
 
@@ -215,6 +218,10 @@ const loadDirectories: LoadFunction = async (node, resolve, reject) => {
 const loading = ref(false)
 const output = ref('')
 const outputFailed = ref(false)
+type CheckoutRequest = { url: string; path: string; revision: number | undefined; protocol: 'svn' | 'git' }
+const lockedRequest = ref<CheckoutRequest | null>(null)
+const isWorkingCopyLocked = (error: unknown) => /\bE(?:155004|155037)\b/.test(String(error))
+watch(() => [form.url, form.path, form.revision, repositoryType.value], () => { lockedRequest.value = null }, { flush: 'sync' })
 onBeforeRouteLeave(() => !loading.value)
 
 const selectDirectory = async () => {
@@ -231,18 +238,35 @@ const selectDirectory = async () => {
 
 const doCheckout = async () => {
   if (loading.value || workspaceStore.operationBusy || (repositoryType.value === 'svn' && !selectedUrl.value) || !form.path) return
-  const request = { url: repositoryType.value === 'git' ? form.url.trim() : selectedUrl.value, path: form.path, revision: form.revision || undefined, protocol: repositoryType.value }
+  const request: CheckoutRequest = { url: repositoryType.value === 'git' ? form.url.trim() : selectedUrl.value, path: form.path, revision: form.revision || undefined, protocol: repositoryType.value }
+  await runCheckout(request)
+}
+
+const cleanupAndRetry = async () => {
+  if (!lockedRequest.value || loading.value || workspaceStore.operationBusy) return
+  await runCheckout({ ...lockedRequest.value }, true)
+}
+
+const runCheckout = async (request: CheckoutRequest, cleanup = false) => {
   loading.value = true
   workspaceStore.setOperationBusy(true)
   output.value = ''
   outputFailed.value = false
   let completed = false
+  let cleaning = cleanup
+  lockedRequest.value = null
   try {
+    if (cleanup) {
+      const result = await svnCleanup(request.path)
+      if (!result.success) throw new Error(result.error || result.output)
+      cleaning = false
+    }
     const result = await operation.run(options => svnCheckout(request.url, request.path, request.protocol === 'git' ? undefined : request.revision, options, request.protocol === 'git' ? 'git' : undefined))
     if (!result.success) throw new Error(result.error || result.output)
     output.value = result.output
     completed = await loadWorkspace(request.path)
   } catch (err) {
+    if (request.protocol === 'svn' && (cleaning || isWorkingCopyLocked(err))) lockedRequest.value = request
     outputFailed.value = true
     output.value = operationCancelled(err) ? t('operation.cancelled') : `${t('common.error')}：${err}`
   } finally {
@@ -254,6 +278,7 @@ const doCheckout = async () => {
 
 const resetForm = () => {
   if (loading.value) return
+  lockedRequest.value = null
   outputFailed.value = false
   form.url = ''
   form.path = ''

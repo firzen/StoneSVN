@@ -115,3 +115,5 @@ Intel Mac 正式版构建固定使用提供 Subversion 1.14.5_4 Intel 预编译�
 对同一提交连续运行两次 `validate_only=true`，可以在不发版的情况下比较冷、热缓存性能。检查各步骤耗时和 Rust 的 `Finished` 日志；最慢的桌面作业决定发布耗时。官网同步是独立的构建与部署，应单独计时。
 
 StoneSVN 的正式仓库为 `firzen/StoneSVN`，安装包通过 GitHub Releases 分发。应用标识仍为 `com.orcasvn.desktop`，保留原有本地数据兼容；不复用历史 WinGet 分发标识。
+
+macOS 打包将系统 SQLite 引用替换为私有 Homebrew SQLite 库，复用固定 ARM 运行时也执行此步骤。SQLite 必须匹配 SVN 架构，替换后仍验证 ARM 最低系统版本。

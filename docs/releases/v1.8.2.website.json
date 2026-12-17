@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Checkout recovery and macOS SQLite fixes",
+    "items": [
+      "Large SVN checkouts no longer stop after two minutes.",
+      "Clean up locked working copies and retry checkout.",
+      "macOS SVN includes a private SQLite library."
+    ]
+  },
+  "zh-CN": {
+    "title": "修复检出恢复和 macOS SQLite",
+    "items": [
+      "大型 SVN 检出不再因两分钟时限而中断。",
+      "工作副本锁定时可清理并重试检出。",
+      "macOS 内置 SVN 使用私有 SQLite 库。"
+    ]
+  },
+  "zh-TW": {
+    "title": "修正檢出復原與 macOS SQLite",
+    "items": [
+      "大型 SVN 檢出不再因兩分鐘時限而中斷。",
+      "工作副本鎖定時可清理並重試檢出。",
+      "macOS 內建 SVN 使用私有 SQLite 程式庫。"
+    ]
+  },
+  "ja": {
+    "title": "チェックアウトの復旧と macOS SQLite の修正",
+    "items": [
+      "大規模な SVN チェックアウトの2分間の制限を撤廃。",
+      "作業コピーのロックをクリーンアップして再試行。",
+      "macOS の SVN に専用 SQLite ライブラリを同梱。"
+    ]
+  },
+  "ko": {
+    "title": "체크아웃 복구 및 macOS SQLite 수정",
+    "items": [
+      "대규모 SVN 체크아웃의 2분 제한을 제거했습니다.",
+      "잠긴 작업 사본을 정리하고 체크아웃을 다시 시도합니다.",
+      "macOS SVN에 전용 SQLite 라이브러리를 포함합니다."
+    ]
+  }
+}

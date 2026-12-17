@@ -1,6 +1,6 @@
 {
   "name": "stonesvn",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "StoneSVN 客户端 - 基于 Tauri",
   "scripts": {
     "dev": "vite",

@@ -534,6 +534,8 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     noIncoming: '作業コピーは最新です',
   },
   checkout: {
+    cleanupRetry: "クリーンアップして再試行",
+    lockedHint: "作業コピーがロックされています。他の SVN 操作を終了してからクリーンアップして再試行してください。",
     wholeProject: 'プロジェクト全体',
     title: 'コードをチェックアウト',
     output: 'チェックアウト出力',

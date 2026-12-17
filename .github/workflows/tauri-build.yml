@@ -195,6 +195,9 @@ jobs:
           else
             brew install subversion
           fi
+      - name: Install private SQLite for macOS SVN
+        if: startsWith(matrix.platform, 'macos-')
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install sqlite
       - name: Verify macOS runner architecture
         if: startsWith(matrix.platform, 'macos-')
         run: |

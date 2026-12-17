@@ -534,6 +534,8 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     noIncoming: '작업 사본이 최신 상태입니다',
   },
   checkout: {
+    cleanupRetry: "정리 후 다시 시도",
+    lockedHint: "작업 사본이 잠겨 있습니다. 다른 SVN 작업을 종료한 후 정리하고 다시 시도하세요.",
     wholeProject: '전체 프로젝트',
     title: '코드 체크아웃',
     output: '체크아웃 출력',

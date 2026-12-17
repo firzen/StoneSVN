@@ -1,5 +1,7 @@
 """Stage a relocatable SVN runtime from an installed Homebrew Subversion bottle."""
 
+from macos_sqlite import privatize_sqlite
+
 import shutil
 import subprocess
 import sys
@@ -79,6 +81,7 @@ exec "${0%/*}/svn-bin" "$@"
         if sbom.is_file():
             shutil.copyfile(sbom, licenses / f"{formula.parent.name}-sbom.spdx.json")
 
+    privatize_sqlite(destination)
     print(run(svn, "--version", "--quiet"))
 
 
