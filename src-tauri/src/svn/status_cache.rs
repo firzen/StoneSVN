@@ -257,6 +257,7 @@ mod tests {
         SvnStatus {
             path: path.into(),
             directory: false,
+            size: None,
             status: code.into(),
             status_code: code.into(),
             prop_status: "none".into(),
@@ -322,6 +323,13 @@ mod tests {
             let changed = cached_status(path, false).await.unwrap();
             assert_query_mode(&fixture.wc, QueryMode::Scoped(1)).await;
             assert_eq!(statuses(&changed), statuses(&status(path).await.unwrap()));
+            assert_eq!(changed[0].size, Some(8));
+            fs::write(fixture.wc.join("src/file@name.txt"), "longer change\n").unwrap();
+            let resized = cached_status(path, false).await.unwrap();
+            assert_query_mode(&fixture.wc, QueryMode::Scoped(1)).await;
+            assert_eq!(resized[0].status_code, "modified");
+            assert_eq!(resized[0].size, Some(14));
+            assert_eq!(status(path).await.unwrap()[0].size, Some(14));
             fixture.svn(&["propset", "test:property", "value", path]);
             cached_status(path, false).await.unwrap();
             assert_query_mode(&fixture.wc, QueryMode::Full).await;

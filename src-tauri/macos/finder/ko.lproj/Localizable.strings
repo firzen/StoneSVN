@@ -1,0 +1,11 @@
+"Open in StoneSVN" = "StoneSVN에서 열기";
+"SVN Update…" = "SVN 업데이트…";
+"SVN Commit…" = "SVN 커밋…";
+"SVN Timeline" = "SVN 타임라인";
+"normal" = "변경 없음";
+"unversioned" = "미추적";
+"added" = "추가됨";
+"modified" = "변경됨";
+"deleted" = "삭제 예정";
+"missing" = "누락됨";
+"conflicted" = "충돌";

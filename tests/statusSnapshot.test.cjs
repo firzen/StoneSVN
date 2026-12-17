@@ -19,7 +19,7 @@ const file = { path: 'src/file.php', status: 'M', status_code: 'modified', prop_
 test('status equality includes all SVN flags, paths and ordering', () => {
   assert.equal(snapshots.sameStatusSnapshot([file], [{ ...file }]), true)
   assert.equal(snapshots.sameStatusSnapshot([], [file]), false)
-  for (const [field, value] of Object.entries({ path: 'other.php', status: 'A', status_code: 'added', prop_status: 'modified', locked: true, history: true, switched: true, tree_conflicted: true, text_conflicted: true })) {
+  for (const [field, value] of Object.entries({ path: 'other.php', status: 'A', status_code: 'added', prop_status: 'modified', locked: true, history: true, switched: true, tree_conflicted: true, text_conflicted: true, directory: true, size: 0 })) {
     assert.equal(snapshots.sameStatusSnapshot([file], [{ ...file, [field]: value }]), false, field)
   }
   const second = { ...file, path: 'src/second.php' }
@@ -41,9 +41,9 @@ test('unchanged IPC snapshots do not invalidate cached views, actual changes sti
   store.setStatusList([{ ...file }])
   assert.equal(store.statusList, first)
   assert.equal(renders, 1)
-  store.setStatusList([{ ...file, prop_status: 'modified' }])
+  store.setStatusList([{ ...file, size: 1024 }])
   assert.equal(renders, 2)
-  assert.equal(store.statusList[0].prop_status, 'modified')
+  assert.equal(store.statusList[0].size, 1024)
   assert.equal(store.changedCount, 1)
   store.clearWorkspace()
   assert.equal(renders, 3)

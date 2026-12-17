@@ -14,6 +14,12 @@ StoneSVN 使用 Ad-hoc 签名（`bundle.macOS.signingIdentity` 为 `-`），无�
 
 公司统一管理的 Mac 可能无法自行添加例外，需要 IT 管理员放行。无需关闭整个系统的 Gatekeeper。若提示应用已损坏，应重新下载并检查签名，不应直接视为普通的开发者身份提示。
 
+## Finder 集成
+
+打开包含 Finder 扩展的 StoneSVN 应用并添加工作副本。在 macOS 26 的「系统设置 → 通用 → 登录项与扩展」中，找到「文件提供程序」，点击右侧的「显示细节」，启用 StoneSVN。右键点击工作副本中的文件或目录，可进入 StoneSVN 的工作区、更新、提交或时间线页面。
+
+状态图标取自最近一次成功的本地扫描。让 StoneSVN 保持运行并停留在对应工作副本，即可自动刷新。超过三分钟未扫描时，图标会清除，已经登记的工作副本仍可使用右键菜单。macOS 打包时会编译并签署内嵌的 Finder 扩展。
+
 ## 本地构建
 
 安装窗口背景位于 `src-tauri/installer/dmg-background.png`。修改文案或布局后，在 macOS 的项目根目录运行 `swift scripts/generate-dmg-background.swift` 重新生成并提交图片；常规打包直接使用已提交的 PNG。

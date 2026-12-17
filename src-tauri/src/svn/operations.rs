@@ -373,11 +373,16 @@ pub async fn commit(
     execute_svn(&args_refs, Some(path)).await
 }
 
-fn populate_status_directories(workspace: &str, entries: &mut [SvnStatus]) {
+fn populate_status_metadata(workspace: &str, entries: &mut [SvnStatus]) {
     for entry in entries {
-        // SVN status XML does not include node kinds, and unversioned folders
-        // appear as single entries without their children.
-        entry.directory = Path::new(workspace).join(&entry.path).is_dir();
+        // Status XML omits node kinds and sizes. Reuse the lookup for both.
+        let path = Path::new(workspace).join(&entry.path);
+        if let Ok(metadata) = path.symlink_metadata() {
+            entry.directory = metadata.is_dir() || (metadata.is_symlink() && path.is_dir());
+            if metadata.is_file() && !matches!(entry.status_code.as_str(), "deleted" | "missing") {
+                entry.size = Some(metadata.len());
+            }
+        }
     }
 }
 
@@ -410,7 +415,7 @@ pub async fn status(path: &str) -> Result<Vec<SvnStatus>, SvnError> {
         }
     }
     let mut entries: Vec<_> = changed.into_values().collect();
-    populate_status_directories(path, &mut entries);
+    populate_status_metadata(path, &mut entries);
     Ok(entries)
 }
 
@@ -433,7 +438,7 @@ pub(super) async fn status_for_paths(
         let output = execute_svn(&refs, Some(path)).await?;
         entries.extend(parse_status_xml(&output)?);
     }
-    populate_status_directories(path, &mut entries);
+    populate_status_metadata(path, &mut entries);
     Ok(entries
         .into_iter()
         .filter(|entry| {

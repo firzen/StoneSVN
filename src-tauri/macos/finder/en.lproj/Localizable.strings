@@ -1,0 +1,7 @@
+"normal" = "Clean";
+"unversioned" = "Unversioned";
+"added" = "Added";
+"modified" = "Modified";
+"deleted" = "Scheduled for deletion";
+"missing" = "Missing";
+"conflicted" = "Conflicted";

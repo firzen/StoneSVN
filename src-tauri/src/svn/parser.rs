@@ -72,6 +72,7 @@ pub fn parse_status_xml(xml: &str) -> Result<Vec<SvnStatus>, SvnError> {
                     statuses.push(SvnStatus {
                         path: current_path.clone(),
                         directory: false,
+                        size: None,
                         status: status_code.clone(),
                         status_code: status_code.clone(),
                         prop_status: if prop_status.is_empty() {

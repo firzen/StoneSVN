@@ -1,0 +1,11 @@
+"Open in StoneSVN" = "在 StoneSVN 中打开";
+"SVN Update…" = "SVN 更新…";
+"SVN Commit…" = "SVN 提交…";
+"SVN Timeline" = "SVN 时间线";
+"normal" = "无变更";
+"unversioned" = "未跟踪";
+"added" = "已新增";
+"modified" = "已修改";
+"deleted" = "待删除";
+"missing" = "缺失";
+"conflicted" = "冲突";

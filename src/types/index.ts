@@ -23,6 +23,7 @@ export interface CommandResult {
 export interface SvnStatus {
   path: string
   directory?: boolean
+  size?: number
   status: string
   status_code: string
   tree_conflicted?: boolean

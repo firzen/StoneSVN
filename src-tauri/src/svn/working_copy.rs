@@ -102,6 +102,7 @@ pub async fn revert_preview(
                 .or_insert_with(|| crate::SvnStatus {
                     path,
                     directory: metadata.is_dir(),
+                    size: None,
                     status: "unversioned".into(),
                     status_code: "unversioned".into(),
                     prop_status: "none".into(),

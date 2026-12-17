@@ -10,8 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
-// Invalidate older snapshots without directory and conflict-type metadata.
-const VERSION: u32 = 8;
+// Invalidate older snapshots without current working-file sizes.
+const VERSION: u32 = 9;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_FILES: usize = 500_000;
 
@@ -954,6 +954,7 @@ mod tests {
                     let entries = vec![SvnStatus {
                         path: "file-000".into(),
                         directory: false,
+                        size: None,
                         status: "modified".into(),
                         status_code: value.to_string(),
                         prop_status: "none".into(),

@@ -24,7 +24,7 @@ function harness(entries, options = {}) {
       if (options.cancel) throw 'cancel'
     } } },
     '@/components/RevertImpactTree.vue': { default: { render() {} } },
-    'vue-i18n': { useI18n: () => ({ t: key => key }) },
+    'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('en-US') }) },
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
@@ -43,12 +43,20 @@ function harness(entries, options = {}) {
   }
   const script = fs.readFileSync('src/views/CommitView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, Element: class {}, sessionStorage: { setItem() {} }, setTimeout() {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewBlame, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage };', {
+  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewBlame, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context)
   return { ...context.exports.actions, store, deletions, commits, opened, routes, reverts, previews, confirmations, refreshes: () => refreshes }
 }
 const entry = (path, status_code = 'modified', prop_status = 'none') => ({ path, status_code, prop_status })
+
+test('file sizes distinguish empty files from unavailable sizes and retain exact bytes', () => {
+  const { formatFileSize, exactFileSize } = harness([])
+  assert.equal(formatFileSize(undefined), '—')
+  assert.equal(formatFileSize(0), '0 B')
+  assert.equal(formatFileSize(1536), '1.5 KiB')
+  assert.equal(exactFileSize(1536), '1,536 B')
+})
 
 test('revert previews and confirms the target, then refreshes; cancellation and unversioned files do not mutate', async () => {
   const file = entry('a.txt')

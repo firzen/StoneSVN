@@ -58,7 +58,7 @@
         </div>
 
         <div class="file-table-container" role="treegrid" :aria-label="$t('commit.selectFiles')"
-          :aria-rowcount="flatRows.length + 1" aria-colcount="5" :aria-busy="workspaceStore.isLoading">
+          :aria-rowcount="flatRows.length + 1" aria-colcount="6" :aria-busy="workspaceStore.isLoading">
           <div class="file-table-heading" role="rowgroup">
             <div class="commit-columns" role="row" :style="{ transform: `translateX(-${tableScrollLeft}px)` }">
               <span class="checkbox-cell" role="columnheader">
@@ -70,11 +70,12 @@
               <span role="columnheader">{{ $t('commit.file') }}</span>
               <span class="status-cell" role="columnheader">{{ $t('commit.status') }}</span>
               <span role="columnheader">{{ $t('commit.location') }}</span>
+              <span class="size-cell" role="columnheader">{{ $t('properties.size') }}</span>
               <span role="columnheader">{{ $t('common.action') }}</span>
             </div>
           </div>
           <VirtualViewport v-if="flatRows.length" ref="fileViewport" class="commit-files" role="rowgroup"
-            :item-count="flatRows.length" :row-height="29" :content-width="760"
+            :item-count="flatRows.length" :row-height="29" :content-width="848"
             :reset-key="`${workspaceStore.currentPath}|${scope}|${searchQuery}|${filterMode}`"
             @scroll="tableScrollLeft = ($event.target as HTMLElement).scrollLeft" @keydown.self="handleRowKey($event, -1)">
             <template #default="{ start, end }">
@@ -113,6 +114,7 @@
                   </span>
                 </span>
                 <span class="file-location" role="gridcell" :title="parentLocation(row.node.path)">{{ parentLocation(row.node.path) }}</span>
+                <span class="size-cell" role="gridcell" :title="exactFileSize(row.node.entry?.size)">{{ formatFileSize(row.node.entry?.size) }}</span>
                 <span class="diff-cell" role="gridcell">
                   <template v-if="row.node.entry">
                     <button v-if="row.node.entry.status_code !== 'unversioned'" type="button" class="diff-link"
@@ -180,7 +182,7 @@ import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import RevertImpactTree from '@/components/RevertImpactTree.vue'
 import { buildChangeTree, filterChangeTree, flattenChangeTree, isDirectoryChange, isWithinDirectory, normalizePath, type ChangeNode } from '@/utils/changeTree'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const messageContext = getCurrentInstance()?.appContext
 const router = useRouter()
 const operation = useSvnOperation()
@@ -214,6 +216,23 @@ const collapsedPaths = ref(new Set<string>())
 const activeRowPath = ref('')
 const selectionAnchorPath = ref('')
 const tableScrollLeft = ref(0)
+const sizeUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
+const sizeNumber = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }))
+
+function exactFileSize(size?: number) {
+  return size == null ? undefined : `${sizeNumber.value.format(size)} B`
+}
+
+function formatFileSize(size?: number) {
+  if (size == null) return '—'
+
+  let unit = 0
+  while (size >= 1024 && unit < sizeUnits.length - 1) {
+    size /= 1024
+    unit++
+  }
+  return `${sizeNumber.value.format(size)} ${sizeUnits[unit]}`
+}
 const fileFilters = [
   { value: 'all', label: 'common.all' },
   { value: 'committable', label: 'commit.committable' },
@@ -712,7 +731,7 @@ const useRecentMessage = (message: string) => {
 .scope-bar .el-button { margin-left: auto; }
 .file-table-container { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; font-size: 12px; }
 .file-table-heading { flex-shrink: 0; overflow: hidden; border-bottom: 1px solid var(--commit-border); background: var(--commit-heading); color: var(--commit-text); font-weight: 600; }
-.commit-columns { display: grid; grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 180px; align-items: center; min-width: 760px; }
+.commit-columns { display: grid; grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 88px 180px; align-items: center; min-width: 848px; }
 .file-table-heading .commit-columns { height: 30px; }
 .commit-columns > [role="columnheader"], .commit-columns > [role="gridcell"] { min-width: 0; padding: 0 8px; }
 .commit-files { background: var(--el-bg-color); }
@@ -736,6 +755,8 @@ const useRecentMessage = (message: string) => {
 .tree-count { flex-shrink: 0; margin-left: 2px; color: var(--commit-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .status-cell { display: flex; align-items: center; justify-content: center; }
 .file-location { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--commit-muted); font-size: 12px; }
+.size-cell { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.commit-file-row .size-cell { color: var(--commit-muted); }
 .diff-cell { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; }
 .subtree-select-button { flex-shrink: 0; padding: 2px 4px; border: 0; border-radius: 3px; background: transparent; color: var(--el-color-primary); font: inherit; font-size: 11px; cursor: pointer; }
 .subtree-select-button:hover { text-decoration: underline; }

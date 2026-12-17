@@ -203,6 +203,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { launchWorkspacePath, openWorkspaceTarget, type OpenWorkspaceTarget } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { writeClipboardText } from '@/utils/clipboard'
@@ -417,6 +419,44 @@ const refreshStatusSilently = async () => {
   await refreshStatusIfStale(statusRefreshIntervalMs)
 }
 
+const onMac = /^Mac/.test(navigator.platform)
+let stopFinderListener: UnlistenFn | undefined
+let finderReady = false
+let handlingFinderAction = false
+let finderActionPending = false
+let finderWorkspaceSync = Promise.resolve()
+let disposed = false
+
+function syncFinderWorkspaces(paths: string[]) {
+  finderWorkspaceSync = finderWorkspaceSync.then(() => invoke<void>('set_finder_workspaces', { paths })).catch(() => {})
+  return finderWorkspaceSync
+}
+
+async function openFinderAction(): Promise<boolean> {
+  if (handlingFinderAction || disposed || workspaceStore.operationBusy) return false
+  handlingFinderAction = true
+  finderActionPending = false
+  try {
+    const action = await invoke<{ path: string; view: 'workspace' | 'update' | 'commit' | 'log' } | null>('take_finder_action')
+      .catch(() => null)
+    if (!action || disposed) return false
+    if (workspaceStore.currentPath === action.path || await loadWorkspace(action.path)) {
+      await router.push({ name: action.view })
+    }
+    return true
+  } finally {
+    handlingFinderAction = false
+    if (finderReady && finderActionPending) void openFinderAction()
+  }
+}
+
+if (onMac) {
+  watch(() => [...workspaceStore.recentWorkspaces].sort(), paths => { void syncFinderWorkspaces(paths) })
+  watch(() => workspaceStore.operationBusy, busy => {
+    if (!busy && finderReady) void openFinderAction()
+  })
+}
+
 onMounted(async () => {
   window.addEventListener('stonesvn-git-runtime-required', requestGitRuntime)
   window.addEventListener('keydown', handleRefreshShortcut, true)
@@ -425,14 +465,32 @@ onMounted(async () => {
   incomingTimer = window.setInterval(checkIncomingSilently, incomingCheckIntervalMs)
   checkIncomingSilently()
   void checkForUpdates()
-  const launchPath = await launchWorkspacePath().catch(() => null)
-  if (!launchPath || !(await loadWorkspace(launchPath))) {
-    await restoreLastWorkspace()
+  if (onMac) {
+    stopFinderListener = await listen('finder-action', () => {
+      finderActionPending = true
+      if (finderReady) void openFinderAction()
+    }).catch(() => undefined)
+    if (disposed) {
+      stopFinderListener?.()
+      return
+    }
+    await syncFinderWorkspaces(workspaceStore.recentWorkspaces)
+  }
+  if (!onMac || !(await openFinderAction())) {
+    const launchPath = await launchWorkspacePath().catch(() => null)
+    if (!launchPath || !(await loadWorkspace(launchPath))) await restoreLastWorkspace()
+  }
+  if (disposed) return
+  if (onMac) {
+    finderReady = true
+    void openFinderAction()
   }
   statusRefreshTimer = window.setInterval(refreshStatusSilently, statusRefreshIntervalMs)
 })
 
 onUnmounted(() => {
+  disposed = true
+  stopFinderListener?.()
   window.removeEventListener('stonesvn-git-runtime-required', requestGitRuntime)
   window.removeEventListener('keydown', handleRefreshShortcut, true)
   window.removeEventListener('focus', checkIncomingSilently)

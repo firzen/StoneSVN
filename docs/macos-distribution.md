@@ -13,6 +13,12 @@ StoneSVN uses ad-hoc signing (`bundle.macOS.signingIdentity` is `-`) without an 
 
 Managed Macs may require IT approval. Do not disable Gatekeeper globally. A damaged-app warning calls for a new download and signature checks; do not assume it is the ordinary developer-identity prompt.
 
+## Finder integration
+
+Open the StoneSVN app bundle that includes the Finder extension and add a working copy. On macOS 26, open **System Settings → General → Login Items & Extensions**, click the info button next to **File Providers**, and enable **StoneSVN**. Right-click a file or folder in the working copy to open the workspace, Update, Commit, or Timeline screen in StoneSVN.
+
+Badges use the latest successful local scan. Keep StoneSVN running on the workspace for automatic refreshes. Badges clear after three minutes without a scan, while Finder menus remain available for registered working copies. The macOS packaging step builds and signs the embedded Finder extension.
+
 ## Local build
 
 The installation background is `src-tauri/installer/dmg-background.png`. After changing its text/layout, run `swift scripts/generate-dmg-background.swift` from the project root on macOS and commit the regenerated image. Normal packaging uses the checked-in PNG.

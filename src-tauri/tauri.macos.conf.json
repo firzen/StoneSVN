@@ -1,0 +1,12 @@
+{
+  "build": {
+    "beforeBundleCommand": "bash scripts/stage-macos-finder.sh src-tauri/target/finder \"$TAURI_ENV_ARCH\""
+  },
+  "bundle": {
+    "macOS": {
+      "files": {
+        "PlugIns/StoneSVNFinder.appex": "target/finder/StoneSVNFinder.appex"
+      }
+    }
+  }
+}
