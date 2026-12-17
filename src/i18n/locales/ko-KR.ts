@@ -332,6 +332,7 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     legacyTlsTrustCertificates: "이 서버의 유효하지 않은 인증서 허용",
     encoding: '기본 인코딩',
     gitignore: '파일 필터',
+    finderIntegration: 'Finder 연동',
     gitignoreHint: '전체 작업 공간에 적용하며 한 줄에 규칙 하나를 입력합니다. / 없는 이름은 모든 깊이에서, / 포함 경로는 작업 공간 루트에서 일치합니다. 기본값은 .gitignore 자체만 숨기며 내용을 읽지 않습니다.',
     filterRules: '필터 규칙',
     filterRulesPlaceholder: '.gitignore\n*.log\n/_tmp1010/log*',

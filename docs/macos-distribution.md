@@ -15,7 +15,7 @@ Managed Macs may require IT approval. Do not disable Gatekeeper globally. A dama
 
 ## Finder integration
 
-Open the StoneSVN app bundle that includes the Finder extension and add a working copy. On macOS 26, open **System Settings → General → Login Items & Extensions**, click the info button next to **File Providers**, and enable **StoneSVN**. Right-click a file or folder in the working copy to open the workspace, Update, Commit, or Timeline screen in StoneSVN.
+Open the StoneSVN app bundle that includes the Finder extension and add a working copy. In StoneSVN Settings, turn on **Finder integration** (off by default). On macOS 26, open **System Settings → General → Login Items & Extensions**, click the info button next to **File Providers**, and enable **StoneSVN**. Right-click in an SVN working copy to open it in StoneSVN. Update and Timeline open at workspace scope. Commit uses the selected files or a single selected directory.
 
 Badges use the latest successful local scan. Keep StoneSVN running on the workspace for automatic refreshes. Badges clear after three minutes without a scan, while Finder menus remain available for registered working copies. The macOS packaging step builds and signs the embedded Finder extension.
 

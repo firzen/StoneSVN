@@ -265,6 +265,11 @@ jobs:
           if [[ "${{ matrix.platform }}" == "macos-15-intel" ]]; then target=x86_64-apple-darwin; fi
           app_bundle="src-tauri/target/$target/release/bundle/macos/StoneSVN.app"
           codesign --verify --deep --strict --verbose=2 "$app_bundle"
+          finder="$app_bundle/Contents/PlugIns/StoneSVNFinder.appex"
+          codesign --verify --strict "$finder"
+          finder_arch=arm64
+          if [[ "$target" == x86_64-* ]]; then finder_arch=x86_64; fi
+          lipo "$finder/Contents/MacOS/StoneSVNFinder" -verify_arch "$finder_arch"
           signature_info=$(codesign -dv --verbose=4 "$app_bundle" 2>&1)
           echo "$signature_info"
           [[ "$signature_info" == *"Signature=adhoc"* ]]

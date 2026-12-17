@@ -107,6 +107,10 @@
             </el-select>
           </el-form-item>
 
+          <el-form-item v-if="onMac" :label="$t('settings.finderIntegration')" class="form-item">
+            <el-switch v-model="settings.finderIntegration" />
+          </el-form-item>
+
           <el-form-item :label="$t('settings.gitignore')" class="form-item">
             <div class="file-filter-settings">
               <el-switch v-model="settings.gitignoreEnabled" @change="handleGitignoreChange" />
@@ -199,6 +203,7 @@ import { useUpdateCheck } from '@/composables/useUpdateCheck'
 const { t } = useI18n()
 const { setLocale } = useLocale()
 const { settings, updateSettings } = useSettings()
+const onMac = /^Mac/.test(navigator.platform)
 const { runtime, configure } = useSvnRuntime()
 const gitRuntime = ref<GitRuntimeInfo | null>(null)
 const gitRuntimeError = ref('')

@@ -332,6 +332,7 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     legacyTlsTrustCertificates: "允许此服务器的无效证书",
     encoding: '默认编码',
     gitignore: '文件过滤',
+    finderIntegration: 'Finder 集成',
     gitignoreHint: '全局生效，每行一条。不带 / 的名称匹配任意层级；带 / 的路径从工作区根目录匹配。默认仅隐藏 .gitignore 文件本身，不读取内容。',
     filterRules: '过滤规则',
     filterRulesPlaceholder: '.gitignore\n*.log\n/_tmp1010/log*',

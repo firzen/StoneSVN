@@ -57,8 +57,8 @@
           <el-button link size="small" :disabled="loading" @click="setScope('')">{{ $t('commit.allDirectories') }}</el-button>
         </div>
 
-        <div class="file-table-container" role="treegrid" :aria-label="$t('commit.selectFiles')"
-          :aria-rowcount="flatRows.length + 1" aria-colcount="6" :aria-busy="workspaceStore.isLoading">
+        <div class="file-table-container" :class="{ 'without-size': !showFileSize }" role="treegrid" :aria-label="$t('commit.selectFiles')"
+          :aria-rowcount="flatRows.length + 1" :aria-colcount="showFileSize ? 6 : 5" :aria-busy="workspaceStore.isLoading">
           <div class="file-table-heading" role="rowgroup">
             <div class="commit-columns" role="row" :style="{ transform: `translateX(-${tableScrollLeft}px)` }">
               <span class="checkbox-cell" role="columnheader">
@@ -70,12 +70,12 @@
               <span role="columnheader">{{ $t('commit.file') }}</span>
               <span class="status-cell" role="columnheader">{{ $t('commit.status') }}</span>
               <span role="columnheader">{{ $t('commit.location') }}</span>
-              <span class="size-cell" role="columnheader">{{ $t('properties.size') }}</span>
+              <span v-if="showFileSize" class="size-cell" role="columnheader">{{ $t('properties.size') }}</span>
               <span role="columnheader">{{ $t('common.action') }}</span>
             </div>
           </div>
           <VirtualViewport v-if="flatRows.length" ref="fileViewport" class="commit-files" role="rowgroup"
-            :item-count="flatRows.length" :row-height="29" :content-width="848"
+            :item-count="flatRows.length" :row-height="29" :content-width="showFileSize ? 848 : 760"
             :reset-key="`${workspaceStore.currentPath}|${scope}|${searchQuery}|${filterMode}`"
             @scroll="tableScrollLeft = ($event.target as HTMLElement).scrollLeft" @keydown.self="handleRowKey($event, -1)">
             <template #default="{ start, end }">
@@ -114,7 +114,7 @@
                   </span>
                 </span>
                 <span class="file-location" role="gridcell" :title="parentLocation(row.node.path)">{{ parentLocation(row.node.path) }}</span>
-                <span class="size-cell" role="gridcell" :title="exactFileSize(row.node.entry?.size)">{{ formatFileSize(row.node.entry?.size) }}</span>
+                <span v-if="showFileSize" class="size-cell" role="gridcell" :title="exactFileSize(row.node.entry?.size)">{{ formatFileSize(row.node.entry?.size) }}</span>
                 <span class="diff-cell" role="gridcell">
                   <template v-if="row.node.entry">
                     <button v-if="row.node.entry.status_code !== 'unversioned'" type="button" class="diff-link"
@@ -216,6 +216,7 @@ const collapsedPaths = ref(new Set<string>())
 const activeRowPath = ref('')
 const selectionAnchorPath = ref('')
 const tableScrollLeft = ref(0)
+const showFileSize = computed(() => workspaceStore.repositoryKind !== 'git')
 const sizeUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
 const sizeNumber = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }))
 
@@ -492,12 +493,12 @@ const routeSelectedFiles = computed(() => {
 
 const applyRouteSelection = () => {
   const requested = new Set(routeSelectedFiles.value)
-  if (!scope.value && requested.size === 0) return
+  if (!scope.value && requested.size === 0 && route.query.finder !== '1') return
   selectedFiles.value = allChangedFiles.value
     .filter(file => scope.value ? file.status_code !== 'unversioned' : requested.has(file.path))
     .map(file => file.path)
 }
-watch([scope, () => route.query.files], applyRouteSelection, { immediate: true })
+watch([scope, () => route.query.files, () => route.query.finder], applyRouteSelection, { immediate: true })
 watch(allChangedFiles, () => {
   if (workspaceStore.statusIsStale) return
   const available = new Set(allChangedFiles.value.map(file => file.path))
@@ -537,9 +538,9 @@ onBeforeUnmount(() => saveDraft())
 
 onMounted(() => {
   restoreDraft(workspaceStore.currentPath)
-  if (scope.value || routeSelectedFiles.value.length) applyRouteSelection()
+  if (scope.value || routeSelectedFiles.value.length || route.query.finder === '1') applyRouteSelection()
   const saved = sessionStorage.getItem('orca_commit_form')
-  if (saved) {
+  if (saved && route.query.finder !== '1') {
     try {
       const data = JSON.parse(saved)
       if (data.workspace === workspaceStore.currentPath && data.scope === scope.value) {
@@ -732,6 +733,7 @@ const useRecentMessage = (message: string) => {
 .file-table-container { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; font-size: 12px; }
 .file-table-heading { flex-shrink: 0; overflow: hidden; border-bottom: 1px solid var(--commit-border); background: var(--commit-heading); color: var(--commit-text); font-weight: 600; }
 .commit-columns { display: grid; grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 88px 180px; align-items: center; min-width: 848px; }
+.without-size .commit-columns { grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 180px; min-width: 760px; }
 .file-table-heading .commit-columns { height: 30px; }
 .commit-columns > [role="columnheader"], .commit-columns > [role="gridcell"] { min-width: 0; padding: 0 8px; }
 .commit-files { background: var(--el-bg-color); }

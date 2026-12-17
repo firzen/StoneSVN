@@ -18,6 +18,7 @@ final class StoneSVNFinderSync: FIFinderSync {
     private var cacheStamp: Date?
     private var watchedFolders: Set<URL> = []
     private var requestedURLs: Set<URL> = []
+    private var appliedBadges: [URL: String] = [:]
     private var timer: Timer?
 
     private let cacheURL: URL? = {
@@ -69,10 +70,12 @@ final class StoneSVNFinderSync: FIFinderSync {
         requestedURLs = requestedURLs.filter { candidate in
             watchedFolders.contains { contains($0.path, candidate.path) }
         }
+        appliedBadges = appliedBadges.filter { requestedURLs.contains($0.key) }
     }
 
     override func requestBadgeIdentifier(for url: URL) {
         requestedURLs.insert(url)
+        appliedBadges.removeValue(forKey: url)
         setBadge(for: url)
     }
 
@@ -82,9 +85,9 @@ final class StoneSVNFinderSync: FIFinderSync {
         let menu = NSMenu()
         let actions: [(String, Selector, String, String)] = [
             ("Open in StoneSVN", #selector(openWorkspace(_:)), "folder", "↗"),
-            ("SVN Update…", #selector(openUpdate(_:)), "arrow.down", "↓"),
+            ("SVN Update Workspace…", #selector(openUpdate(_:)), "arrow.down", "↓"),
             ("SVN Commit…", #selector(openCommit(_:)), "arrow.up", "↑"),
-            ("SVN Timeline", #selector(openTimeline(_:)), "clock.arrow.circlepath", "◷"),
+            ("SVN Workspace Timeline", #selector(openTimeline(_:)), "clock.arrow.circlepath", "◷"),
         ]
         for (title, action, symbol, fallback) in actions {
             let item = NSMenuItem(title: localized(title), action: action, keyEquivalent: "")
@@ -152,7 +155,17 @@ final class StoneSVNFinderSync: FIFinderSync {
         components.scheme = "stonesvn-finder"
         components.host = "workspace"
         components.path = "/" + action
-        components.queryItems = [URLQueryItem(name: "path", value: root)]
+        var items = [URLQueryItem(name: "path", value: root)]
+        if action == "commit" {
+            let urls = controller.selectedItemURLs() ?? []
+            let targets = urls.isEmpty ? [controller.targetedURL()].compactMap { $0 } : urls
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            for target in targets where target.path != root {
+                guard target.path.hasPrefix(prefix) else { return nil }
+                items.append(URLQueryItem(name: "target", value: String(target.path.dropFirst(prefix.count))))
+            }
+        }
+        components.queryItems = items
         // Rust decodes application/x-www-form-urlencoded query values.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return components.url
@@ -185,7 +198,10 @@ final class StoneSVNFinderSync: FIFinderSync {
             let relative = root == path ? "." : String(path.dropFirst(prefixLength))
             badge = status.paths[relative] ?? (relative == "." ? "normal" : "")
         }
-        controller.setBadgeIdentifier(badge, for: url)
+        if appliedBadges[url] != badge {
+            appliedBadges[url] = badge
+            controller.setBadgeIdentifier(badge, for: url)
+        }
     }
 
     private func root(for path: String) -> String? {

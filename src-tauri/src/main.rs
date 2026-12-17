@@ -988,7 +988,7 @@ async fn svn_status(
     path: String,
     force: Option<bool>,
 ) -> Result<Vec<SvnStatus>, String> {
-    let entries = svn::cached_status(
+    svn::cached_status(
         &path,
         force.unwrap_or(false),
         app.path()
@@ -997,21 +997,7 @@ async fn svn_status(
             .map(|path| path.join("workspace-status")),
     )
     .await
-    .map_err(|e| e.to_string())?;
-    #[cfg(target_os = "macos")]
-    {
-        let entries = std::sync::Arc::new(entries);
-        let publish_entries = entries.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Err(error) = finder::publish(&app, &path, &publish_entries) {
-                tracing::warn!(%error, "failed to publish Finder badges");
-            }
-        })
-        .await;
-        return Ok(std::sync::Arc::unwrap_or_clone(entries));
-    }
-    #[cfg(not(target_os = "macos"))]
-    Ok(entries)
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

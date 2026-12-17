@@ -203,6 +203,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
+import { useSettings } from '@/composables/useSettings'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { launchWorkspacePath, openWorkspaceTarget, type OpenWorkspaceTarget } from '@/api/svn'
@@ -424,36 +425,72 @@ let stopFinderListener: UnlistenFn | undefined
 let finderReady = false
 let handlingFinderAction = false
 let finderActionPending = false
-let finderWorkspaceSync = Promise.resolve()
+const { settings: finderSettings } = useSettings()
+let syncingFinder = false
+let finderSyncPending = false
 let disposed = false
 
-function syncFinderWorkspaces(paths: string[]) {
-  finderWorkspaceSync = finderWorkspaceSync.then(() => invoke<void>('set_finder_workspaces', { paths })).catch(() => {})
-  return finderWorkspaceSync
+async function syncFinderWorkspaces() {
+  finderSyncPending = true
+  if (syncingFinder) return
+  syncingFinder = true
+  try {
+    while (finderSyncPending && !disposed) {
+      finderSyncPending = false
+      const enabled = finderSettings.finderIntegration
+      const publishStatus = enabled && workspaceStore.repositoryKind === 'svn' && !workspaceStore.statusIsStale
+      try {
+        await invoke('set_finder_workspaces', {
+          paths: enabled ? [...workspaceStore.recentWorkspaces] : [],
+          workspace: publishStatus ? workspaceStore.currentPath : null,
+          entries: publishStatus ? workspaceStore.statusList : null,
+        })
+      } catch (error) {
+        console.warn('Finder workspace sync failed', error)
+      }
+    }
+  } finally {
+    syncingFinder = false
+  }
 }
 
 async function openFinderAction(): Promise<boolean> {
-  if (handlingFinderAction || disposed || workspaceStore.operationBusy) return false
+  if (!finderSettings.finderIntegration || handlingFinderAction || disposed || workspaceStore.operationBusy || workspaceStore.isLoading) return false
   handlingFinderAction = true
   finderActionPending = false
   try {
-    const action = await invoke<{ path: string; view: 'workspace' | 'update' | 'commit' | 'log' } | null>('take_finder_action')
+    const action = await invoke<{ path: string; view: 'workspace' | 'update' | 'commit' | 'log'; files: string[]; directory: string | null } | null>('take_finder_action')
       .catch(() => null)
-    if (!action || disposed) return false
+    if (!action || disposed || !finderSettings.finderIntegration) return false
     if (workspaceStore.currentPath === action.path || await loadWorkspace(action.path)) {
-      await router.push({ name: action.view })
+      if (workspaceStore.repositoryKind === 'svn' && finderSettings.finderIntegration) {
+        const query = action.view === 'commit'
+          ? { finder: '1', directory: action.directory || undefined, files: action.files }
+          : {}
+        await router.push({ name: action.view, query })
+      }
     }
     return true
   } finally {
     handlingFinderAction = false
-    if (finderReady && finderActionPending) void openFinderAction()
+    if (finderReady && finderActionPending && finderSettings.finderIntegration) void openFinderAction()
   }
 }
 
 if (onMac) {
-  watch(() => [...workspaceStore.recentWorkspaces].sort(), paths => { void syncFinderWorkspaces(paths) })
-  watch(() => workspaceStore.operationBusy, busy => {
-    if (!busy && finderReady) void openFinderAction()
+  watch(() => finderSettings.finderIntegration, () => {
+    if (finderReady) void syncFinderWorkspaces()
+  })
+  watch(() => [
+    [...workspaceStore.recentWorkspaces],
+    workspaceStore.currentPath,
+    workspaceStore.statusList,
+    workspaceStore.statusIsStale,
+  ], () => {
+    if (finderReady && finderSettings.finderIntegration) void syncFinderWorkspaces()
+  })
+  watch(() => workspaceStore.operationBusy || workspaceStore.isLoading, busy => {
+    if (!busy && finderReady && finderActionPending) void openFinderAction()
   })
 }
 
@@ -474,7 +511,6 @@ onMounted(async () => {
       stopFinderListener?.()
       return
     }
-    await syncFinderWorkspaces(workspaceStore.recentWorkspaces)
   }
   if (!onMac || !(await openFinderAction())) {
     const launchPath = await launchWorkspacePath().catch(() => null)
@@ -483,6 +519,7 @@ onMounted(async () => {
   if (disposed) return
   if (onMac) {
     finderReady = true
+    void syncFinderWorkspaces()
     void openFinderAction()
   }
   statusRefreshTimer = window.setInterval(refreshStatusSilently, statusRefreshIntervalMs)

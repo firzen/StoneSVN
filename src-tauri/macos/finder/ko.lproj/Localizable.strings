@@ -1,7 +1,7 @@
 "Open in StoneSVN" = "StoneSVN에서 열기";
-"SVN Update…" = "SVN 업데이트…";
+"SVN Update Workspace…" = "SVN 작업 복사본 업데이트…";
 "SVN Commit…" = "SVN 커밋…";
-"SVN Timeline" = "SVN 타임라인";
+"SVN Workspace Timeline" = "SVN 작업 복사본 타임라인";
 "normal" = "변경 없음";
 "unversioned" = "미추적";
 "added" = "추가됨";
