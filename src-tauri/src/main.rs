@@ -943,11 +943,12 @@ async fn svn_checkout(
 #[tauri::command]
 async fn svn_update(
     path: String,
+    targets: Option<Vec<String>>,
     revision: Option<u64>,
     operation_id: Option<String>,
 ) -> Result<svn::UpdateResult, String> {
     operation::run(operation_id, async {
-        svn::update_with_result(&path, revision)
+        svn::update_with_result(&path, revision, targets.as_deref().unwrap_or_default())
             .await
             .map_err(|e| e.to_string())
     })
@@ -1003,6 +1004,7 @@ async fn svn_status(
 #[tauri::command]
 async fn svn_log(
     path: String,
+    target: Option<String>,
     file: Option<String>,
     limit: Option<u32>,
     start_rev: Option<u64>,
@@ -1019,6 +1021,7 @@ async fn svn_log(
     }
     svn::log(
         &path,
+        target.as_deref(),
         limit,
         start_rev,
         end_rev,

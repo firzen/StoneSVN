@@ -24,6 +24,7 @@
       <el-empty v-if="!workspaceStore.currentPath" :description="$t('log.openWorkspaceFirst')" class="empty-workspace" />
 
       <div v-else class="update-content">
+        <p v-if="updateTargets.length">{{ $t('finder.targets') }} {{ updateTargets.join(', ') }}</p>
         <SvnOperationProgress :task="operation" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
         <div v-if="updating && !operation.state.active" class="update-progress" role="status">{{ $t('common.loading') }}</div>
         <div class="update-navigation">
@@ -96,7 +97,7 @@
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
@@ -110,6 +111,12 @@ import type { Revision, SvnLogEntry, UpdatedFile } from '@/types'
 import UpdateFileList from '@/components/UpdateFileList.vue'
 
 const router = useRouter()
+const route = useRoute()
+const updateTargets = computed(() => {
+  if (route.query.finderWorkspace !== workspaceStore.currentPath) return []
+  const targets = route.query.targets
+  return (Array.isArray(targets) ? targets : [targets]).filter((target): target is string => typeof target === 'string' && target.length > 0)
+})
 const operation = useSvnOperation()
 const { t, locale } = useI18n()
 const workspaceStore = useWorkspaceStore()
@@ -226,7 +233,10 @@ const doUpdate = async (action?: 'abort') => {
       recoveryAction = 'finish-reviewed'
     }
     clearUpdateResult()
-    const result = await operation.run(options => svnUpdate(requestedPath, undefined, options, recoveryAction))
+    const targets = workspaceStore.repositoryKind === 'svn' ? updateTargets.value : []
+    const result = await operation.run(options => targets.length
+      ? svnUpdate(requestedPath, undefined, options, recoveryAction, targets)
+      : svnUpdate(requestedPath, undefined, options, recoveryAction))
     if (workspaceStore.currentPath !== requestedPath) return
     updateStartRevision.value = startRevision
     updatedFiles.value = result.files

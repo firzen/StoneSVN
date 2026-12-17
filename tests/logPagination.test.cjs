@@ -24,7 +24,7 @@ function harness(fetch, { save, exportRevision, messages } = {}) {
     'element-plus': { ElMessage: messages },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('en-US') }) },
     '@/composables/useWorkspace': { useWorkspace: () => ({}) },
-    'vue-router': { useRouter: () => ({}) },
+    'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({}) },
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }

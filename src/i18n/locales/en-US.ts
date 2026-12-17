@@ -315,6 +315,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     detect: 'Detect again',
     apply: 'Validate and continue',
   },
+  finder: { targets: 'Targets:' },
   settings: {
     appearance: 'Appearance',
     svnSettings: 'SVN Configuration',

@@ -8,7 +8,7 @@ private struct WorkspaceStatus: Decodable {
 }
 
 private struct Snapshot: Decodable {
-    let roots: [String: WorkspaceStatus?]
+    let roots: [String: String]
 }
 
 @objc(StoneSVNFinderSync)
@@ -16,6 +16,7 @@ final class StoneSVNFinderSync: FIFinderSync {
     private let controller = FIFinderSyncController.default()
     private var snapshot = Snapshot(roots: [:])
     private var cacheStamp: Date?
+    private var statuses: [String: (stamp: Date, status: WorkspaceStatus)] = [:]
     private var watchedFolders: Set<URL> = []
     private var requestedURLs: Set<URL> = []
     private var appliedBadges: [URL: String] = [:]
@@ -25,7 +26,7 @@ final class StoneSVNFinderSync: FIFinderSync {
         // NSHomeDirectory reports the extension's sandbox container.
         guard let home = getpwuid(getuid())?.pointee.pw_dir else { return nil }
         return URL(fileURLWithPath: String(cString: home), isDirectory: true)
-            .appendingPathComponent("Library/Application Support/com.orcasvn.desktop/Finder/status.json")
+            .appendingPathComponent("Library/Application Support/com.orcasvn.desktop/Finder/workspaces.json")
     }()
 
     override init() {
@@ -85,12 +86,13 @@ final class StoneSVNFinderSync: FIFinderSync {
         let menu = NSMenu()
         let actions: [(String, Selector, String, String)] = [
             ("Open in StoneSVN", #selector(openWorkspace(_:)), "folder", "↗"),
-            ("SVN Update Workspace…", #selector(openUpdate(_:)), "arrow.down", "↓"),
+            ("SVN Update…", #selector(openUpdate(_:)), "arrow.down", "↓"),
             ("SVN Commit…", #selector(openCommit(_:)), "arrow.up", "↑"),
-            ("SVN Workspace Timeline", #selector(openTimeline(_:)), "clock.arrow.circlepath", "◷"),
+            ("SVN Timeline", #selector(openTimeline(_:)), "clock.arrow.circlepath", "◷"),
         ]
         for (title, action, symbol, fallback) in actions {
             let item = NSMenuItem(title: localized(title), action: action, keyEquivalent: "")
+            if action == #selector(openTimeline(_:)), (controller.selectedItemURLs()?.count ?? 0) > 1 { continue }
             item.target = self
             item.image = menuIcon(symbol: symbol, fallback: fallback)
             menu.addItem(item)
@@ -156,9 +158,10 @@ final class StoneSVNFinderSync: FIFinderSync {
         components.host = "workspace"
         components.path = "/" + action
         var items = [URLQueryItem(name: "path", value: root)]
-        if action == "commit" {
+        if action != "workspace" {
             let urls = controller.selectedItemURLs() ?? []
             let targets = urls.isEmpty ? [controller.targetedURL()].compactMap { $0 } : urls
+            if targets.count > 1 && targets.contains(where: { $0.path == root }) { return nil }
             let prefix = root.hasSuffix("/") ? root : root + "/"
             for target in targets where target.path != root {
                 guard target.path.hasPrefix(prefix) else { return nil }
@@ -186,13 +189,29 @@ final class StoneSVNFinderSync: FIFinderSync {
             let directories = Set(snapshot.roots.keys.map { URL(fileURLWithPath: $0, isDirectory: true) })
             if controller.directoryURLs != directories { controller.directoryURLs = directories }
         }
+        let visibleRoots = Set(requestedURLs.compactMap { root(for: $0.path) })
+        statuses = statuses.filter { visibleRoots.contains($0.key) }
+        let directory = url.deletingLastPathComponent().appendingPathComponent("statuses")
+        for root in visibleRoots {
+            guard let key = snapshot.roots[root], !key.contains("/"), key.hasSuffix(".json") else { continue }
+            let file = directory.appendingPathComponent(key)
+            guard let stamp = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else {
+                statuses.removeValue(forKey: root)
+                continue
+            }
+            if stamp != statuses[root]?.stamp,
+               let data = try? Data(contentsOf: file),
+               let status = try? JSONDecoder().decode(WorkspaceStatus.self, from: data) {
+                statuses[root] = (stamp, status)
+            }
+        }
         for url in requestedURLs { setBadge(for: url) }
     }
 
     private func setBadge(for url: URL) {
         let path = url.path
         var badge = ""
-        if let root = root(for: path), let status = snapshot.roots[root] ?? nil,
+        if let root = root(for: path), let status = statuses[root]?.status,
            Date().timeIntervalSince1970 - status.scanned_at < 180 {
             let prefixLength = root.hasSuffix("/") ? root.count : root.count + 1
             let relative = root == path ? "." : String(path.dropFirst(prefixLength))

@@ -315,6 +315,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     detect: '重新自動偵測',
     apply: '驗證並繼續',
   },
+  finder: { targets: '目標：' },
   settings: {
     appearance: '外觀',
     svnSettings: 'SVN 設定',

@@ -201,9 +201,10 @@ fn updated_files(
 pub async fn update_with_result(
     path: &str,
     revision: Option<u64>,
+    targets: &[String],
 ) -> Result<UpdateResult, SvnError> {
     let before = snapshot(path).await?;
-    let output = super::operations::update(path, revision).await?;
+    let output = super::operations::update(path, revision, targets).await?;
     // A metadata failure after a successful mutation must not report the update as failed.
     let (files, warning) = match snapshot_changed(path, &output).await {
         Ok(after) => (updated_files(&output, &before, &after), None),
@@ -274,7 +275,41 @@ mod tests {
         runtime.block_on(async {
             let reader = root.join("reader");
             let workspace = reader.to_str().unwrap();
-            let result = update_with_result(workspace, None).await.unwrap();
+            let scoped_reader = root.join("scoped-reader");
+            run(
+                "svn",
+                &["checkout", "-r", "1", &url, "scoped-reader"],
+                &root,
+            );
+            let scoped_path = scoped_reader.to_str().unwrap();
+            let targets = ["中文 @.txt".to_string()];
+            let scoped_update = update_with_result(scoped_path, None, &targets)
+                .await
+                .unwrap();
+            assert!(scoped_update.warning.is_none());
+            assert_eq!(scoped_update.files.len(), 1, "{}", scoped_update.output);
+            assert_eq!(
+                fs::read_to_string(scoped_reader.join("中文 @.txt")).unwrap(),
+                "after\n"
+            );
+            assert!(scoped_reader.join("gone.txt").exists());
+            assert!(!scoped_reader.join("new.txt").exists());
+            let scoped_log = super::super::operations::log(
+                scoped_path,
+                Some("中文 @.txt"),
+                Some(10),
+                Some(2),
+                Some(1),
+                Some("changes"),
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(scoped_log.len(), 1);
+            assert_eq!(scoped_log[0].revision, 2);
+            let result = update_with_result(workspace, None, &[]).await.unwrap();
             assert!(result.warning.is_none());
             assert_eq!(result.files.len(), 3, "{}", result.output);
             let scoped = snapshot_changed(workspace, &result.output).await.unwrap();
@@ -301,7 +336,7 @@ mod tests {
                 .unwrap();
                 assert!(!preview.result.diff.is_empty(), "{}", file.path);
             }
-            assert!(update_with_result(workspace, None)
+            assert!(update_with_result(workspace, None, &[])
                 .await
                 .unwrap()
                 .files

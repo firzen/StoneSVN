@@ -77,6 +77,7 @@ pub async fn export_revision(
     let repository_root = info(workspace).await?.repository_root;
     let entries = log(
         workspace,
+        None,
         Some(1),
         Some(revision),
         Some(revision),

@@ -466,7 +466,7 @@ async function openFinderAction(): Promise<boolean> {
       if (workspaceStore.repositoryKind === 'svn' && finderSettings.finderIntegration) {
         const query = action.view === 'commit'
           ? { finder: '1', directory: action.directory || undefined, files: action.files }
-          : {}
+          : action.view === 'update' || action.view === 'log' ? { targets: action.files, finderWorkspace: action.path } : {}
         await router.push({ name: action.view, query })
       }
     }

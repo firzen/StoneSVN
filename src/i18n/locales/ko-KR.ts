@@ -315,6 +315,7 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     detect: '다시 자동 감지',
     apply: '검증 후 계속',
   },
+  finder: { targets: '대상:' },
   settings: {
     appearance: '모양',
     svnSettings: 'SVN 설정',

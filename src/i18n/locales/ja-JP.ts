@@ -315,6 +315,7 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     detect: '再度自動検出',
     apply: '検証して続行',
   },
+  finder: { targets: '対象：' },
   settings: {
     appearance: '外観',
     svnSettings: 'SVN 設定',

@@ -25,7 +25,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
       onActivated(fn) { lifecycle.activate = fn },
       onDeactivated(fn) { lifecycle.deactivate = fn },
     },
-    'vue-router': { useRouter: () => ({ push(route) { calls.push(route) } }) },
+    'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({ push(route) { calls.push(route) } }) },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('en-US') }) },
     'element-plus/es/components/message/index': { ElMessage: { success() {}, error() {}, warning() { calls.push('warning') } } },
     '@/stores/workspace': { useWorkspaceStore: () => store },
