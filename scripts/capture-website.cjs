@@ -79,6 +79,14 @@ async function main() {
         await search.clear()
         if (await page.locator('.group-toggle').first().getAttribute('aria-expanded') !== 'false') throw new Error(`Search changed saved collapse state for ${lang}`)
         await page.locator('.group-toggle').first().click()
+        // Verify the visible commit column against the fictional workspace.
+        const commitSizeLabel = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.t('properties.size'))
+        await page.evaluate(() => { void document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'commit' }) })
+        await page.getByRole('columnheader', { name: commitSizeLabel, exact: true }).waitFor()
+        const formattedSize = `${new Intl.NumberFormat(locale).format(1.5)} KiB`
+        await page.getByRole('gridcell', { name: formattedSize, exact: true }).waitFor()
+        await page.evaluate(() => { void document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'workspace' }) })
+        await page.waitForSelector('.workspace-view')
         for (const theme of ['light', 'dark']) {
           await page.evaluate(async theme => {
             (await import('/src/composables/useSettings.ts')).useSettings().updateSettings({ theme })

@@ -5,7 +5,7 @@ export default (async () => {
   const { updateSettings } = (await import('/src/composables/useSettings.ts')).useSettings()
   const path = '/workspaces/stone-demo'
   const files = [
-    ['src/config.ts', 'modified'],
+    ['src/config.ts', 'modified', 1536],
     ['src/views/WorkspaceView.vue', 'modified'],
     ['docs/user-guide.md', 'modified'],
     ['docs/images/workspace.png', 'added'],
@@ -14,7 +14,7 @@ export default (async () => {
     ['src/shipping-policy.ts', 'conflicted'],
     ['config/shipping-policy.json', 'property-conflicted'],
     ['src/legacy-shipping.ts', 'tree-conflicted'],
-  ].map(([path, status_code]) => ({ path, status_code: status_code === 'property-conflicted' ? 'modified' : status_code === 'tree-conflicted' ? 'conflicted' : status_code,
+  ].map(([path, status_code, size]) => ({ path, size, status_code: status_code === 'property-conflicted' ? 'modified' : status_code === 'tree-conflicted' ? 'conflicted' : status_code,
     status: status_code.includes('conflicted') ? 'conflicted' : status_code,
     prop_status: status_code === 'property-conflicted' ? 'conflicted' : 'none',
     text_conflicted: status_code === 'conflicted', tree_conflicted: status_code === 'tree-conflicted',

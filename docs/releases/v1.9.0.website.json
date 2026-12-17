@@ -1,0 +1,37 @@
+{
+  "en": {
+    "title": "Finder integration and commit file sizes",
+    "items": [
+      "Use Finder shortcuts and SVN status badges on macOS. Finder integration is off by default.",
+      "See local file sizes in the SVN commit list."
+    ]
+  },
+  "zh-CN": {
+    "title": "Finder 集成和提交文件大小",
+    "items": [
+      "在 macOS Finder 中使用 SVN 右键菜单和状态图标。Finder 集成默认关闭。",
+      "在 SVN 提交列表中查看本地文件大小。"
+    ]
+  },
+  "zh-TW": {
+    "title": "Finder 整合與提交檔案大小",
+    "items": [
+      "在 macOS Finder 中使用 SVN 右鍵選單和狀態圖示。Finder 整合預設關閉。",
+      "在 SVN 提交清單中查看本機檔案大小。"
+    ]
+  },
+  "ja": {
+    "title": "Finder 連携とコミット対象のファイルサイズ",
+    "items": [
+      "macOS の Finder に SVN のコンテキストメニューと状態バッジを追加しました。Finder 連携は既定で無効です。",
+      "SVN のコミット一覧でローカルファイルのサイズを確認できます。"
+    ]
+  },
+  "ko": {
+    "title": "Finder 연동 및 커밋 파일 크기",
+    "items": [
+      "macOS Finder에 SVN 컨텍스트 메뉴와 상태 배지를 추가했습니다. Finder 연동은 기본적으로 꺼져 있습니다.",
+      "SVN 커밋 목록에서 로컬 파일 크기를 확인할 수 있습니다."
+    ]
+  }
+}
