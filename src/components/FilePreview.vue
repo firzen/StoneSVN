@@ -1,8 +1,8 @@
 <template>
   <section v-if="result.preview_kind === 'text'" class="text-preview">
-    <div v-if="contentsLoading" class="compare-message" role="status">{{ t('diff.preparing') }}</div>
-    <div v-else-if="contentsError" class="compare-message" role="alert">{{ contentsError }} <el-button size="small" @click="loadContents">{{ t('diff.compare') }}</el-button></div>
-    <DiffViewer v-if="contents" :split="view === 'split'" :text="result.diff" @stats="$emit('stats', $event)" :original="contents.original" :modified="contents.modified" :file="result.path" :original-label="result.compare_old !== undefined ? revisionLabel(result.old_revision) : 'BASE'" :modified-label="result.compare_old !== undefined ? revisionLabel(result.new_revision) : t('diff.workingCopyLabel')"><template #view-controls>    <div class="view-controls" role="group" :aria-label="t('diff.title')">
+    <div v-if="view === 'split' && contentsLoading" class="compare-message" role="status">{{ t('diff.preparing') }}</div>
+    <div v-else-if="view === 'split' && contentsError" class="compare-message" role="alert">{{ contentsError }} <el-button size="small" @click="loadContents">{{ t('diff.compare') }}</el-button></div>
+    <DiffViewer :split="view === 'split' && !!contents" :text="result.diff" @stats="$emit('stats', $event)" :original="contents?.original ?? ''" :modified="contents?.modified ?? ''" :file="result.path" :original-label="result.compare_old !== undefined ? revisionLabel(result.old_revision) : 'BASE'" :modified-label="result.compare_old !== undefined ? revisionLabel(result.new_revision) : t('diff.workingCopyLabel')"><template #view-controls>    <div class="view-controls" role="group" :aria-label="t('diff.title')">
       <button v-for="mode in (['unified', 'split'] as const)" :key="mode" :aria-pressed="view === mode" :class="{ active: view === mode }" @click="view = mode">{{ t(`diff.${mode}View`) }}</button>
 
     </div>
@@ -52,8 +52,11 @@ async function loadContents() {
 watch([() => props.result, () => props.workspacePath], () => {
   generation++; contents.value = null; contentsError.value = ''; contentsLoading.value = false
   if (props.result.preview_kind !== 'text') emit('stats', { added: 0, removed: 0 })
-  if (props.result.preview_kind === 'text') void loadContents()
+  if (props.result.preview_kind === 'text' && view.value === 'split') void loadContents()
 }, { immediate: true })
+watch(view, mode => {
+  if (mode === 'split' && props.result.preview_kind === 'text' && !contents.value && !contentsLoading.value) void loadContents()
+})
 onBeforeUnmount(() => { generation++ })
 const imageFailed = ref(false)
 const opening = ref(false)

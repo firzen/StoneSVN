@@ -46,6 +46,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
     }) },
     '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
+      svnFilePreview: async (...args) => { calls.push(['preview', ...args]) },
       svnUpdate: async (...args) => { updateArgs.push(args); calls.push('update'); await update.promise; await updateRequest(); return { files: updated, warning } },
       svnIncomingState: async () => { calls.push('incoming'); const result = await incomingRequest(); return { revision: remoteRevision, logs: [...result], total: result.length } },
     },
@@ -318,4 +319,20 @@ test('a failed second update clears the previous successful result before the re
   await retry
   assert.equal(h.updateCompleted.value, false)
   assert.match(h.store.error, /conflict requires resolution/)
+})
+
+test('active SVN results silently warm only the first non-conflicted file', async () => {
+  const h = harness({ updated: [
+    { path: 'dir', directory: true },
+    { path: 'conflict.txt', action: 'C' },
+    { path: 'first.php', target: 'https://example.org/first.php@7', old_revision: 6, new_revision: 7 },
+    { path: 'second.php', target: 'https://example.org/second.php@7', old_revision: 6, new_revision: 7 },
+  ] })
+  h.store.repositoryKind = 'svn'
+  h.lifecycle.activate()
+  const pending = h.doUpdate()
+  h.update.resolve()
+  h.refresh.resolve()
+  await pending
+  assert.deepEqual(h.calls.filter(Array.isArray), [['preview', '/wc', 'https://example.org/first.php@7', 6, 7, true]])
 })

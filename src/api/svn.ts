@@ -164,14 +164,40 @@ export async function svnApplyPatch(
   return invoke<CommandResult>('svn_apply_patch', { workspacePath, patch, reverse })
 }
 
+// Only pegged URLs with fixed revisions are independent of working-copy edits.
+// Share pending reads and retain a few small patches for back/forward navigation.
+const historicalPreviews = new Map<string, { request: Promise<FilePreviewResult>; silent: boolean }>()
+
 export async function svnFilePreview(
   workspacePath: string,
   file: string,
   oldRev?: Revision,
   newRev?: Revision,
+  silent = false,
 ): Promise<FilePreviewResult> {
-  const result = await invokeWithConnectionPrompt<FilePreviewResult>('svn_file_preview', { workspacePath, file, oldRev, newRev })
-  return { ...result, compare_old: oldRev, compare_new: newRev }
+  const args = { workspacePath, file, oldRev, newRev }
+  const read = async () => {
+    const result = await invokeRepository<FilePreviewResult>('svn_file_preview', args, !silent)
+    return { ...result, compare_old: oldRev, compare_new: newRev }
+  }
+  if (isGitRepository(workspacePath) || typeof oldRev !== 'number' ||
+      (newRev !== undefined && typeof newRev !== 'number') || !file.includes('://') || !/@\d+$/.test(file)) return read()
+
+  const key = JSON.stringify(args)
+  const cached = historicalPreviews.get(key)
+  if (cached) {
+    // A failed background read must still allow the normal connection prompt.
+    if (cached.silent && !silent) return cached.request.catch(() => svnFilePreview(workspacePath, file, oldRev, newRev))
+    return cached.request
+  }
+  const request = read()
+  if (historicalPreviews.size >= 8) historicalPreviews.delete(historicalPreviews.keys().next().value!)
+  historicalPreviews.set(key, { request, silent })
+  const discard = () => {
+    if (historicalPreviews.get(key)?.request === request) historicalPreviews.delete(key)
+  }
+  request.then(result => { if (result.diff.length > 1_000_000) discard() }, discard)
+  return request
 }
 
 export async function openWorkspaceFile(path: string, file: string): Promise<void> {

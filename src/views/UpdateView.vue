@@ -104,7 +104,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
-import { svnUpdate } from '@/api/svn'
+import { svnFilePreview, svnUpdate } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { useIncomingUpdates } from '@/composables/useIncomingUpdates'
@@ -245,6 +245,13 @@ const doUpdate = async (action?: 'abort') => {
     if (workspaceStore.currentPath !== requestedPath) return
     updateStartRevision.value = startRevision
     updatedFiles.value = result.files
+    if (isActive && workspaceStore.repositoryKind === 'svn') {
+      const first = result.files.find(file => !file.directory && file.action !== 'C')
+      if (first) {
+        void svnFilePreview(requestedPath, first.target, first.old_revision, first.new_revision, true)
+          .catch(() => { /* Opening the file retries interactively. */ })
+      }
+    }
     updateAborted.value = action === 'abort'
     updateCompleted.value = true
     activeTab.value = 'result'

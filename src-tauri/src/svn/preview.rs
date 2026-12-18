@@ -1,7 +1,8 @@
-use super::executor::SvnError;
+use super::executor::{execute_svn, SvnError};
 use super::operations::{
     diff_with_text_override, normalize_workspace_diff_file, resolve_workspace_file_path,
 };
+use super::update_result::local_pair;
 use crate::DiffResult;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
@@ -99,8 +100,20 @@ pub async fn compare_contents(
     }
     if let Some(old) = old_rev {
         let (old, new) = new_rev.map_or((old.saturating_sub(1), old), |new| (old, new));
-        let original = revision_text(workspace, &file, &old.to_string(), &old.to_string()).await?;
-        let modified = revision_text(workspace, &file, &new.to_string(), &new.to_string()).await?;
+        if let Some(pair) = local_pair(workspace, &file, old, new) {
+            if let (Ok(original), Ok(modified)) = (
+                fs::read_to_string(pair.original),
+                fs::read_to_string(pair.modified),
+            ) {
+                return Ok(CompareContents { original, modified });
+            }
+        }
+        let (old, new) = (old.to_string(), new.to_string());
+        let (original, modified) = tokio::join!(
+            revision_text(workspace, &file, &old, &old),
+            revision_text(workspace, &file, &new, &new)
+        );
+        let (original, modified) = (original?, modified?);
         return Ok(CompareContents { original, modified });
     }
     let local = Path::new(workspace).join(&file);
@@ -191,6 +204,46 @@ fn is_text(bytes: &[u8]) -> bool {
         .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\n' | b'\r' | b'\t' | 12))
 }
 
+async fn local_update_diff(workspace: &str, file: &str, old: u64, new: u64) -> Option<String> {
+    let pair = local_pair(workspace, file, old, new)?;
+    // Unversioned diff targets have no SVN properties. Preserve SVN's binary
+    // and special-file handling by checking local BASE metadata first.
+    let target = super::operations::normalize_svn_target(&pair.path);
+    let properties = execute_svn(
+        &["proplist", "--xml", "-r", "BASE", "--", &target],
+        Some(workspace),
+    )
+    .await
+    .ok()?;
+    if properties.contains("svn:mime-type") || properties.contains("svn:special") {
+        return None;
+    }
+    let left = super::operations::normalize_svn_target(pair.original.to_str()?);
+    let right = super::operations::normalize_svn_target(pair.modified.to_str()?);
+    let patch = execute_svn(
+        &[
+            "diff",
+            "--internal-diff",
+            "--old",
+            &left,
+            "--new",
+            &right,
+            "--",
+        ],
+        Some(workspace),
+    )
+    .await
+    .ok()?;
+    // Replace unversioned checksum names with the same revision headers as
+    // a repository diff. Fall back for unrecognized output or binary data.
+    let body = patch.splitn(5, '\n').nth(4)?;
+    if !body.starts_with("@@ ") {
+        return None;
+    }
+    let name = Path::new(&pair.path).file_name()?.to_str()?;
+    Some(format!("Index: {name}\n===================================================================\n--- {name}\t(revision {old})\n+++ {name}\t(revision {new})\n{body}"))
+}
+
 pub async fn file_preview(
     workspace: &str,
     file: &str,
@@ -270,6 +323,12 @@ pub async fn file_preview(
     if binary_extension(&file) || image_mime(&file).is_some() {
         preview.preview_kind = "binary";
         return Ok(preview);
+    }
+    if historical {
+        if let Some(patch) = local_update_diff(workspace, &file, old_revision, new_revision).await {
+            preview.result.diff = patch;
+            return Ok(preview);
+        }
     }
     // SVN may mark UTF-8 documents as application/octet-stream. Only override
     // that metadata after inspecting local content; binary previews stay blocked.

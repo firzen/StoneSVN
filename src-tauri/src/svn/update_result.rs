@@ -2,6 +2,8 @@ use super::executor::{execute_svn, SvnError};
 use quick_xml::{events::Event, Reader};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Debug, Serialize)]
 pub struct UpdatedFile {
@@ -27,6 +29,7 @@ struct Node {
     directory: bool,
     revision: u64,
     url: String,
+    checksum: String,
 }
 
 fn parse_nodes(xml: &str) -> Result<BTreeMap<String, Node>, SvnError> {
@@ -56,6 +59,12 @@ fn parse_nodes(xml: &str) -> Result<BTreeMap<String, Node>, SvnError> {
                     path = path.replace('\\', "/");
                 }
             }
+            Ok(Event::Start(e)) if e.name().as_ref() == b"checksum" => {
+                node.checksum = reader
+                    .read_text(e.name())
+                    .map_err(|e| SvnError::ParseError(e.to_string()))?
+                    .into_owned();
+            }
             Ok(Event::Start(e)) if e.name().as_ref() == b"url" => in_url = true,
             Ok(Event::Text(e)) if in_url => {
                 node.url = e
@@ -82,6 +91,103 @@ async fn snapshot(path: &str) -> Result<BTreeMap<String, Node>, SvnError> {
     )
     .await?;
     parse_nodes(&xml)
+}
+
+// svn info already reports each BASE checksum in both update snapshots.
+// Keep only references to changed files, never a copy of the user's working text.
+#[derive(Clone)]
+pub(super) struct LocalPair {
+    pub path: String,
+    pub original: PathBuf,
+    pub modified: PathBuf,
+    old: u64,
+    new: u64,
+}
+
+type UpdatePairs = BTreeMap<String, LocalPair>;
+static RECENT_UPDATES: Mutex<BTreeMap<String, UpdatePairs>> = Mutex::new(BTreeMap::new());
+
+fn pristine(root: &Path, checksum: &str) -> Option<PathBuf> {
+    if checksum.len() != 40 || !checksum.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(
+        root.join(".svn/pristine")
+            .join(&checksum[..2])
+            .join(format!("{checksum}.svn-base")),
+    )
+}
+
+fn remember_pairs(
+    workspace: &str,
+    output: &str,
+    before: &BTreeMap<String, Node>,
+    after: &BTreeMap<String, Node>,
+) {
+    let Some(root) = Path::new(workspace)
+        .ancestors()
+        .find(|p| p.join(".svn/wc.db").is_file())
+    else {
+        return;
+    };
+    let mut pairs = UpdatePairs::new();
+    for (path, status) in notifications(output) {
+        // Replacements, property changes and conflicts require repository semantics.
+        if !matches!(status.as_slice(), b"U   " | b"G   ") {
+            continue;
+        }
+        let (Some(old), Some(new)) = (before.get(&path), after.get(&path)) else {
+            continue;
+        };
+        if old.url != new.url || old.checksum == new.checksum || new.directory {
+            continue;
+        }
+        let (Some(original), Some(modified)) =
+            (pristine(root, &old.checksum), pristine(root, &new.checksum))
+        else {
+            continue;
+        };
+        pairs.insert(
+            format!("{}@{}", new.url, new.revision),
+            LocalPair {
+                path,
+                original,
+                modified,
+                old: old.revision,
+                new: new.revision,
+            },
+        );
+    }
+    if let Ok(mut recent) = RECENT_UPDATES.lock() {
+        if recent.len() >= 8 && !recent.contains_key(workspace) {
+            recent.pop_first();
+        }
+        recent.insert(workspace.to_owned(), pairs);
+    }
+}
+
+pub(super) fn local_pair(workspace: &str, target: &str, old: u64, new: u64) -> Option<LocalPair> {
+    let pair = RECENT_UPDATES
+        .lock()
+        .ok()?
+        .get(workspace)?
+        .get(target)?
+        .clone();
+    if (pair.old, pair.new) != (old, new) {
+        return None;
+    }
+    // Cleanup may remove unreferenced pristines at any time.
+    for path in [&pair.original, &pair.modified] {
+        if !path.symlink_metadata().ok()?.is_file() {
+            return None;
+        }
+        for dir in path.ancestors().skip(1).take(3) {
+            if !dir.symlink_metadata().ok()?.is_dir() {
+                return None;
+            }
+        }
+    }
+    Some(pair)
 }
 
 fn notifications(output: &str) -> BTreeMap<String, Vec<u8>> {
@@ -247,7 +353,10 @@ impl UpdateMutation {
         }
         // A metadata failure after a successful mutation must not report the update as failed.
         let (files, warning) = match snapshot_changed(path, &output).await {
-            Ok(after) => (updated_files(&output, &before, &after), None),
+            Ok(after) => {
+                remember_pairs(path, &output, &before, &after);
+                (updated_files(&output, &before, &after), None)
+            }
             Err(error) => (Vec::new(), Some(error.to_string())),
         };
         UpdateResult {
@@ -335,6 +444,31 @@ mod tests {
             );
             assert!(scoped_reader.join("gone.txt").exists());
             assert!(!scoped_reader.join("new.txt").exists());
+            let changed = &scoped_update.files[0];
+            let target = &changed.target;
+            let pair = local_pair(scoped_path, target, 1, 2).unwrap();
+            assert!(local_pair(scoped_path, target, 0, 2).is_none());
+            let expected = super::super::operations::diff(scoped_path, target, Some(1), Some(2))
+                .await
+                .unwrap();
+            fs::write(scoped_reader.join("中文 @.txt"), "local edit\n").unwrap();
+            fs::rename(root.join("repo"), root.join("offline")).unwrap();
+            let preview = super::super::file_preview(scoped_path, target, Some(1), Some(2))
+                .await
+                .unwrap();
+            assert_eq!(preview.result.diff, expected.diff);
+            let contents = super::super::compare_contents(scoped_path, target, Some(1), Some(2))
+                .await
+                .unwrap();
+            assert_eq!(contents.original, "before\n");
+            assert_eq!(contents.modified, "after\n");
+            fs::rename(root.join("offline"), root.join("repo")).unwrap();
+            fs::rename(&pair.original, root.join("removed-base")).unwrap();
+            assert!(local_pair(scoped_path, target, 1, 2).is_none());
+            let fallback = super::super::file_preview(scoped_path, target, Some(1), Some(2))
+                .await
+                .unwrap();
+            assert_eq!(fallback.result.diff, expected.diff);
             let scoped_log = super::super::operations::log(
                 scoped_path,
                 Some("中文 @.txt"),

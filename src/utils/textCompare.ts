@@ -48,7 +48,7 @@ export interface SyntaxToken { text: string; kind: string; start: number }
 // Tokens remain text nodes, never HTML. Carry block-comment state across lines.
 // A sparse index of comment transitions lets a jump to any line preserve
 // multiline syntax without retaining tokens for the entire file.
-export function syntaxReader(text: string, file: string) {
+export function syntaxReader(text: string | CompareRow[], file: string, side: 'left' | 'right' = 'right') {
   const extension = file.replace(/@(?:\d+|HEAD)$/, '').split('.').pop()?.toLowerCase()
   const supported = /^(js|jsx|ts|tsx|php|py|rs|html|vue|css|scss|json|c|cpp|h|java|sh|sql)$/.test(extension || '')
   const pattern = /(\/\/.*|\/\*[\s\S]*?\*\/|\/\*.*|(?:#|--).*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:if|else|return|function|const|let|var|class|public|private|static|async|await|new|import|from|export|true|false|null|undefined|def|fn|use|for|while|match|SELECT|FROM|WHERE)\b|\b\d+(?:\.\d+)?\b)/g
@@ -82,7 +82,24 @@ export function syntaxReader(text: string, file: string) {
     return comment
   }
   const transitions: number[] = []
-  if (supported && text.includes('/*')) {
+  if (supported && Array.isArray(text)) {
+    // Omitted lines between hunks cannot establish comment state.
+    let inside = false, previous = -1
+    for (const row of text) {
+      const number = side === 'left' ? row.old : row.new
+      if (number === undefined) continue
+      if (inside && number !== previous + 1) {
+        transitions.push(previous)
+        inside = false
+      }
+      const line = row[side]!
+      if (line.includes(inside ? '*/' : '/*') && scan(line, inside) !== inside) {
+        transitions.push(number)
+        inside = !inside
+      }
+      previous = number
+    }
+  } else if (supported && typeof text === 'string' && text.includes('/*')) {
     let inside = false, start = 0, number = 1
     while (start < text.length) {
       const newline = text.indexOf('\n', start)
@@ -113,7 +130,7 @@ export function syntaxReader(text: string, file: string) {
 // Keep the unified view faithful to SVN's patch, including file/hunk/property headers.
 export function unifiedRows(patch: string): CompareRow[] {
   let old = 0, next = 0, block = -1, changing = false, inHunk = false, oldRemaining = 0, newRemaining = 0
-  return patch.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').filter(() => patch.length > 0).map(line => {
+  const rows: CompareRow[] = patch.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').filter(() => patch.length > 0).map(line => {
     const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line)
     if (hunk) { old = Number(hunk[1]); next = Number(hunk[3]); oldRemaining = Number(hunk[2] ?? 1); newRemaining = Number(hunk[4] ?? 1); inHunk = true; changing = false }
     if (!inHunk || hunk || line.startsWith('\\')) return { left: line, kind: 'meta' }
@@ -128,6 +145,25 @@ export function unifiedRows(patch: string): CompareRow[] {
     inHunk = false
     return { left: line, kind: 'meta' }
   })
+
+  // Pair replacements within a block, ignoring no-newline markers.
+  let removed: CompareRow[] = [], blockIndex = -1, pair = 0
+  for (const row of rows) {
+    if (row.block === undefined) continue
+    if (row.block !== blockIndex) {
+      blockIndex = row.block
+      removed = []
+      pair = 0
+    }
+    if (row.kind === 'removed') removed.push(row)
+    else if (pair < removed.length) {
+      const oldRow = removed[pair++]
+      const [start, end] = changedRange(oldRow.left!, row.right!)
+      oldRow.change = [start, end]
+      row.change = [start, end + row.right!.length - oldRow.left!.length]
+    }
+  }
+  return rows
 }
 
 // Syntax tokens and non-overlapping search hits are already ordered. Walk

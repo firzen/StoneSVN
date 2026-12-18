@@ -24,7 +24,7 @@
           <DiffConnectors :blocks="blocks" :row-height="rowHeight" :scroll-top="readScrollTop" @reveal="reveal" />
         </div>
       </template>
-      <div class="overview" v-memo="[blocks, rows.length]"><button v-for="block in blocks" :key="block.index" :class="block.kind" :style="{ top: `${block.start / Math.max(1, rows.length) * 100}%` }" :aria-label="t('diff.nextChange')" @click="reveal(block.index)"></button></div>
+      <div class="overview" v-memo="[blocks, displayRows.length]"><button v-for="block in overviewBlocks" :key="block.index" :class="block.kind" :style="{ top: `${block.start / Math.max(1, displayRows.length) * 100}%` }" :aria-label="t('diff.nextChange')" @click="reveal(block.index)"></button></div>
     </div>
     <div class="reader-footer"><span>{{ t('diff.changeCount', { count: blocks.length }) }}</span><button :aria-label="t('diff.previousChange')" aria-keyshortcuts="ArrowLeft" :title="t('diff.previousChange') + ' (←)'" @click="navigate(-1)">↑</button><button :aria-label="t('diff.nextChange')" aria-keyshortcuts="ArrowRight" :title="t('diff.nextChange') + ' (→)'" @click="navigate(1)">↓</button><span v-if="split" class="sync-label">{{ t('diff.syncScroll') }}</span></div>
   </section>
@@ -50,25 +50,8 @@ const rowHeight = computed(() => Math.ceil(settings.diffFontSize * 1.5) + 6)
 const sides = computed<Side[]>(() => props.split ? ['left', 'right'] : ['unified'])
 const ratio = ref(50), top = ref(0), query = ref(''), noMatch = ref(false), searchInput = ref<HTMLInputElement>()
 let activeBlock = -1, activeMatch = -1
-const displayRows = computed(() => props.split ? rows.value : unified.value.rows)
-const unified = computed(() => {
-  // Negative keys identify old lines. Both sides share the unchanged suffix.
-  const ranges = new Map<number, [number, number]>()
-  for (const row of rows.value) if (row.kind === 'changed' && row.left !== undefined && row.right !== undefined) {
-    const [start, end] = changedRange(row.left, row.right)
-    ranges.set(-row.old!, [start, end])
-    ranges.set(row.new!, [start, end + row.right.length - row.left.length])
-  }
-  const result = unifiedRows(props.diff)
-  const starts: number[] = []
-  for (let i = 0; i < result.length; i++) {
-    const row = result[i]
-    if (row.block !== undefined) starts[row.block] ??= i
-    if (row.kind === 'removed') row.change = ranges.get(-row.old!)
-    if (row.kind === 'added') row.change = ranges.get(row.new!)
-  }
-  return { rows: result, starts }
-})
+const unified = computed(() => unifiedRows(props.diff))
+const displayRows = computed(() => props.split ? rows.value : unified.value)
 
 function columnsIn(line: string | undefined) {
   if (!line) return 0
@@ -79,21 +62,35 @@ function columnsIn(line: string | undefined) {
 const layout = computed(() => {
   let left = 0, right = 0
   const result: CompareBlock[] = []
-  rows.value.forEach((row, i) => {
+  displayRows.value.forEach((row, i) => {
     const width = columnsIn(row.left)
     left = Math.max(left, width)
     right = Math.max(right, row.left === row.right ? width : columnsIn(row.right))
     if (row.block === undefined) return
     let block = result[result.length - 1]
     if (!block || block.index !== row.block) { block = { index: row.block, start: i, end: i, oldCount: 0, newCount: 0, kind: row.kind }; result.push(block) }
+    if (block.kind !== row.kind) block.kind = 'changed'
     block.end = i + 1; block.oldCount += Number(row.left !== undefined); block.newCount += Number(row.right !== undefined)
   })
   return { blocks: result, left, right }
 })
 const blocks = computed(() => layout.value.blocks)
+// Limit overlapping overview buttons. Keyboard navigation still visits every block.
+const overviewBlocks = computed(() => {
+  const all = blocks.value
+  if (all.length <= 512) return all
+  const markers: CompareBlock[] = []
+  let previous = -1
+  for (const block of all) {
+    const position = Math.floor(block.start * 512 / displayRows.value.length)
+    if (position !== previous) markers.push(block)
+    previous = position
+  }
+  return markers
+})
 // Read inside the connector component so scrolling never invalidates the whole reader.
 const readScrollTop = () => top.value
-const oldSyntax = computed(() => syntaxReader(props.original, props.file)), newSyntax = computed(() => syntaxReader(props.modified, props.file))
+const oldSyntax = computed(() => syntaxReader(props.split ? props.original : unified.value, props.file, 'left')), newSyntax = computed(() => syntaxReader(props.split ? props.modified : unified.value, props.file))
 const widths = computed(() => {
   const { left, right } = layout.value
   const unit = settings.diffFontSize
@@ -134,7 +131,7 @@ function sync(side: Side) {
 function scroll(index: number) { for (const side of sides.value) viewports[side]?.scrollToIndex(index, 'center') }
 function reveal(index: number) {
   activeBlock = index
-  const row = props.split ? blocks.value[index]?.start : unified.value.starts[index]
+  const row = blocks.value[index]?.start
   if (row !== undefined) scroll(row)
 }
 function navigate(direction: number) { if (blocks.value.length) reveal(activeBlock < 0 ? (direction > 0 ? 0 : blocks.value.length - 1) : (activeBlock + direction + blocks.value.length) % blocks.value.length) }

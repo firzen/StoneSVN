@@ -65,3 +65,18 @@ test('search and change highlights preserve syntax across overlapping boundaries
   const adjacent = highlightParts('aaaaa', [{ text: 'aaaaa', start: 0, kind: '' }], [1, 3], 'aa')
   assert.deepEqual(plain(adjacent.map(p => [p.changed, p.match])), [[false,true],[true,true],[true,true],[false,true],[false,false]])
 })
+
+test('unified replacements pair within each block without full file contents', () => {
+  const rows = context.exports.unifiedRows('@@ -90,3 +90,4 @@\n-abc\n+axxc\n+extra\n same\n-old\n\\ No newline at end of file\n+older')
+  assert.deepEqual(plain(rows.map(r => r.change)), [null, [1,2], [1,3], null, null, [3,3], null, [3,5]])
+  assert.equal(rows[7].block, 1)
+})
+
+test('patch syntax tracks each side independently and resets across omitted lines', () => {
+  const rows = context.exports.unifiedRows('@@ -8,2 +8,2 @@\n-/* old\n+new\n return\n@@ -30 +30 @@\n return')
+  const old = syntaxReader(rows, 'file.php', 'left')
+  const next = syntaxReader(rows, 'file.php', 'right')
+  assert.equal(old('return', 9)[0].kind, 'comment')
+  assert.equal(next('return', 9)[0].kind, 'keyword')
+  assert.equal(old('return', 30)[0].kind, 'keyword')
+})
