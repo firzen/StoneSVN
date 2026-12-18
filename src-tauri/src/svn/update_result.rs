@@ -368,7 +368,7 @@ mod tests {
             let checkout_path = root.join("streamed");
             let checkout_path = checkout_path.to_str().unwrap();
             let checkout_progress = Progress::new(sink.clone(), Some(checkout_path.to_owned()));
-            super::super::checkout_with_progress(
+            let checkout_output = super::super::checkout_with_progress(
                 &url,
                 checkout_path,
                 None,
@@ -376,13 +376,17 @@ mod tests {
             )
             .await
             .unwrap();
-            assert!(events.lock().unwrap().drain(..).any(|event| {
-                event["items"].as_array().is_some_and(|items| {
-                    items
-                        .iter()
-                        .any(|item| item["action"] == "added" && item["path"] == "中文 @.txt")
-                })
-            }));
+            let checkout_events = std::mem::take(&mut *events.lock().unwrap());
+            assert!(
+                checkout_events.iter().any(|event| {
+                    event["items"].as_array().is_some_and(|items| {
+                        items
+                            .iter()
+                            .any(|item| item["action"] == "added" && item["path"] == "中文 @.txt")
+                    })
+                }),
+                "root={checkout_path:?}, output={checkout_output:?}, events={checkout_events:?}"
+            );
             let progress = Progress::new(sink, None);
             let result = update_result_with_progress(workspace, None, &[], Some(&progress))
                 .await
