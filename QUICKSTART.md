@@ -101,6 +101,8 @@ Select a workspace file to read the diff. The example changes the theme and refr
 
 Compare the working copy against its base, compare two explicit revisions, or open a commit diff from the timeline. Revision comparisons require both revision numbers. Search is case-sensitive and supports previous/next matches; Copy copies the complete diff.
 
+Unified view shows the patch as soon as it arrives. Side by side loads both files in parallel and keeps the patch visible while you wait.
+
 Use the view switch to choose Unified or Side by side. Side by side shows the complete old and new files with syntax highlighting, synchronized scrolling, curved change connectors, and previous/next change navigation. Added, deleted, and modified blocks use green, red, and blue respectively. Search within either pane with Ctrl+F (Command+F on macOS), and select text to copy. In Settings → Appearance → Default diff view, choose the initial mode; switching modes in a preview does not change this preference.
 
 Binary files may not have a line-by-line diff. No differences, unsupported text display, and loading errors are different outcomes. Check the message and file type, and use the appropriate editor when necessary.

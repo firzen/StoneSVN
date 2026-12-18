@@ -241,7 +241,12 @@ async fn local_update_diff(workspace: &str, file: &str, old: u64, new: u64) -> O
         return None;
     }
     let name = Path::new(&pair.path).file_name()?.to_str()?;
-    Some(format!("Index: {name}\n===================================================================\n--- {name}\t(revision {old})\n+++ {name}\t(revision {new})\n{body}"))
+    let eol = if patch.split_once('\n')?.0.ends_with('\r') {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    Some(format!("Index: {name}{eol}==================================================================={eol}--- {name}\t(revision {old}){eol}+++ {name}\t(revision {new}){eol}{body}"))
 }
 
 pub async fn file_preview(
