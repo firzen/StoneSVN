@@ -25,10 +25,10 @@
 
       <div v-else class="update-content">
         <p v-if="updateTargets.length">{{ $t('finder.targets') }} {{ updateTargets.join(', ') }}</p>
-        <SvnOperationProgress :task="operation" :cancel-disabled="progress.state.phase === 'finalizing'" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
-        <SvnProgressPanel v-if="progress.state.phase" :state="progress.state" />
+        <SvnProgressPanel v-if="progress.state.phase" :state="progress.state" :task="operation" />
+        <SvnOperationProgress v-else :task="operation" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
         <div v-if="updating && !operation.state.active && !progress.state.active" class="update-progress" role="status">{{ $t('common.loading') }}</div>
-        <div class="update-navigation">
+        <div v-show="!progress.state.active" class="update-navigation">
           <div class="update-tabs" role="tablist" :aria-label="$t('common.update')">
             <button v-for="tab in visibleTabs" :id="`update-tab-${tab.key}`" :key="tab.key" type="button" role="tab"
               :aria-selected="activeTab === tab.key" aria-controls="update-panel" :tabindex="activeTab === tab.key ? 0 : -1"
@@ -42,7 +42,7 @@
             <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' ? revisionText(remoteRevision) : '—' }}</strong></span>
           </div>
         </div>
-        <div id="update-panel" class="update-panel" role="tabpanel" :aria-labelledby="`update-tab-${activeTab}`">
+        <div v-show="!progress.state.active" id="update-panel" class="update-panel" role="tabpanel" :aria-labelledby="`update-tab-${activeTab}`">
           <template v-if="activeTab === 'incoming'">
             <p v-if="incoming.state.value && incoming.state.value.total !== null && incoming.state.value.total > incomingLogs.length" class="panel-hint">{{ $t('update.showingIncoming', { shown: incomingLogs.length, total: incoming.state.value.total }) }}</p>
             <p v-if="checkState !== 'ready' && incomingLogs.length" class="panel-hint" role="status">{{ incomingMessage }}</p>

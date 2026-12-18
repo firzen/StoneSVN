@@ -126,6 +126,7 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="open">{{ $t('openIn.explorer') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="!isGitRepository(path)" command="copy-svn-url">{{ $t('workspace.copySvnUrl') }}</el-dropdown-item>
                     <el-dropdown-item command="copy">{{ $t('workspace.copyPath') }}</el-dropdown-item>
                     <el-dropdown-item command="rename">{{ $t('workspace.editDisplayName') }}</el-dropdown-item>
                     <el-dropdown-item command="move">{{ $t('workspace.moveToGroup') }}</el-dropdown-item>
@@ -206,7 +207,8 @@ import { ElMessage } from 'element-plus/es/components/message/index'
 import { useSettings } from '@/composables/useSettings'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { launchWorkspacePath, openWorkspaceTarget, type OpenWorkspaceTarget } from '@/api/svn'
+import { repositoryKind } from '@/api/git'
+import { isGitRepository, launchWorkspacePath, openWorkspaceTarget, svnInfo, type OpenWorkspaceTarget } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { writeClipboardText } from '@/utils/clipboard'
 import { useWorkspace } from '@/composables/useWorkspace'
@@ -367,6 +369,12 @@ const handleProjectCommand = async (path: string, command: string) => {
       movePath.value = path; moveGroupId.value = workspaceStore.projectGroup(path); moveDialogOpen.value = true
     }
     if (command === 'open') await openWorkspaceTarget(path, 'explorer')
+    if (command === 'copy-svn-url') {
+      if (await repositoryKind(path) !== 'svn') throw new Error(t('workspace.svnUrlUnavailable'))
+      const { url } = await svnInfo(path)
+      if (!url) throw new Error(t('workspace.svnUrlUnavailable'))
+      await writeClipboardText(url)
+    }
     if (command === 'copy') await writeClipboardText(path)
     if (command === 'up' || command === 'down') {
       const paths = workspaceStore.groupPaths(workspaceStore.projectGroup(path))

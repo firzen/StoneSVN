@@ -444,6 +444,8 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     revertFile: 'このファイルを元に戻す',
     deleteUnversioned: 'バージョン管理外ファイルを削除',
     openInExplorer: 'ファイルマネージャーで開く',
+    copySvnUrl: "URL をコピー",
+    svnUrlUnavailable: "このプロジェクトに SVN URL はありません",
     copyPath: 'パスをコピー',
     copyAbsolutePath: '絶対パスをコピー',
     pathCopied: 'パスをコピーしました',

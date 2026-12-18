@@ -24,11 +24,10 @@ function harness(checkout, cleanup = async () => ({ success: true })) {
   }
   const script = fs.readFileSync('src/views/CheckoutView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { form, selectedUrl, doCheckout, resetForm, loading, output, outputFailed, lockedRequest, cleanupAndRetry, repositoryType };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, context)
+  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { form, canCheckout, doCheckout, resetForm, loading, output, outputFailed, lockedRequest, cleanupAndRetry, repositoryType };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, context)
   const h = context.exports.actions
   h.form.url = 'https://example.test/repo'
   h.form.path = '/target'
-  h.selectedUrl.value = h.form.url
   return { ...h, store, calls, routes, guard: () => guard() }
 }
 
@@ -83,7 +82,6 @@ test('locked checkout cleans captured destination before retrying with the same 
     return { success: true, output: 'Checked out' }
   }, async path => { events.push(['cleanup', path]); return { success: true } })
   h.form.revision = 42
-  h.selectedUrl.value = h.form.url
   await h.doCheckout()
   assert.ok(h.lockedRequest.value)
   await h.cleanupAndRetry()
@@ -132,4 +130,17 @@ test('cleanup blocks duplicate actions and navigation until recovery finishes', 
   await pending
   assert.equal(h.calls.length, 2)
   assert.equal(h.guard(), true)
+})
+
+test('a pasted SVN URL can be checked out without browsing the repository', async () => {
+  const h = harness(async () => ({ success: true, output: '' }))
+  const url = 'https://user@example.test:8443/svn/project/branches/test'
+  h.form.url = '   '
+  assert.equal(h.canCheckout.value, false)
+  await h.doCheckout()
+  assert.equal(h.calls.length, 0)
+  h.form.url = ` ${url} `
+  assert.equal(h.canCheckout.value, true)
+  await h.doCheckout()
+  assert.equal(h.calls[0][0], url)
 })

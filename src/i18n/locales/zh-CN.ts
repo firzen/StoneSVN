@@ -444,6 +444,8 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     revertFile: '还原此文件',
     deleteUnversioned: '删除未跟踪文件',
     openInExplorer: '在资源管理器中打开',
+    copySvnUrl: "复制 URL",
+    svnUrlUnavailable: "此项目没有 SVN URL",
     copyPath: '复制路径',
     copyAbsolutePath: '复制绝对路径',
     pathCopied: '路径已复制',

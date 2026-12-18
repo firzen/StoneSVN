@@ -444,6 +444,8 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     revertFile: '還原此檔案',
     deleteUnversioned: '刪除未版本控制檔案',
     openInExplorer: '在檔案總管中開啟',
+    copySvnUrl: "複製 URL",
+    svnUrlUnavailable: "此專案沒有 SVN URL",
     copyPath: '複製路徑',
     copyAbsolutePath: '複製絕對路徑',
     pathCopied: '路徑已複製',

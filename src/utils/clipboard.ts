@@ -1,4 +1,11 @@
+import { isTauri } from '@tauri-apps/api/core'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+
 export async function writeClipboardText(text: string): Promise<void> {
+  if (isTauri()) {
+    await writeText(text)
+    return
+  }
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text)
     return

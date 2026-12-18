@@ -5,6 +5,7 @@
   "windows": ["*"],
   "permissions": [
     "core:default",
+    "clipboard-manager:allow-write-text",
     "core:webview:deny-internal-toggle-devtools",
     "shell:allow-execute",
     "shell:default",

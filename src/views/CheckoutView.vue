@@ -1,5 +1,5 @@
 <template>
-  <div class="checkout-view">
+  <div class="checkout-view" :class="{ transferring: progress.state.active }">
     <el-card class="checkout-card">
       <template #header>
         <el-tabs v-model="repositoryType" class="repository-tabs">
@@ -8,6 +8,7 @@
         </el-tabs>
       </template>
       <el-form
+        v-show="!progress.state.active"
         :model="form"
         :disabled="loading"
         class="checkout-form"
@@ -87,7 +88,7 @@
         </el-form-item>
 
         <el-form-item class="form-actions">
-          <el-button type="primary" @click="doCheckout" :loading="loading" :disabled="(repositoryType === 'svn' && !selectedUrl) || !form.path || browsing" size="large">
+          <el-button type="primary" @click="doCheckout" :loading="loading" :disabled="!canCheckout" size="large">
             <el-icon><Download /></el-icon>
             {{ $t(repositoryType === 'git' ? form.url.trim() ? 'git.clone' : 'git.init' : 'checkout.startCheckout') }}
           </el-button>
@@ -101,9 +102,9 @@
       <el-alert v-if="lockedRequest && repositoryType === 'svn'" type="warning" :closable="false" :title="$t('checkout.lockedHint')">
         <el-button :loading="loading" :disabled="loading || workspaceStore.operationBusy" @click="cleanupAndRetry">{{ $t('checkout.cleanupRetry') }}</el-button>
       </el-alert>
-      <SvnOperationProgress :task="operation" :protocol="repositoryType === 'git' ? 'git' : 'svn'" />
-      <SvnProgressPanel v-if="progress.state.phase" :state="progress.state" />
-      <div v-if="output" class="output-area animate-fade-in">
+      <SvnProgressPanel v-if="progress.state.phase" :state="progress.state" :task="operation" :target="form.path" />
+      <SvnOperationProgress v-else :task="operation" :protocol="repositoryType === 'git' ? 'git' : 'svn'" />
+      <div v-if="output && !progress.state.active" class="output-area animate-fade-in">
         <div class="output-header">
           <span class="output-title">
             <el-icon><Document /></el-icon>
@@ -126,7 +127,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { computed, ref, reactive, watch } from 'vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { ElTree } from 'element-plus/es/components/tree/index'
 import type { LoadFunction } from 'element-plus/es/components/tree/src/tree.type'
@@ -158,14 +159,12 @@ const form = reactive({
 interface DirectoryNode { url: string; label: string; isLeaf: boolean }
 const roots = ref<DirectoryNode[]>([])
 let initialDirectories: DirectoryNode[] = []
-const selectedUrl = ref('')
 const pendingUrl = ref('')
 const browserVisible = ref(false)
 const confirmDirectory = () => {
   const url = pendingUrl.value
   if (!url) return
   form.url = url
-  selectedUrl.value = url
   browserVisible.value = false
 }
 const browsing = ref(false)
@@ -174,7 +173,6 @@ const generation = ref(0)
 watch(() => [form.url, form.revision], () => {
   generation.value++
   roots.value = []
-  selectedUrl.value = ''
   pendingUrl.value = ''
   browsing.value = false
   browseError.value = ''
@@ -193,7 +191,7 @@ const browse = async () => {
     if (request !== generation.value) return
     initialDirectories = urls.map(entry => ({ url: entry.url, label: entry.name, isLeaf: !entry.is_directory }))
     roots.value = [{ url, label: t('checkout.wholeProject'), isLeaf: false }]
-    pendingUrl.value = selectedUrl.value || url
+    pendingUrl.value = url
   } catch (error) {
     if (request === generation.value) browseError.value = String(error)
   } finally {
@@ -240,9 +238,13 @@ const selectDirectory = async () => {
   }
 }
 
+const canCheckout = computed(() =>
+  Boolean(form.url.trim() && form.path.trim()) && !loading.value && !browsing.value && !workspaceStore.operationBusy,
+)
+
 const doCheckout = async () => {
-  if (loading.value || workspaceStore.operationBusy || (repositoryType.value === 'svn' && !selectedUrl.value) || !form.path) return
-  const request: CheckoutRequest = { url: repositoryType.value === 'git' ? form.url.trim() : selectedUrl.value, path: form.path, revision: form.revision || undefined, protocol: repositoryType.value }
+  if (!canCheckout.value) return
+  const request: CheckoutRequest = { url: form.url.trim(), path: form.path, revision: form.revision || undefined, protocol: repositoryType.value }
   await runCheckout(request)
 }
 
@@ -299,6 +301,9 @@ const resetForm = () => {
 </script>
 
 <style scoped>
+.checkout-view.transferring { height: 100%; }
+.transferring .checkout-card :deep(> .el-card__body) { display: flex; flex-direction: column; min-height: 0; }
+.checkout-card .file-progress { border: 1px solid var(--md-sys-color-outline-variant); border-radius: 6px; }
 .repository-tabs :deep(.el-tabs__header) { margin: 0; }
 .repository-tabs :deep(.el-tabs__nav-wrap::after) { display: none; }
 .repository-tabs :deep(.el-tabs__content) { display: none; }

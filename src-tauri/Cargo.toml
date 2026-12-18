@@ -30,6 +30,7 @@ sha2 = "0.10"
 flate2 = "1"
 tar = "0.4"
 fs2 = "0.4"
+tauri-plugin-clipboard-manager = "=2.3.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }

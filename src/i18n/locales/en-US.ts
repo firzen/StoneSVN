@@ -444,6 +444,8 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     revertFile: 'Revert this file',
     deleteUnversioned: 'Delete unversioned file',
     openInExplorer: 'Open in File Explorer',
+    copySvnUrl: "Copy URL",
+    svnUrlUnavailable: "This project has no SVN URL",
     copyPath: 'Copy Path',
     copyAbsolutePath: 'Copy Absolute Path',
     pathCopied: 'Path copied',

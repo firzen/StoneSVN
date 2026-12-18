@@ -444,6 +444,8 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     revertFile: '이 파일 되돌리기',
     deleteUnversioned: '버전 관리 안 된 파일 삭제',
     openInExplorer: '파일 탐색기에서 열기',
+    copySvnUrl: "URL 복사",
+    svnUrlUnavailable: "이 프로젝트에 SVN URL이 없습니다",
     copyPath: '경로 복사',
     copyAbsolutePath: '절대 경로 복사',
     pathCopied: '경로가 복사되었습니다',

@@ -1739,6 +1739,7 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .on_window_event(|_window, _event| {
             // Keep the macOS application and its workspace state alive when
             // closing the window. Explicit Quit still follows Tauri's exit path.
