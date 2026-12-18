@@ -89,6 +89,15 @@ pub(super) async fn execute_svn_with_timeout(
     path: Option<&str>,
     deadline: Duration,
 ) -> Result<String, SvnError> {
+    execute_svn_with_progress(args, path, deadline, None).await
+}
+
+pub(super) async fn execute_svn_with_progress(
+    args: &[&str],
+    path: Option<&str>,
+    deadline: Duration,
+    progress: Option<&super::progress::Progress>,
+) -> Result<String, SvnError> {
     let executable = current_svn_executable()?;
     let credentials = CREDENTIALS
         .get_or_init(Default::default)
@@ -102,6 +111,7 @@ pub(super) async fn execute_svn_with_timeout(
         ssl_compat::current_configurations()?,
         credentials,
         deadline,
+        progress,
     )
     .await
 }
@@ -120,6 +130,7 @@ async fn execute_svn_with_configuration(
         compatibility.into_iter().collect(),
         Vec::new(),
         SVN_TIMEOUT,
+        None,
     )
     .await
 }
@@ -131,6 +142,7 @@ async fn execute_svn_with_configurations(
     configurations: Vec<SslCompatibility>,
     credentials: Vec<Credentials>,
     deadline: Duration,
+    progress: Option<&super::progress::Progress>,
 ) -> Result<String, SvnError> {
     // Remote status (-u) connects to the server and needs the same scoped TLS
     // settings as info/log. Only purely local scans skip the metadata query.
@@ -192,6 +204,7 @@ async fn execute_svn_with_configurations(
         compatibility.as_ref(),
         credentials,
         deadline,
+        progress,
     )
     .await
 }
@@ -389,7 +402,16 @@ async fn execute_svn_with_compatibility(
     path: Option<&str>,
     compatibility: Option<&SslCompatibility>,
 ) -> Result<String, SvnError> {
-    execute_svn_with_credentials(executable, args, path, compatibility, None, SVN_TIMEOUT).await
+    execute_svn_with_credentials(
+        executable,
+        args,
+        path,
+        compatibility,
+        None,
+        SVN_TIMEOUT,
+        None,
+    )
+    .await
 }
 
 async fn execute_svn_with_credentials(
@@ -399,6 +421,7 @@ async fn execute_svn_with_credentials(
     compatibility: Option<&SslCompatibility>,
     credentials: Option<Credentials>,
     deadline: Duration,
+    progress: Option<&super::progress::Progress>,
 ) -> Result<String, SvnError> {
     let args_vec: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let mut cmd = Command::new(&executable);
@@ -449,13 +472,14 @@ async fn execute_svn_with_credentials(
         deadline,
         credentials.as_ref().map(|value| value.password.as_str()),
         args.first() == Some(&"checkout"),
+        progress,
     )
     .await
 }
 
 #[cfg(test)]
 async fn collect_command_output(cmd: &mut Command, deadline: Duration) -> Result<String, SvnError> {
-    collect_command_output_with_password(cmd, deadline, None, false).await
+    collect_command_output_with_password(cmd, deadline, None, false, None).await
 }
 
 async fn collect_command_output_with_password(
@@ -463,6 +487,7 @@ async fn collect_command_output_with_password(
     deadline: Duration,
     password: Option<&str>,
     checkout: bool,
+    progress: Option<&super::progress::Progress>,
 ) -> Result<String, SvnError> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     if password.is_none() {
@@ -477,7 +502,40 @@ async fn collect_command_output_with_password(
                 stdin.write_all(b"\n").await?;
             }
         }
-        child.wait_with_output().await
+        let Some(progress) = progress else {
+            return child.wait_with_output().await;
+        };
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let mut errors = child.stderr.take().unwrap();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let read_stdout = async {
+            let mut line = Vec::new();
+            let mut timer = tokio::time::interval(Duration::from_millis(80));
+            loop {
+                tokio::select! {
+                    _ = timer.tick() => progress.flush(),
+                    read = reader.read_until(b'\n', &mut line) => {
+                        let reached_eof = read? == 0;
+                        if line.is_empty() { break; }
+                        stdout.extend_from_slice(&line);
+                        progress.line(String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']));
+                        line.clear();
+                        if reached_eof { break; }
+                    }
+                }
+            }
+            progress.flush();
+            Ok::<_, std::io::Error>(())
+        };
+        let (status, _, _) =
+            tokio::try_join!(child.wait(), read_stdout, errors.read_to_end(&mut stderr))?;
+        Ok(std::process::Output {
+            status,
+            stdout,
+            stderr,
+        })
     };
     // Checkout can transfer large files without emitting progress for minutes.
     // Leave network timeouts to SVN rather than interrupting a healthy checkout
@@ -594,6 +652,7 @@ done
                     vec![config.clone()],
                     credentials.clone(),
                     SVN_TIMEOUT,
+                    None,
                 )
                 .await
                 .unwrap();
@@ -614,6 +673,7 @@ done
                         vec![config.clone()],
                         credentials.clone(),
                         SVN_TIMEOUT,
+                        None,
                     )
                     .await
                     .unwrap();
@@ -646,6 +706,7 @@ done
                         std::time::Duration::from_secs(5),
                         Some("test secret"),
                         false,
+                        None,
                     )
                     .await
                     .unwrap(),
@@ -963,6 +1024,50 @@ done
 
     #[cfg(unix)]
     #[test]
+    fn streams_checkout_notifications_before_exit() {
+        use std::sync::Mutex;
+        use tauri::ipc::{Channel, InvokeResponseBody};
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (send, received) = tokio::sync::oneshot::channel::<String>();
+            let ready = Mutex::new(Some(send));
+            let sink = Channel::new(move |message| {
+                if let (InvokeResponseBody::Json(json), Some(send)) =
+                    (message, ready.lock().unwrap().take())
+                {
+                    let _ = send.send(json);
+                }
+                Ok(())
+            });
+            let progress = super::super::progress::Progress::new(sink, Some("wc".into()));
+            let mut command = Command::new("sh");
+            command
+                .args(["-c", "printf 'A    wc/file\\n'; exec sleep 30"])
+                .kill_on_drop(true);
+            let work = collect_command_output_with_password(
+                &mut command,
+                Duration::from_secs(2),
+                None,
+                false,
+                Some(&progress),
+            );
+            tokio::pin!(work);
+            tokio::select! {
+                result = &mut work => panic!("command stopped before progress: {result:?}"),
+                message = received => {
+                    let event: serde_json::Value = serde_json::from_str(&message.unwrap()).unwrap();
+                    assert_eq!(event["items"][0]["path"], "file");
+                }
+            }
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn ui_cancellation_kills_the_executor_child() {
         use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("stonesvn-cancel-{}", std::process::id()));
@@ -1036,6 +1141,7 @@ done
                         Duration::from_millis(20),
                         None,
                         checkout,
+                        None,
                     )
                     .await;
                     if checkout {

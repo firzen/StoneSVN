@@ -41,6 +41,9 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
     }) },
     '@/composables/useSettings': { useSettings: () => ({ settings: {} }) },
     '@/composables/useSvnStatus': { isConflicted: file => file.status_code === 'conflicted' || file.prop_status === 'conflicted' },
+    '@/composables/useSvnProgress': { useSvnProgress: () => ({
+      state: {}, start: () => ({}), clear() {}, finish() {},
+    }) },
     '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined), state: {} }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@/api/svn': {
       svnUpdate: async (...args) => { updateArgs.push(args); calls.push('update'); await update.promise; await updateRequest(); return { files: updated, warning } },

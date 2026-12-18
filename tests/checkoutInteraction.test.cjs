@@ -16,6 +16,9 @@ function harness(checkout, cleanup = async () => ({ success: true })) {
     '@/composables/useWorkspace': { useWorkspace: () => ({ loadWorkspace: async path => { store.setCurrentPath(path); return true } }) },
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/api/svn': { svnCleanup: cleanup, svnCheckout: (...args) => { calls.push(args); return checkout(...args) } },
+    '@/composables/useSvnProgress': { useSvnProgress: () => ({
+      state: {}, start: () => ({}), clear() {}, finish() {},
+    }) },
     '@/composables/useSvnOperation': { useSvnOperation: () => ({ run: work => work(undefined) }), operationCancelled: error => String(error) === 'STONE_SVN_OPERATION_CANCELLED' },
     '@tauri-apps/plugin-dialog': {},
   }

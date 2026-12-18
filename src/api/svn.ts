@@ -1,3 +1,5 @@
+import type { Channel } from '@tauri-apps/api/core'
+import type { SvnProgressEvent } from '@/composables/useSvnProgress'
 import { invoke as invokeNative } from '@tauri-apps/api/core'
 import { invokeWithConnectionPrompt as invokeSvnWithConnectionPrompt } from './connection'
 import type { Revision, UpdateResult, CommandResult, SvnStatus, SvnLogEntry, SvnInfo, SvnAuthUser, DiffResult, FilePreviewResult, BlameLine, StashUnversionedEntry } from '@/types'
@@ -57,6 +59,7 @@ async function checkConnection(target: string, operation?: SvnOperationOptions):
 
 export interface SvnOperationOptions {
   operationId: string
+  progress?: Channel<SvnProgressEvent>
   onReady: () => void
 }
 
@@ -72,13 +75,13 @@ export async function svnCheckout(
     return invoke<CommandResult>('svn_checkout', { url, path, operationId: operation?.operationId })
   }
   await checkConnection(url, operation)
-  return invoke<CommandResult>('svn_checkout', { url, path, revision, operationId: operation?.operationId })
+  return invoke<CommandResult>('svn_checkout', { url, path, revision, operationId: operation?.operationId, ...(operation?.progress && { progress: operation.progress }) })
 }
 
 export async function svnUpdate(path: string, revision?: Revision, operation?: SvnOperationOptions, action?: string, targets?: string[]): Promise<UpdateResult> {
   if (operation) {
     await checkConnection(path, operation)
-    return invoke<UpdateResult>('svn_update', { path, revision, action, targets, operationId: operation.operationId })
+    return invoke<UpdateResult>('svn_update', { path, revision, action, targets, operationId: operation.operationId, ...(operation.progress && { progress: operation.progress }) })
   }
   return invokeWithConnectionPrompt<UpdateResult>('svn_update', { path, revision, targets })
 }

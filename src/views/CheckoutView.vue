@@ -102,6 +102,7 @@
         <el-button :loading="loading" :disabled="loading || workspaceStore.operationBusy" @click="cleanupAndRetry">{{ $t('checkout.cleanupRetry') }}</el-button>
       </el-alert>
       <SvnOperationProgress :task="operation" :protocol="repositoryType === 'git' ? 'git' : 'svn'" />
+      <SvnProgressPanel v-if="progress.state.phase" :state="progress.state" />
       <div v-if="output" class="output-area animate-fade-in">
         <div class="output-header">
           <span class="output-title">
@@ -130,6 +131,8 @@ import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { ElTree } from 'element-plus/es/components/tree/index'
 import type { LoadFunction } from 'element-plus/es/components/tree/src/tree.type'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
+import SvnProgressPanel from '@/components/SvnProgressPanel.vue'
+import { useSvnProgress } from '@/composables/useSvnProgress'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { useWorkspace } from '@/composables/useWorkspace'
@@ -141,6 +144,7 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 const router = useRouter()
 const operation = useSvnOperation()
+const progress = useSvnProgress()
 const repositoryType = ref<'svn' | 'git'>('svn')
 const workspaceStore = useWorkspaceStore()
 const { loadWorkspace } = useWorkspace()
@@ -250,6 +254,7 @@ const cleanupAndRetry = async () => {
 const runCheckout = async (request: CheckoutRequest, cleanup = false) => {
   loading.value = true
   workspaceStore.setOperationBusy(true)
+  progress.clear()
   output.value = ''
   outputFailed.value = false
   let completed = false
@@ -261,11 +266,16 @@ const runCheckout = async (request: CheckoutRequest, cleanup = false) => {
       if (!result.success) throw new Error(result.error || result.output)
       cleaning = false
     }
-    const result = await operation.run(options => svnCheckout(request.url, request.path, request.protocol === 'git' ? undefined : request.revision, options, request.protocol === 'git' ? 'git' : undefined))
+    const channel = request.protocol === 'svn' ? progress.start() : undefined
+    const result = await operation.run(options => svnCheckout(request.url, request.path, request.protocol === 'git' ? undefined : request.revision, { ...options, progress: channel }, request.protocol === 'git' ? 'git' : undefined))
     if (!result.success) throw new Error(result.error || result.output)
     output.value = result.output
+    if (channel) progress.state.phase = 'loadingWorkspace'
     completed = await loadWorkspace(request.path)
+    progress.finish(completed ? 'completed' : 'failed')
+    if (!completed) outputFailed.value = true
   } catch (err) {
+    progress.finish(operationCancelled(err) ? 'cancelled' : 'failed')
     if (request.protocol === 'svn' && (cleaning || isWorkingCopyLocked(err))) lockedRequest.value = request
     outputFailed.value = true
     output.value = operationCancelled(err) ? t('operation.cancelled') : `${t('common.error')}：${err}`
@@ -283,6 +293,7 @@ const resetForm = () => {
   form.url = ''
   form.path = ''
   form.revision = undefined
+  progress.clear()
   output.value = ''
 }
 </script>

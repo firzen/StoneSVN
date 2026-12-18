@@ -6,6 +6,7 @@ mod incoming;
 mod operations;
 mod parser;
 mod preview;
+pub mod progress;
 mod properties;
 mod revision_export;
 pub use revision_export::export_revision;
@@ -15,7 +16,7 @@ mod status_snapshot;
 mod status_usn;
 mod update_result;
 mod working_copy;
-pub use update_result::{update_with_result, UpdateResult};
+pub use update_result::{run_update, UpdateResult};
 pub use working_copy::{move_target, relocate, revert_preview, revert_reviewed};
 
 pub use executor::{configure_credentials, configure_svn_executable, SvnRuntimeInfo};

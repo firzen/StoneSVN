@@ -87,18 +87,13 @@ async fn snapshot(path: &str) -> Result<BTreeMap<String, Node>, SvnError> {
 fn notifications(output: &str) -> BTreeMap<String, Vec<u8>> {
     let mut paths = BTreeMap::new();
     for line in output.lines() {
-        let bytes = line.as_bytes();
-        if bytes.len() < 6
-            || bytes[4] != b' '
-            || !bytes[..4].iter().all(|b| b" ADUCGERB".contains(b))
-            || !bytes[..4].iter().any(|b| b"ADUCGER".contains(b))
-        {
+        let Some((status, path)) = super::progress::notification(line) else {
             continue;
-        }
-        let path = line[5..].to_string();
+        };
+        let path = path.to_owned();
         #[cfg(windows)]
         let path = path.replace('\\', "/");
-        paths.insert(path, bytes[..4].to_vec());
+        paths.insert(path, status.to_vec());
     }
     paths
 }
@@ -198,25 +193,71 @@ fn updated_files(
     files.into_values().collect()
 }
 
-pub async fn update_with_result(
+#[cfg(test)]
+async fn update_with_result(
     path: &str,
     revision: Option<u64>,
     targets: &[String],
 ) -> Result<UpdateResult, SvnError> {
+    update_result_with_progress(path, revision, targets, None).await
+}
+
+#[cfg(test)]
+pub async fn update_result_with_progress(
+    path: &str,
+    revision: Option<u64>,
+    targets: &[String],
+    progress: Option<&super::progress::Progress>,
+) -> Result<UpdateResult, SvnError> {
+    let mutation = run_update(path, revision, targets, progress).await?;
+    Ok(mutation.finish(path, progress).await)
+}
+
+pub struct UpdateMutation {
+    before: BTreeMap<String, Node>,
+    output: String,
+}
+
+pub async fn run_update(
+    path: &str,
+    revision: Option<u64>,
+    targets: &[String],
+    progress: Option<&super::progress::Progress>,
+) -> Result<UpdateMutation, SvnError> {
+    if let Some(progress) = progress {
+        progress.phase("scanning");
+    }
     let before = snapshot(path).await?;
-    let output = super::operations::update(path, revision, targets).await?;
-    // A metadata failure after a successful mutation must not report the update as failed.
-    let (files, warning) = match snapshot_changed(path, &output).await {
-        Ok(after) => (updated_files(&output, &before, &after), None),
-        Err(error) => (Vec::new(), Some(error.to_string())),
-    };
-    Ok(UpdateResult {
-        success: true,
-        output,
-        error: None,
-        files,
-        warning,
-    })
+    if let Some(progress) = progress {
+        progress.phase("updating");
+    }
+    let output = super::operations::update_with_progress(path, revision, targets, progress).await?;
+    Ok(UpdateMutation { before, output })
+}
+
+impl UpdateMutation {
+    pub async fn finish(
+        self,
+        path: &str,
+        progress: Option<&super::progress::Progress>,
+    ) -> UpdateResult {
+        let Self { before, output } = self;
+        if let Some(progress) = progress {
+            progress.phase("finalizing");
+        }
+        // A metadata failure after a successful mutation must not report the update as failed.
+        let (files, warning) = match snapshot_changed(path, &output).await {
+            Ok(after) => (updated_files(&output, &before, &after), None),
+            Err(error) => (Vec::new(), Some(error.to_string())),
+        };
+        UpdateResult {
+            success: true,
+            output,
+            error: None,
+            files,
+            warning,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -309,7 +350,58 @@ mod tests {
             .unwrap();
             assert_eq!(scoped_log.len(), 1);
             assert_eq!(scoped_log[0].revision, 2);
-            let result = update_with_result(workspace, None, &[]).await.unwrap();
+            use super::super::progress::Progress;
+            use std::sync::{Arc, Mutex};
+            use tauri::ipc::{Channel, InvokeResponseBody};
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let captured = events.clone();
+            let sink = Channel::new(move |message| {
+                let InvokeResponseBody::Json(json) = message else {
+                    panic!("expected JSON")
+                };
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_str::<serde_json::Value>(&json).unwrap());
+                Ok(())
+            });
+            let checkout_path = root.join("streamed");
+            let checkout_path = checkout_path.to_str().unwrap();
+            let checkout_progress = Progress::new(sink.clone(), Some(checkout_path.to_owned()));
+            super::super::checkout_with_progress(
+                &url,
+                checkout_path,
+                None,
+                Some(&checkout_progress),
+            )
+            .await
+            .unwrap();
+            assert!(events.lock().unwrap().drain(..).any(|event| {
+                event["items"].as_array().is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item["action"] == "added" && item["path"] == "中文 @.txt")
+                })
+            }));
+            let progress = Progress::new(sink, None);
+            let result = update_result_with_progress(workspace, None, &[], Some(&progress))
+                .await
+                .unwrap();
+            let events = events.lock().unwrap();
+            assert_eq!(events.first().unwrap()["phase"], "scanning");
+            assert_eq!(events.last().unwrap()["phase"], "finalizing");
+            for (action, path) in [
+                ("added", "new.txt"),
+                ("updated", "中文 @.txt"),
+                ("deleted", "gone.txt"),
+            ] {
+                assert!(events
+                    .iter()
+                    .filter_map(|event| event["items"].as_array())
+                    .flatten()
+                    .any(|item| item["action"] == action && item["path"] == path));
+            }
+            drop(events);
             assert!(result.warning.is_none());
             assert_eq!(result.files.len(), 3, "{}", result.output);
             let scoped = snapshot_changed(workspace, &result.output).await.unwrap();

@@ -25,8 +25,9 @@
 
       <div v-else class="update-content">
         <p v-if="updateTargets.length">{{ $t('finder.targets') }} {{ updateTargets.join(', ') }}</p>
-        <SvnOperationProgress :task="operation" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
-        <div v-if="updating && !operation.state.active" class="update-progress" role="status">{{ $t('common.loading') }}</div>
+        <SvnOperationProgress :task="operation" :cancel-disabled="progress.state.phase === 'finalizing'" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
+        <SvnProgressPanel v-if="progress.state.phase" :state="progress.state" />
+        <div v-if="updating && !operation.state.active && !progress.state.active" class="update-progress" role="status">{{ $t('common.loading') }}</div>
         <div class="update-navigation">
           <div class="update-tabs" role="tablist" :aria-label="$t('common.update')">
             <button v-for="tab in visibleTabs" :id="`update-tab-${tab.key}`" :key="tab.key" type="button" role="tab"
@@ -94,6 +95,8 @@
 </template>
 
 <script setup lang="ts">
+import SvnProgressPanel from '@/components/SvnProgressPanel.vue'
+import { useSvnProgress } from '@/composables/useSvnProgress'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
@@ -118,6 +121,7 @@ const updateTargets = computed(() => {
   return (Array.isArray(targets) ? targets : [targets]).filter((target): target is string => typeof target === 'string' && target.length > 0)
 })
 const operation = useSvnOperation()
+const progress = useSvnProgress()
 const { t, locale } = useI18n()
 const workspaceStore = useWorkspaceStore()
 const { refreshStatusAfterMutation } = useWorkspace()
@@ -234,9 +238,10 @@ const doUpdate = async (action?: 'abort') => {
     }
     clearUpdateResult()
     const targets = workspaceStore.repositoryKind === 'svn' ? updateTargets.value : []
-    const result = await operation.run(options => targets.length
-      ? svnUpdate(requestedPath, undefined, options, recoveryAction, targets)
-      : svnUpdate(requestedPath, undefined, options, recoveryAction))
+    progress.clear()
+    const channel = workspaceStore.repositoryKind === 'svn' ? progress.start() : undefined
+    const result = await operation.run(options =>
+      svnUpdate(requestedPath, undefined, { ...options, progress: channel }, recoveryAction, targets.length ? targets : undefined))
     if (workspaceStore.currentPath !== requestedPath) return
     updateStartRevision.value = startRevision
     updatedFiles.value = result.files
@@ -248,8 +253,10 @@ const doUpdate = async (action?: 'abort') => {
     updateEndRevision.value = 0
     updateWarning.value = result.warning || ''
     incoming.invalidate(requestedPath)
+    if (channel) progress.state.phase = 'refreshing'
     const refreshed = await refreshStatusAfterMutation()
     if (workspaceStore.currentPath !== requestedPath) return
+    progress.clear()
     updateEndRevision.value = refreshed ? localRevision.value : 0
     // Remote history may be slow. It must not hold the completed mutation busy,
     // and the fresh local scan must not be repeated by this background request.
@@ -258,6 +265,7 @@ const doUpdate = async (action?: 'abort') => {
     else ElMessage.success(t(updateAborted.value ? 'git.updateAborted' : 'update.completed'))
   } catch (err) {
     if (workspaceStore.currentPath !== requestedPath) return
+    progress.finish(operationCancelled(err) ? 'cancelled' : 'failed')
     const message = operationCancelled(err) ? t('operation.cancelled') : `${t('common.error')}：${err}`
     if (operationCancelled(err)) ElMessage.warning(message)
     else ElMessage.error(message)
@@ -290,6 +298,7 @@ watch(
   () => workspaceStore.currentPath,
   (path) => {
     clearUpdateResult()
+    progress.clear()
     selectedIncomingRevision.value = null
     if (isActive && path) {
       loadUpdateState()

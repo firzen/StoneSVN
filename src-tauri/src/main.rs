@@ -926,9 +926,17 @@ async fn svn_checkout(
     path: String,
     revision: Option<u64>,
     operation_id: Option<String>,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
+    webview: tauri::Webview,
 ) -> Result<CommandResult, String> {
-    operation::run(operation_id, async {
-        svn::checkout(&url, &path, revision)
+    let progress = progress.map(|channel| {
+        svn::progress::Progress::new(channel.channel_on(webview), Some(path.clone()))
+    });
+    let result = operation::run(operation_id, async {
+        if let Some(progress) = &progress {
+            progress.phase("checkingOut");
+        }
+        svn::checkout_with_progress(&url, &path, revision, progress.as_ref())
             .await
             .map(|output| CommandResult {
                 success: true,
@@ -937,7 +945,11 @@ async fn svn_checkout(
             })
             .map_err(|e| e.to_string())
     })
-    .await
+    .await;
+    if let Some(progress) = &progress {
+        progress.flush();
+    }
+    result
 }
 
 #[tauri::command]
@@ -946,13 +958,26 @@ async fn svn_update(
     targets: Option<Vec<String>>,
     revision: Option<u64>,
     operation_id: Option<String>,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
+    webview: tauri::Webview,
 ) -> Result<svn::UpdateResult, String> {
-    operation::run(operation_id, async {
-        svn::update_with_result(&path, revision, targets.as_deref().unwrap_or_default())
-            .await
-            .map_err(|e| e.to_string())
+    let progress =
+        progress.map(|channel| svn::progress::Progress::new(channel.channel_on(webview), None));
+    let result = operation::run(operation_id, async {
+        svn::run_update(
+            &path,
+            revision,
+            targets.as_deref().unwrap_or_default(),
+            progress.as_ref(),
+        )
+        .await
+        .map_err(|e| e.to_string())
     })
-    .await
+    .await;
+    if let Some(progress) = &progress {
+        progress.flush();
+    }
+    Ok(result?.finish(&path, progress.as_ref()).await)
 }
 
 #[tauri::command]

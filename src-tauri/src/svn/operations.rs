@@ -116,7 +116,12 @@ fn build_diff_args(
     Ok(args)
 }
 
-pub async fn checkout(url: &str, path: &str, revision: Option<u64>) -> Result<String, SvnError> {
+pub async fn checkout_with_progress(
+    url: &str,
+    path: &str,
+    revision: Option<u64>,
+    progress: Option<&super::progress::Progress>,
+) -> Result<String, SvnError> {
     let mut args: Vec<String> = vec!["checkout".to_string(), url.to_string(), path.to_string()];
 
     if let Some(rev) = revision {
@@ -125,7 +130,13 @@ pub async fn checkout(url: &str, path: &str, revision: Option<u64>) -> Result<St
     }
 
     let args_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    execute_svn(&args_refs, None).await
+    super::executor::execute_svn_with_progress(
+        &args_refs,
+        None,
+        super::executor::SVN_TIMEOUT,
+        progress,
+    )
+    .await
 }
 
 fn validate_scoped_target(workspace: &str, target: &str) -> Result<(), SvnError> {
@@ -144,10 +155,11 @@ fn validate_scoped_target(workspace: &str, target: &str) -> Result<(), SvnError>
     Ok(())
 }
 
-pub async fn update(
+pub async fn update_with_progress(
     path: &str,
     revision: Option<u64>,
     targets: &[String],
+    progress: Option<&super::progress::Progress>,
 ) -> Result<String, SvnError> {
     let mut args: Vec<String> = vec!["update".to_string()];
 
@@ -161,7 +173,13 @@ pub async fn update(
     }
     append_targets(&mut args, targets);
     let args_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    execute_svn(&args_refs, Some(path)).await
+    super::executor::execute_svn_with_progress(
+        &args_refs,
+        Some(path),
+        super::executor::SVN_TIMEOUT,
+        progress,
+    )
+    .await
 }
 
 pub(super) fn resolve_workspace_file_path(
