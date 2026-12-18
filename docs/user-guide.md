@@ -48,6 +48,11 @@ Select Add Remote Copy to open Checkout:
 | Destination | A dedicated local directory, preferably new. |
 | Revision | Empty for the latest revision, or a historical revision number. |
 
+- Track SVN checkout and update phases, elapsed time, file paths and counts by action. The list retains the latest 2,000 notifications and counts every notification.
+- Scroll up to pause automatic scrolling. Select Jump to latest to resume. Recent entries remain available after cancellation or failure.
+- Right-click a project and select Copy URL to copy its working copy’s SVN URL to the system clipboard.
+- Paste a repository URL and enter a destination to start checkout directly. Browse remains available for selecting a subdirectory.
+
 Start checkout and wait for the result. On failure, read the error before checking the URL, permissions, network, and destination. Checkout retrieves files; opening a workspace uses files already checked out.
 
 From v1.5.1, Checkout, Update, and Commit show status, elapsed time, and Cancel, including connection checks. Cancel stops the SVN process without undoing completed changes. Inspect the working copy after interruption and the log before retrying a cancelled commit. Checkout locks its form and Reset while running, then opens the destination chosen when the task started.

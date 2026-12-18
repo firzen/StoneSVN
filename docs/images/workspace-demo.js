@@ -138,6 +138,8 @@ export async function showPropertiesDemo() {
 export async function showUpdateDemo() {
   const original = window.__TAURI_INTERNALS__.invoke
   let completed = false
+  let nextCallback = 0
+  window.__TAURI_INTERNALS__.transformCallback = () => ++nextCallback
   window.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (command === 'svn_incoming_state') return { revision: 130, total: completed ? 0 : 2, logs: completed ? [] : [{
       revision: 130, author: 'demo', date: '2026-10-22T06:00:00Z', message: 'Improve workspace navigation',
@@ -145,7 +147,15 @@ export async function showUpdateDemo() {
     }, { revision: 129, author: 'demo', date: '2026-10-21T03:00:00Z', message: 'Remove legacy configuration',
       changed_paths: [{ action: 'D', path: '/trunk/src/legacy-config.ts' }],
     }] }
+    if (command === 'svn_begin_operation' || command === 'svn_finish_operation') return
     if (command === 'svn_update') {
+      args.progress.onmessage({ type: 'phase', phase: 'updating' })
+      args.progress.onmessage({ type: 'items', items: [
+        { action: 'updated', path: 'src/config.ts' },
+        { action: 'added', path: 'docs/update-guide.md' },
+        { action: 'deleted', path: 'src/legacy-config.ts' },
+      ] })
+      await new Promise(resolve => { window.finishDemoUpdate = resolve })
       completed = true
       return { success: true, warning: null, error: null, output: 'U    src/config.ts\nA    docs/update-guide.md\nD    src/legacy-config.ts\nUpdated to revision 130.',
         files: [['src/config.ts', 'M'], ['docs/update-guide.md', 'A'], ['src/legacy-config.ts', 'D'], ['docs', 'M']].map(([path, action]) => ({

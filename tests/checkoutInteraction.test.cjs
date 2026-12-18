@@ -144,3 +144,13 @@ test('a pasted SVN URL can be checked out without browsing the repository', asyn
   await h.doCheckout()
   assert.equal(h.calls[0][0], url)
 })
+
+test('Git initialization accepts a destination without a remote URL', async () => {
+  const h = harness(async () => ({ success: true, output: '' }))
+  h.repositoryType.value = 'git'
+  h.form.url = ''
+  assert.equal(h.canCheckout.value, true)
+  await h.doCheckout()
+  assert.equal(h.calls[0][0], '')
+  assert.equal(h.calls[0][4], 'git')
+})

@@ -172,6 +172,10 @@ async function main() {
           if (await page.locator('.incoming-badge:not(.conflict-badge)').textContent() !== '2') throw new Error('Incoming badge does not match the demo revisions')
           await page.screenshot({ path: path.join(screenshots, `${lang}-update-incoming.png`) })
           await page.locator('.update-view .header-actions .el-button--primary').click()
+          await page.waitForSelector('.progress-row.latest')
+          await settle(page)
+          await page.screenshot({ path: path.join(screenshots, `${lang}-update-progress.png`) })
+          await page.evaluate(() => window.finishDemoUpdate())
           await page.waitForSelector('.result-summary')
           await page.locator('.el-message').waitFor({ state: 'hidden' })
           for (const theme of ['light', 'dark']) {

@@ -239,7 +239,8 @@ const selectDirectory = async () => {
 }
 
 const canCheckout = computed(() =>
-  Boolean(form.url.trim() && form.path.trim()) && !loading.value && !browsing.value && !workspaceStore.operationBusy,
+  Boolean(form.path.trim()) && (repositoryType.value === 'git' || Boolean(form.url.trim())) &&
+  !loading.value && !browsing.value && !workspaceStore.operationBusy,
 )
 
 const doCheckout = async () => {

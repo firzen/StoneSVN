@@ -1,0 +1,37 @@
+{
+  "en": {
+    "title": "Live SVN checkout and update progress",
+    "items": [
+      "Follow file changes as they arrive. Scroll up to pause the list and jump back to the latest file.",
+      "Copy the SVN URL from the project menu or paste a URL directly into Checkout."
+    ]
+  },
+  "zh-CN": {
+    "title": "实时查看 SVN 检出和更新进度",
+    "items": [
+      "查看文件变化和分类计数。向上滚动暂停跟随，点击「回到最新」继续查看。",
+      "右键点击项目即可复制 SVN URL。粘贴 URL 并填写目标目录后即可直接检出。"
+    ]
+  },
+  "zh-TW": {
+    "title": "即時查看 SVN 檢出和更新進度",
+    "items": [
+      "查看檔案變更與分類統計。向上捲動可暫停跟隨，點選「跳至最新」繼續查看。",
+      "在專案上按右鍵即可複製 SVN URL。貼上 URL 並填入目標目錄後即可直接檢出。"
+    ]
+  },
+  "ja": {
+    "title": "SVN のチェックアウトと更新の進捗をリアルタイムで表示",
+    "items": [
+      "ファイルの変更と種類別の件数を表示します。上にスクロールすると自動追従が止まり、最新の項目に戻ると再開します。",
+      "プロジェクトの右クリックメニューから SVN URL をコピーできます。URL と保存先を入力すると直接チェックアウトできます。"
+    ]
+  },
+  "ko": {
+    "title": "SVN 체크아웃 및 업데이트 진행 상황 실시간 표시",
+    "items": [
+      "파일 변경 내역과 유형별 건수를 확인하세요. 위로 스크롤하면 자동 스크롤이 멈추고 최신 기록으로 이동하면 다시 시작됩니다.",
+      "프로젝트를 마우스 오른쪽 버튼으로 클릭해 SVN URL을 복사하세요. URL과 대상 폴더를 입력하면 바로 체크아웃할 수 있습니다."
+    ]
+  }
+}
