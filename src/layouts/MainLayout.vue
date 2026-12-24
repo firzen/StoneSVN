@@ -31,9 +31,6 @@
         <button class="tool-button" :class="{ active: routeName === 'stash' }" :aria-current="routeName === 'stash' ? 'page' : undefined" :title="$t('menu.stash')" :disabled="workspaceStore.operationBusy" @click="navigateTo('stash')">
           <el-icon><Archive /></el-icon><span>{{ $t('menu.stash') }}</span>
         </button>
-        <button class="tool-button" :class="{ active: routeName === 'blame' }" :aria-current="routeName === 'blame' ? 'page' : undefined" :title="$t('menu.blame')" :disabled="workspaceStore.operationBusy" @click="navigateTo('blame')">
-          <el-icon><Edit /></el-icon><span>{{ $t('menu.blame') }}</span>
-        </button>
         <span class="toolbar-divider" aria-hidden="true"></span>
         <button
           class="tool-button"
@@ -710,14 +707,14 @@ onUnmounted(() => {
   background: transparent;
 }
 
-:global(.theme-dark) .tool-button:disabled,
-:global(.dark) .tool-button:disabled {
+:global(.theme-dark .tool-button:disabled),
+:global(.dark .tool-button:disabled) {
   opacity: .5;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-:global(.theme-dark) .tool-button:disabled:hover,
-:global(.dark) .tool-button:disabled:hover {
+:global(.theme-dark .tool-button:disabled:hover),
+:global(.dark .tool-button:disabled:hover) {
   color: var(--md-sys-color-on-surface-variant);
   background: transparent;
 }
@@ -728,8 +725,8 @@ onUnmounted(() => {
   background: var(--md-sys-color-primary-container);
 }
 
-:global(.theme-dark) .tool-button.is-refreshing:disabled,
-:global(.dark) .tool-button.is-refreshing:disabled {
+:global(.theme-dark .tool-button.is-refreshing:disabled),
+:global(.dark .tool-button.is-refreshing:disabled) {
   opacity: 1;
   color: var(--md-sys-color-on-primary-container);
   background: var(--md-sys-color-primary-container);
@@ -985,8 +982,7 @@ onUnmounted(() => {
 .route-content :deep(.settings-view),
 .route-content :deep(.log-view),
 .route-content :deep(.diff-view),
-.route-content :deep(.properties-view),
-.route-content :deep(.blame-view) {
+.route-content :deep(.properties-view) {
   width: 100%;
   max-width: none;
   min-height: 100%;

@@ -41,7 +41,7 @@ function harness(api = {}) {
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, defineExpose() {}, defineProps: () => props, defineEmits: () => (...args) => events.push(args), require: name => { assert.ok(name in mocks, name); return mocks[name] } }
   const scope = vue.effectScope()
-  scope.run(() => vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { details, values, original, dirty, fetching, saving, error, save, setValue, resetValues, load, canExport, exportTarget, exporting, canBlame, openBlame, canDelete, canRestore, deleteTarget, restoreTarget, canAdd, canCancelAdd, addTarget, cancelAddTarget };', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, context))
+  scope.run(() => vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { details, values, original, dirty, fetching, saving, error, save, setValue, resetValues, load, canExport, exportTarget, exporting, canTimeline, openTimeline, canDelete, canRestore, deleteTarget, restoreTarget, canAdd, canCancelAdd, addTarget, cancelAddTarget };', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, context))
   return { ...context.exports.actions, props, store, calls, events, refreshes: () => refreshes, stop: () => scope.stop() }
 }
 
@@ -85,17 +85,16 @@ test('a partial write refreshes status, releases the busy lock and keeps remaini
 })
 
 
-test('blame opens the inspected versioned file and blocks directories, unversioned files and busy reads', async () => {
+test('timeline opens versioned targets and blocks unversioned files and busy reads', async () => {
   const h = harness({ read: async () => ({ ...detail(), info: { revision: 42 } }) })
-  h.openBlame()
-  assert.equal(h.events.some(event => event[0] === 'blame'), false)
+  h.openTimeline()
+  assert.equal(h.events.some(event => event[0] === 'timeline'), false)
   await flush()
   h.setValue('test:draft', 'pending')
-  h.openBlame()
-  assert.deepEqual(Array.from(h.events.at(-1)), ['blame', 'a.txt'])
+  h.openTimeline()
+  assert.deepEqual(Array.from(h.events.at(-1)), ['timeline', 'a.txt', false])
   assert.equal(h.values.value['test:draft'], 'pending')
   for (const change of [
-    () => { h.details.value.directory = true },
     () => { h.details.value.info = null },
     () => { h.details.value.info.revision = 0 },
     () => { h.props.disabled = true },
@@ -107,8 +106,8 @@ test('blame opens the inspected versioned file and blocks directories, unversion
     h.props.disabled = false; h.store.operationBusy = false; h.fetching.value = false; h.saving.value = false
     change()
     const before = h.events.length
-    h.openBlame()
-    assert.equal(h.canBlame.value, false)
+    h.openTimeline()
+    assert.equal(h.canTimeline.value, false)
     assert.equal(h.events.length, before)
   }
   h.stop()
@@ -201,19 +200,19 @@ test('export cancellation and changed selection do not write; failures release t
 })
 
 
-test('symbolic links cannot export, blame or restore their target through the inspector', async () => {
+test('symbolic links cannot export, timeline or restore their target through the inspector', async () => {
   const h = harness({ read: async () => ({ ...detail(), link_target: '/outside/node_modules', editable: false, info: { revision: 42, schedule: 'normal' } }) })
   await flush()
   assert.equal(h.error.value, '')
   assert.equal(h.details.value.link_target, '/outside/node_modules')
   assert.equal(h.canExport.value, false)
-  assert.equal(h.canBlame.value, false)
+  assert.equal(h.canTimeline.value, false)
   assert.equal(h.canRestore.value, false)
-  h.openBlame()
+  h.openTimeline()
   await h.exportTarget()
   await h.restoreTarget()
   assert.equal(h.calls.length, 0)
-  assert.equal(h.events.some(event => event[0] === 'blame'), false)
+  assert.equal(h.events.some(event => event[0] === 'timeline'), false)
   h.stop()
 })
 
@@ -274,13 +273,15 @@ test('add dialogs respect cancellation and target changes; failed unadds refresh
 })
 
 
-test('restore supports versioned directories and workspace root while blame stays file-only', async () => {
+test('restore and timeline support versioned directories and workspace root', async () => {
   for (const file of ['dir/nested', '.']) {
     let hint
     const h = harness({ read: async () => ({ ...detail(), directory: true, info: { revision: 42, schedule: 'normal' } }), prompt: async message => { hint = message.children[0].children; return { value: '7' } } })
     h.props.file = file
     await flush()
-    assert.equal(h.canBlame.value, false)
+    assert.equal(h.canTimeline.value, true)
+    h.openTimeline()
+    assert.deepEqual(Array.from(h.events.at(-1)), ['timeline', file, true])
     assert.equal(h.canRestore.value, true)
     await h.restoreTarget()
     assert.deepEqual(h.calls[0], ['restore', '/wc', file, 7])

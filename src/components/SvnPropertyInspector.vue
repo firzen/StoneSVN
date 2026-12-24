@@ -3,15 +3,15 @@
     <header>
       <strong>{{ t('properties.title') }}</strong><span v-if="dirty || gitSettingsDirty" class="dirty-dot" :title="t('properties.unsaved')">●</span>
       <Teleport :to="actionsTarget || 'body'" :disabled="!actionsTarget">
-        <div v-if="showBlame && file" v-show="actionsActive !== false" class="target-actions">
+        <div v-if="showTimeline && file" v-show="actionsActive !== false" class="target-actions">
           <SvnTargetOperations :workspace="workspace" :file="file" :details="details" :status="status" :disabled="disabled || dirty || fetching || saving || exporting"
             v-slot="{ canMove, canRevert, hasDraft, moveTarget, revertTarget }" @mutated="targetOperationsMutated">
-            <div v-show="canRevert || canExport || exporting || canBlame" class="action-group">
+            <div v-show="canRevert || canExport || exporting || canTimeline" class="action-group">
               <el-button v-if="canRevert" text size="small" type="danger" :title="t('svnActions.revertLocal')" @click="revertTarget"><el-icon><Back /></el-icon>{{ t('common.revert') }}</el-button>
               <el-button v-if="canExport || exporting" text size="small" :disabled="exporting" @click="exportTarget">
                 <el-icon :class="{ 'is-loading': exporting }"><Loading v-if="exporting" /><Download v-else /></el-icon>{{ t('properties.export') }}
               </el-button>
-              <el-button v-if="canBlame" text size="small" @click="openBlame"><el-icon><Edit /></el-icon>{{ t('menu.blame') }}</el-button>
+              <el-button v-if="canTimeline" text size="small" @click="openTimeline"><el-icon><GitBranch /></el-icon>{{ t('menu.log') }}</el-button>
             </div>
             <div v-show="canMove || canAdd || canCancelAdd" class="action-group">
               <el-button v-if="canMove" text size="small" @click="moveTarget(true)"><el-icon><Edit /></el-icon>{{ t('svnActions.rename') }}</el-button>
@@ -97,6 +97,7 @@
 </template>
 
 <script setup lang="ts">
+import { GitBranch } from '@/components/icons/materialIcons'
 import GitRepositorySettings from './GitRepositorySettings.vue'
 import { gitRepositorySettingsDrafts } from '@/utils/gitRepositorySettingsDrafts'
 import SvnTargetOperations from './SvnTargetOperations.vue'
@@ -113,8 +114,8 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
 import type { Revision, PropertyDetails, SvnStatus } from '@/types'
 
-const props = defineProps<{ workspace: string; file: string; status?: SvnStatus; disabled: boolean; showBlame?: boolean; actionsTarget?: string; actionsActive?: boolean }>()
-const emit = defineEmits<{ busy: [value: boolean]; dirty: [value: boolean]; blame: [file: string]; mutated: [action: 'delete' | 'restore' | 'refresh'] }>()
+const props = defineProps<{ workspace: string; file: string; status?: SvnStatus; disabled: boolean; showTimeline?: boolean; actionsTarget?: string; actionsActive?: boolean }>()
+const emit = defineEmits<{ busy: [value: boolean]; dirty: [value: boolean]; timeline: [file: string, directory: boolean]; mutated: [action: 'delete' | 'restore' | 'refresh'] }>()
 const { t } = useI18n()
 const store = useWorkspaceStore()
 const gitSettingsDirty = ref(false)
@@ -142,9 +143,9 @@ async function exportTarget() {
   } catch (err) { ElMessage.error(String(err)) }
   finally { exporting.value = false; emit('busy', false); store.setOperationBusy(false) }
 }
-const canBlame = computed(() => Boolean(props.file && details.value?.info && Boolean(details.value.info.revision)
-  && !details.value.directory && !details.value?.link_target && !fetching.value && !saving.value && !props.disabled && !store.operationBusy))
-function openBlame() { if (canBlame.value) emit('blame', props.file) }
+const canTimeline = computed(() => Boolean(props.file && details.value?.info && Boolean(details.value.info.revision)
+  && !details.value?.link_target && !fetching.value && !saving.value && !props.disabled && !store.operationBusy))
+function openTimeline() { if (canTimeline.value) emit('timeline', props.file, Boolean(details.value?.directory)) }
 const values = ref<Record<string, string>>({})
 const original = ref<Record<string, string>>({})
 const newName = ref('')

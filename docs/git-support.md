@@ -4,7 +4,7 @@ English | [简体中文](git-support.zh-CN.md)
 
 Open an existing Git working tree using the workspace picker. In Checkout, choose Git to clone a repository, or leave its URL empty to initialize the destination. SVN workspace records and behavior remain compatible. Git uses the existing workspace, commit, update, Properties, timeline, diff and conflict screens through a backend adapter. Their layout and selection, pagination, result and dialog flows remain shared. SVN property editing is hidden for Git, while general file metadata and applicable file actions stay in the original Properties page.
 
-The existing toolbar keeps Stash and Trace in the same positions. Git uses the same application patch stash and paginated file-history pages.
+Git and SVN share Stash and Timeline. Timeline supports project, folder, and file history.
 
 ## Application stashes
 

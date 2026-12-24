@@ -103,7 +103,7 @@ Use the 4px grid: `--app-spacing-xs`, `--app-spacing-sm`, `--app-spacing`, `--ap
 | Panel/page header | `--app-size-panel-header` / `--app-size-page-header` | 52/62px |
 | Toolbar minimum/status bar/default sidebar | `--app-size-toolbar` / `--app-size-statusbar` / `--app-size-sidebar` | 80/28/240px |
 
-Toolbar: brand left; Workspace, Timeline, Properties, Update, Commit, Stash, Trace, Refresh, Open With center; Settings/language right. Icons sit over text with 6px between desktop buttons, 7px internally, minimum 44 × 56px, 12px radius. Language retains the globe without an arrow.
+Toolbar: brand left; Workspace, Timeline, Properties, Update, Commit, Stash, Refresh, Open With center; Settings/language right. Icons sit over text with 6px between desktop buttons, 7px internally, minimum 44 × 56px, 12px radius. Language retains the globe without an arrow.
 
 Sidebar defaults to 240px and adjusts between 200–360px by drag or separator arrow keys. Add Local Copy and Add Remote Copy stack at the bottom with 6px gap and desktop minimum 36px height. Remote opens Checkout. Truncated paths must be available through hints/copy. Counts come only from completed scans.
 

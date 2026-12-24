@@ -1241,133 +1241,133 @@ const handleFileAction = async (file: SvnStatus) => {
   background: var(--md-sys-color-surface-container-low);
 }
 
-:global(.theme-dark) .workspace-layout,
-:global(.dark) .workspace-layout {
+:global(.theme-dark .workspace-layout),
+:global(.dark .workspace-layout) {
   background: var(--md-sys-color-surface-dim);
 }
 
-:global(.theme-dark) .center-panel,
-:global(.theme-dark) .right-panel,
-:global(.dark) .center-panel,
-:global(.dark) .right-panel {
+:global(.theme-dark .center-panel),
+:global(.theme-dark .right-panel),
+:global(.dark .center-panel),
+:global(.dark .right-panel) {
   background: var(--md-sys-color-surface-container-lowest) !important;
 }
 
-:global(.theme-dark) .right-panel,
-:global(.dark) .right-panel {
+:global(.theme-dark .right-panel),
+:global(.dark .right-panel) {
   border-left-color: rgba(115, 115, 115, .18) !important;
 }
 
-:global(.theme-dark) .panel-header,
-:global(.theme-dark) .diff-header,
-:global(.dark) .panel-header,
-:global(.dark) .diff-header {
+:global(.theme-dark .panel-header),
+:global(.theme-dark .diff-header),
+:global(.dark .panel-header),
+:global(.dark .diff-header) {
   background: var(--md-sys-color-surface-container) !important;
   border-color: rgba(115, 115, 115, .16) !important;
 }
 
-:global(.theme-dark) .panel-title,
-:global(.dark) .panel-title {
+:global(.theme-dark .panel-title),
+:global(.dark .panel-title) {
   color: var(--md-sys-color-on-surface) !important;
 }
 
-:global(.theme-dark) .status-summary,
-:global(.dark) .status-summary {
+:global(.theme-dark .status-summary),
+:global(.dark .status-summary) {
   background: var(--md-sys-color-surface-container-lowest) !important;
   border-color: rgba(115, 115, 115, .14) !important;
 }
 
-:global(.theme-dark) .status-badge,
-:global(.dark) .status-badge {
+:global(.theme-dark .status-badge),
+:global(.dark .status-badge) {
   color: var(--md-sys-color-on-surface-variant);
   border-color: var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-low) !important;
 }
 
-:global(.theme-dark) .status-badge:hover,
-:global(.dark) .status-badge:hover {
+:global(.theme-dark .status-badge:hover),
+:global(.dark .status-badge:hover) {
   color: var(--md-sys-color-on-surface);
   background: var(--md-sys-color-surface-container-high) !important;
 }
 
-:global(.theme-dark) .status-badge.active,
-:global(.dark) .status-badge.active {
+:global(.theme-dark .status-badge.active),
+:global(.dark .status-badge.active) {
   color: var(--md-sys-color-on-primary-container) !important;
   border-color: var(--md-sys-color-primary) !important;
   background: var(--md-sys-color-primary-container) !important;
 }
 
-:global(.theme-dark) .status-badge.active .badge-label,
-:global(.dark) .status-badge.active .badge-label {
+:global(.theme-dark .status-badge.active .badge-label),
+:global(.dark .status-badge.active .badge-label) {
   color: var(--md-sys-color-on-primary-container) !important;
 }
 
-:global(.theme-dark) .file-list,
-:global(.dark) .file-list {
+:global(.theme-dark .file-list),
+:global(.dark .file-list) {
   background: var(--md-sys-color-surface-container-lowest);
 }
 
-:global(.theme-dark) .file-item,
-:global(.dark) .file-item {
+:global(.theme-dark .file-item),
+:global(.dark .file-item) {
   color: var(--md-sys-color-on-surface-variant) !important;
   background: var(--md-sys-color-surface-container-lowest) !important;
   border-bottom-color: rgba(115, 115, 115, .12) !important;
 }
 
-:global(.theme-dark) .file-item:hover,
-:global(.dark) .file-item:hover {
+:global(.theme-dark .file-item:hover),
+:global(.dark .file-item:hover) {
   color: var(--md-sys-color-on-surface) !important;
   background: var(--md-sys-color-surface-container-high) !important;
 }
 
-:global(.theme-dark) .file-item.selected,
-:global(.dark) .file-item.selected {
+:global(.theme-dark .file-item.selected),
+:global(.dark .file-item.selected) {
   color: var(--md-sys-color-on-primary-container) !important;
   background: var(--md-sys-color-primary-container) !important;
 }
 
-:global(.theme-dark) .file-actions :deep(.el-button),
-:global(.dark) .file-actions :deep(.el-button) {
+:global(.theme-dark .file-actions .el-button),
+:global(.dark .file-actions .el-button) {
   color: var(--md-sys-color-on-surface-variant);
   background: var(--md-sys-color-surface-container);
   border-color: rgba(115, 115, 115, .16);
 }
 
-:global(.theme-dark) .file-actions :deep(.el-button:hover),
-:global(.dark) .file-actions :deep(.el-button:hover) {
+:global(.theme-dark .file-actions .el-button:hover),
+:global(.dark .file-actions .el-button:hover) {
   color: var(--md-sys-color-on-surface);
   background: var(--md-sys-color-surface-container-highest);
   border-color: rgba(143, 160, 174, .28);
 }
 
-:global(.theme-dark) .empty-diff,
-:global(.theme-dark) .empty-files,
-:global(.dark) .empty-diff,
-:global(.dark) .empty-files {
+:global(.theme-dark .empty-diff),
+:global(.theme-dark .empty-files),
+:global(.dark .empty-diff),
+:global(.dark .empty-files) {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-:global(.theme-dark) .empty-diff .el-icon,
-:global(.theme-dark) .empty-files .el-icon,
-:global(.dark) .empty-diff .el-icon,
-:global(.dark) .empty-files .el-icon {
+:global(.theme-dark .empty-diff .el-icon),
+:global(.theme-dark .empty-files .el-icon),
+:global(.dark .empty-diff .el-icon),
+:global(.dark .empty-files .el-icon) {
   color: var(--md-sys-color-outline);
 }
 
-:global(.theme-dark) .file-context-menu,
-:global(.dark) .file-context-menu {
+:global(.theme-dark .file-context-menu),
+:global(.dark .file-context-menu) {
   border-color: rgba(115, 115, 115, .2);
   background: var(--md-sys-color-surface-container);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .34);
 }
 
-:global(.theme-dark) .context-menu-item,
-:global(.dark) .context-menu-item {
+:global(.theme-dark .context-menu-item),
+:global(.dark .context-menu-item) {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-:global(.theme-dark) .context-menu-item:hover,
-:global(.dark) .context-menu-item:hover {
+:global(.theme-dark .context-menu-item:hover),
+:global(.dark .context-menu-item:hover) {
   color: var(--md-sys-color-on-surface);
   background: var(--md-sys-color-surface-container-high);
 }

@@ -92,16 +92,16 @@ const handleLanguageChange = (command: string) => {
   stroke-width: 2;
 }
 
-:global(.theme-dark) .language-switcher-button,
-:global(.dark) .language-switcher-button {
+:global(.theme-dark .language-switcher-button),
+:global(.dark .language-switcher-button) {
   color: var(--md-sys-color-on-surface-variant);
   background: transparent;
 }
 
-:global(.theme-dark) .language-switcher-button:hover,
-:global(.theme-dark) .language-switcher-button:focus,
-:global(.dark) .language-switcher-button:hover,
-:global(.dark) .language-switcher-button:focus {
+:global(.theme-dark .language-switcher-button:hover),
+:global(.theme-dark .language-switcher-button:focus),
+:global(.dark .language-switcher-button:hover),
+:global(.dark .language-switcher-button:focus) {
   color: var(--md-sys-color-on-surface);
   background: var(--md-sys-state-hover);
 }

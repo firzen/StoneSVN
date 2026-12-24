@@ -122,7 +122,7 @@
                       @click.stop="revertFile(row.node.entry)">{{ $t('common.revert') }}</button>
                     <button v-if="!isDirectoryChange(row.node) && !['unversioned', 'added'].includes(row.node.entry.status_code)" type="button" class="diff-link"
                       :disabled="loading || workspaceStore.operationBusy"
-                      @click.stop="viewBlame(row.node)">{{ $t('menu.blame') }}</button>
+                      @click.stop="viewTimeline(row.node)">{{ $t('menu.log') }}</button>
                     <button type="button" class="diff-link" :disabled="loading || workspaceStore.operationBusy"
                       @click.stop="viewDiff(row.node.entry.path)">{{ $t('common.diff') }}</button>
                   </template>
@@ -382,10 +382,10 @@ const handleRowDoubleClick = async (event: MouseEvent, node: ChangeNode) => {
     viewDiff(node.path)
   }
 }
-const viewBlame = (node: ChangeNode) => {
+const viewTimeline = (node: ChangeNode) => {
   if (loading.value || workspaceStore.operationBusy || !node.entry || isDirectoryChange(node)
     || ['unversioned', 'added'].includes(node.entry.status_code)) return
-  router.push({ name: 'blame', query: { path: node.path } })
+  router.push({ name: 'log', query: { path: node.path, workspace: workspaceStore.currentPath, kind: 'file' } })
 }
 const revertFile = async (file: SvnStatus) => {
   const workspace = workspaceStore.currentPath

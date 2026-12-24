@@ -102,10 +102,12 @@ async fn logs(path: &Path, args: &Value, incoming: bool) -> Result<Value, String
         range,
         "--",
     ];
-    let file = string(args, "file");
-    if !file.is_empty() {
-        valid_files(&[file.into()])?;
-        command.push(file);
+    let target = args["target"]
+        .as_str()
+        .unwrap_or_else(|| string(args, "file"));
+    if !target.is_empty() {
+        valid_files(&[target.into()])?;
+        command.push(target);
     }
     let entries = super::parser::parse_history(&run_env(path, &command, None).await?)?;
     let cursor = string(args, "startRev");

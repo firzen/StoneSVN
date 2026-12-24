@@ -16,7 +16,7 @@ Built with Tauri, Rust, and Vue 3, it uses the local SVN CLI and preserves SVN's
 
 Development UI from the current source, captured on 2026-10-18 with fictional projects, paths, and diffs. No real repository or personal data is shown. [Dark theme](docs/images/screenshots/en-workspace-dark.png).
 
-Current stable version: **1.10.1**. See the [release notes](docs/releases/v1.10.1.md), [release workflow](docs/releasing.md), and [performance comparison with v0.6.2](docs/workspace-startup-benchmark.md).
+Current stable version: **1.11.0**. See the [release notes](docs/releases/v1.11.0.md), [release workflow](docs/releasing.md), and [performance comparison with v0.6.2](docs/workspace-startup-benchmark.md).
 
 Git workspaces support selected-file commit-and-upload, fetch/merge updates, conflict recovery and an on-demand Git runtime. See [Git workspaces and current limits](docs/git-support.md).
 
@@ -89,7 +89,7 @@ These are application-level filters; they do not change SVN's `svn:ignore` or `s
 
 ## Properties and File History
 
-The Properties page provides a project tree, recursive file search, and SVN property editing. Export a versioned file or directory, including local edits and excluding `.svn` metadata, to a new destination directory. Schedule deletion or restore a clean versioned file to a specified revision, then review and commit the local changes separately. The file history view lists revisions; double-click a revision to inspect its diff.
+The Properties page provides a project tree, recursive file search, and SVN property editing. Export a versioned file or directory, including local edits and excluding `.svn` metadata, to a new destination directory. Schedule deletion or restore a clean versioned file to a specified revision, then review and commit the local changes separately. Open Timeline for a file or folder. Double-click a file revision to inspect its diff.
 
 ![Properties and file actions with fictional data](docs/images/screenshots/en-properties.png)
 

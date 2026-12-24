@@ -228,9 +228,9 @@ Timeline shows 20 commits per page with Previous/Next navigation. Combine author
 
 Open a commit to inspect its full message and changed paths, then select a file to view that commit's diff. Uncommitted edits belong in the workspace; the timeline shows repository history.
 
-### Trace a file's history
+### File and folder history
 
-In Trace, select or enter a file within the current workspace and load its revisions, authors, dates, and messages. Open a record's diff from there. This is file commit history, not a line-by-line annotation view. For the last author of each line, use `svn blame` or another client supporting annotations.
+Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Double-click a file revision to compare it, or open Commit Details to inspect the full commit. Choose Entire project to clear the path. For line annotations, use `svn blame`.
 
 ![Dark theme with the same status meanings and operations](docs/images/screenshots/en-workspace-dark.png)
 
@@ -242,7 +242,7 @@ File filtering is local and global across workspaces, and disabled by default. E
 
 Distinguish authentication, TLS, and certificate failures. Approve compatibility or certificate exceptions only for trusted servers. Remove saved exceptions in Remembered Servers to validate the next connection again.
 
-Diff viewers provide − / + text-size controls (10–28px), shared across views and remembered after restarting. Commit rows also offer Revert and Trace when supported; double-click a file to compare. After committing, the page keeps the output visible.
+Diff viewers provide − / + text-size controls (10–28px), shared across views and remembered after restarting. Commit rows also offer Revert and Timeline when supported; double-click a file to compare. After committing, the page keeps the output visible.
 
 ## Troubleshooting and command reference
 

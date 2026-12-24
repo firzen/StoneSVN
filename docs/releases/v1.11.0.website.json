@@ -1,0 +1,47 @@
+{
+  "en": {
+    "title": "One Timeline for projects, files, and folders",
+    "items": [
+      "Use Timeline for the whole project or filter it to a file or folder. Existing file history entry points now open Timeline.",
+      "Right-click a node in the Properties project tree to reveal it in the file manager, copy its path, or open its Timeline.",
+      "In commit details, click Compare beside a changed file or double-click the row to open its diff.",
+      "Fix the blue window border after opening Timeline in dark mode and keep Query accessible in narrow windows."
+    ]
+  },
+  "zh-CN": {
+    "title": "统一项目、文件和文件夹的时间线",
+    "items": [
+      "在时间线中查看整个项目、单个文件或文件夹的提交记录。原有的文件追溯入口统一打开时间线。",
+      "右键单击属性页的项目树节点，可在文件管理器中显示、复制路径或打开时间线。",
+      "在提交详情中，单击变更文件右侧的「对比」或双击文件行，即可查看差异。",
+      "修复深色模式打开时间线后出现的蓝色外框，以及窗口较窄时「查询」按钮被遮挡的问题。"
+    ]
+  },
+  "zh-TW": {
+    "title": "統一專案、檔案和資料夾的時間軸",
+    "items": [
+      "可在時間軸中查看整個專案、單一檔案或資料夾的提交記錄。",
+      "在屬性頁的專案樹上按右鍵，可在檔案管理員中顯示、複製路徑或開啟時間軸。",
+      "在提交詳情中，點選變更檔案旁的「比對」或按兩下檔案列，即可查看差異。",
+      "修正深色模式的藍色外框，以及視窗較窄時查詢按鈕被遮住的問題。"
+    ]
+  },
+  "ja": {
+    "title": "プロジェクト・ファイル・フォルダーの履歴をタイムラインに統合",
+    "items": [
+      "タイムラインでプロジェクト全体、ファイル、フォルダーのコミット履歴を確認できます。",
+      "プロパティ画面のツリーを右クリックすると、ファイルマネージャーでの表示、パスのコピー、タイムラインの表示ができます。",
+      "コミット詳細では、変更ファイルの比較ボタンをクリックするか、ファイルの行をダブルクリックして差分を開けます。",
+      "ダークモードで青い枠が表示される問題と、ウィンドウ幅が狭いときに検索ボタンが隠れる問題を修正しました。"
+    ]
+  },
+  "ko": {
+    "title": "프로젝트·파일·폴더 이력을 타임라인으로 통합",
+    "items": [
+      "타임라인에서 전체 프로젝트, 파일 또는 폴더의 커밋 이력을 확인할 수 있습니다.",
+      "속성 화면의 프로젝트 트리에서 마우스 오른쪽 버튼을 클릭하면 파일 관리자에서 보기, 경로 복사, 타임라인 열기를 사용할 수 있습니다.",
+      "커밋 상세에서 변경 파일 옆의 비교 버튼을 클릭하거나 파일 행을 두 번 클릭하면 차이를 볼 수 있습니다.",
+      "다크 모드에서 파란 테두리가 나타나는 문제와 창이 좁을 때 조회 버튼이 가려지는 문제를 수정했습니다."
+    ]
+  }
+}

@@ -43,7 +43,7 @@ function harness(entries, options = {}) {
   }
   const script = fs.readFileSync('src/views/CommitView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, Element: class {}, sessionStorage: { setItem() {} }, setTimeout() {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewBlame, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
+  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewTimeline, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context)
   return { ...context.exports.actions, store, deletions, commits, opened, routes, reverts, previews, confirmations, refreshes: () => refreshes }
@@ -79,7 +79,7 @@ test('revert previews and confirms the target, then refreshes; cancellation and 
   assert.equal(unversioned.previews.length, 0)
 })
 
-test('double-click opens file diff and blame opens history, excluding directory and unversioned history', () => {
+test('double-click opens file diff and timeline opens history, excluding directory and unversioned history', () => {
   const h = harness([entry('a.txt'), entry('dir/b.txt'), entry('new.txt', 'unversioned')])
   const node = path => h.flatRows.value.find(row => row.node.path === path).node
   h.handleRowDoubleClick({ target: null }, node('a.txt'))
@@ -87,11 +87,11 @@ test('double-click opens file diff and blame opens history, excluding directory 
   assert.equal(h.routes[0].query.path, 'a.txt')
   h.handleRowDoubleClick({ target: null }, node('dir'))
   assert.equal(h.routes.length, 1)
-  h.viewBlame(node('a.txt'))
-  assert.equal(h.routes[1].name, 'blame')
+  h.viewTimeline(node('a.txt'))
+  assert.equal(h.routes[1].name, 'log')
   assert.equal(h.routes[1].query.path, 'a.txt')
-  h.viewBlame(node('new.txt'))
-  h.viewBlame(node('dir'))
+  h.viewTimeline(node('new.txt'))
+  h.viewTimeline(node('dir'))
   h.store.setOperationBusy(true)
   h.handleRowDoubleClick({ target: null }, node('a.txt'))
   assert.equal(h.routes.length, 2)

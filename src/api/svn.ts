@@ -115,10 +115,6 @@ export async function svnLog(
   return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_log', { path, limit, startRev, endRev, keyword, author, dateFrom, dateTo, target })
 }
 
-export async function svnFileLog(path: string, file: string, limit: number, startRev?: Revision): Promise<SvnLogEntry[]> {
-  return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_log', { path, file, limit, startRev })
-}
-
 export async function svnCurrentUser(path: string): Promise<SvnAuthUser | null> {
   return invoke<SvnAuthUser | null>('svn_current_user', { path })
 }

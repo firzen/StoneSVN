@@ -58,9 +58,7 @@ const router = createRouter({
         },
         {
           path: 'blame',
-          name: 'blame',
-          component: () => import('@/views/BlameView.vue'),
-          meta: { title: 'menu.blame' },
+          redirect: to => ({ name: 'log', query: { path: to.query.path, kind: 'file' } }),
         },
         {
           path: 'settings',

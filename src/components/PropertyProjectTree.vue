@@ -14,7 +14,10 @@
     <VirtualViewport ref="viewport" :item-count="rows.length" :row-height="30" role="tree" :aria-label="t('properties.projectFiles')"
       :reset-key="`${workspace}|${searchQuery}`" :content-width="220" @keydown.self="focusRow(0)">
       <template #default="{ start, end }">
-        <div v-for="(row, index) in rows.slice(start, end)" :key="JSON.stringify([row.workspace, row.path, row.type])"
+        <el-dropdown v-for="(row, index) in rows.slice(start, end)" :key="JSON.stringify([row.workspace, row.path, row.type])"
+          trigger="contextmenu" class="tree-context" :disabled="row.type !== 'entry' || store.operationBusy"
+          @visible-change="(visible: boolean) => visible && choose(row)" @command="(command: string) => runContextAction(command, row)">
+        <div
           class="tree-row" :class="{ active: selected(row), 'project-root': row.path === '.' }" :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
           :role="row.type === 'entry' ? 'treeitem' : 'none'" :aria-level="row.depth + 1"
           :aria-selected="row.type === 'entry' ? selected(row) : undefined"
@@ -37,6 +40,12 @@
           <template v-else-if="row.type === 'error'"><span class="tree-error">{{ row.name }}</span><button type="button" @click.stop="retry(row)">{{ t('properties.retry') }}</button></template>
           <span v-else class="tree-note">{{ t(row.type === 'loading' ? 'properties.loadingDirectory' : 'common.noData') }}</span>
         </div>
+        <template #dropdown><el-dropdown-menu>
+          <el-dropdown-item command="reveal">{{ t('workspace.openInExplorer') }}</el-dropdown-item>
+          <el-dropdown-item command="copy">{{ t('workspace.copyAbsolutePath') }}</el-dropdown-item>
+          <el-dropdown-item command="timeline">{{ t('menu.log') }}</el-dropdown-item>
+        </el-dropdown-menu></template>
+        </el-dropdown>
       </template>
     </VirtualViewport>
     <p v-if="!rows.length && !searchActive" class="tree-note empty-projects">{{ t('workspace.noWorkspace') }}</p>
@@ -45,6 +54,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { writeClipboardText } from '@/utils/clipboard'
 import { useI18n } from 'vue-i18n'
 import { getStatusClass, getStatusLabelKey } from '@/composables/useSvnStatus'
 import { buildPropertyTreeDescendantStatuses, propertyTreeStatuses, propertyTreeStatus, statusSymbol } from '@/utils/propertyTreeStatus'
@@ -56,13 +67,24 @@ import { propertyDrafts, propertyDraftKey } from '@/utils/propertyDrafts'
 import VirtualViewport from '@/components/VirtualViewport.vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { ArrowDown, ArrowRight, Refresh, Search } from '@/components/icons/materialIcons'
-import { workspaceSearch, workspaceIgnored } from '@/api/svn'
+import { workspaceSearch, workspaceIgnored, revealWorkspaceFile } from '@/api/svn'
 import type { WorkspaceChild } from '@/types'
 
 const props = defineProps<{ workspace: string }>()
 const emit = defineEmits<{ refresh: []; select: [entry: WorkspaceChild] }>()
 const { t } = useI18n()
 const store = useWorkspaceStore()
+const router = useRouter()
+async function runContextAction(command: string, row: PropertyTreeRow) {
+  if (row.type !== 'entry' || store.operationBusy || row.workspace !== props.workspace) return
+  try {
+    if (command === 'reveal') await revealWorkspaceFile(row.workspace, row.path)
+    else if (command === 'copy') {
+      const separator = row.workspace.includes('\\') ? '\\' : '/'
+      await writeClipboardText(row.path === '.' ? row.workspace : row.workspace.replace(/[\\/]$/, '') + separator + row.path.replace(/[\\/]/g, separator))
+    } else if (command === 'timeline') await router.push({ name: 'log', query: row.path === '.' ? {} : { path: row.path, workspace: row.workspace, kind: row.directory ? 'dir' : 'file' } })
+  } catch (error) { store.setError(String(error)) }
+}
 const viewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
 const refreshing = ref(false)
 const searchQuery = ref('')
@@ -192,6 +214,7 @@ defineExpose({ refresh })
 .tree-toolbar > strong, .tree-toolbar > button { flex-shrink: 0; }
 .tree-search { flex: 1; min-width: 80px; }
 .search-note { margin: 0; padding: 10px 14px; }
+.tree-context { display: block; width: 100%; color: inherit; }
 .tree-row { display: flex; align-items: center; gap: 5px; height: 30px; padding-right: 6px; box-sizing: border-box; font-size: 12px; cursor: pointer; }
 .tree-row:hover { background: var(--el-fill-color-light); }
 .tree-row.active { background: var(--el-color-primary-light-8); color: var(--el-color-primary); box-shadow: inset 3px 0 var(--el-color-primary); }

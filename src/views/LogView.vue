@@ -14,7 +14,13 @@
         </el-empty>
       </div>
 
-      <div v-else ref="logScroller" class="log-content">
+      <div v-else class="log-content">
+        <div class="timeline-scope">
+          <el-input v-model="pathInput" size="small" clearable :placeholder="$t('log.targetPath')"
+            :aria-label="$t('log.targetPath')" :title="logTarget" @keyup.enter="queryLogs" @clear="clearTarget" />
+          <el-button size="small" @click="browseFile">{{ $t('common.browse') }}</el-button>
+          <el-button v-if="logTarget" size="small" @click="clearTarget">{{ $t('log.wholeProject') }}</el-button>
+        </div>
         <div class="log-filters">
           <el-select
             v-model="filters.author"
@@ -67,24 +73,16 @@
           </el-button>
         </div>
 
-        <div class="log-query-state">
-          <span v-if="logTarget">{{ $t('finder.targets') }} {{ logTarget }}</span>
-          <span v-if="loading" class="query-status">
-            <el-icon class="is-loading"><Loading /></el-icon>
-            {{ $t('log.querying') }}
-          </span>
-          <span v-else>{{ logResultSummary }}</span>
-          <el-tag v-if="hasActiveFilters" size="small" effect="plain" type="info">
-            {{ $t('log.filtered') }}
-          </el-tag>
-        </div>
-
         <el-table
+          ref="logTable"
+          height="100%"
+          @scroll="recordScroll"
           :data="logs"
           v-loading="loading"
           :element-loading-text="$t('log.querying')"
           style="width: 100%"
           @row-click="handleRowClick"
+          @row-dblclick="openFileDiff"
           row-key="revision"
           stripe
           highlight-current-row
@@ -117,37 +115,52 @@
             </template>
           </el-table-column>
           <el-table-column
-            :label="$t('log.changedFiles')"
+            :label="fileTimeline ? $t('log.commitDetails') : $t('log.changedFiles')"
             width="150"
             align="center"
             class-name="changed-files-column"
             label-class-name="changed-files-header"
           >
             <template #default="{ row }">
-              <el-tag size="small" effect="plain">
-                {{ row.changed_paths?.length || 0 }}
-              </el-tag>
+              <el-button v-if="fileTimeline" size="small" text @click.stop="showDetails(row)">{{ $t('log.commitDetails') }}</el-button>
+              <el-tag v-else size="small" effect="plain">{{ row.changed_paths?.length || 0 }}</el-tag>
             </template>
           </el-table-column>
+          <template #empty>
+            <el-empty
+              v-if="!loading"
+              class="empty-log-result"
+              :image-size="56"
+              :description="hasActiveFilters ? $t('log.noMatchedLogs') : $t('log.noLogs')"
+            >
+              <el-button v-if="hasActiveFilters" size="small" @click="resetFilters">
+                <el-icon><RefreshLeft /></el-icon>
+                {{ $t('log.clearFilters') }}
+              </el-button>
+            </el-empty>
+          </template>
         </el-table>
-        <el-empty
-          v-if="!loading && logs.length === 0"
-          class="empty-log-result"
-          :description="hasActiveFilters ? $t('log.noMatchedLogs') : $t('log.noLogs')"
-        >
-          <el-button v-if="hasActiveFilters" size="small" @click="resetFilters">
-            <el-icon><RefreshLeft /></el-icon>
-            {{ $t('log.clearFilters') }}
-          </el-button>
-        </el-empty>
         <div class="log-pagination">
-          <el-button size="small" :disabled="loading || pageIndex === 0" @click="changePage(pageIndex - 1)">
-            {{ $t('log.previousPage') }}
-          </el-button>
-          <span>{{ $t('log.pageNumber', { page: pageIndex + 1 }) }}</span>
-          <el-button size="small" :disabled="loading || !hasMore" @click="changePage(pageIndex + 1)">
-            {{ $t('log.nextPage') }}
-          </el-button>
+          <div class="log-query-state">
+            <span v-if="logTarget" class="log-target" :title="logTarget">{{ $t('finder.targets') }} {{ logTarget }}</span>
+            <span v-if="loading" class="query-status">
+              <el-icon class="is-loading"><Loading /></el-icon>
+              {{ $t('log.querying') }}
+            </span>
+            <span v-else>{{ logResultSummary }}</span>
+            <el-tag v-if="hasActiveFilters" size="small" effect="plain" type="info">
+              {{ $t('log.filtered') }}
+            </el-tag>
+          </div>
+          <div class="log-page-controls">
+            <el-button size="small" :disabled="loading || pageIndex === 0" @click="changePage(pageIndex - 1)">
+              {{ $t('log.previousPage') }}
+            </el-button>
+            <span>{{ $t('log.pageNumber', { page: pageIndex + 1 }) }}</span>
+            <el-button size="small" :disabled="loading || !hasMore" @click="changePage(pageIndex + 1)">
+              {{ $t('log.nextPage') }}
+            </el-button>
+          </div>
         </div>
       </div>
 
@@ -215,6 +228,14 @@
                   <span class="file-path">{{ row.path }}</span>
                 </template>
               </el-table-column>
+              <el-table-column :label="$t('common.action')" width="100" align="center" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" size="small" :disabled="exporting || !workspaceStore.svnInfo"
+                    @click.stop="openChangedPathDiff(row)" @dblclick.stop>
+                    {{ $t('common.diff') }}
+                  </el-button>
+                </template>
+              </el-table-column>
             </el-table>
           </div>
         </div>
@@ -238,19 +259,25 @@
 import { revisionText, previousCursor } from '@/utils/revision'
 import { computed, nextTick, onActivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { svnCurrentUser, svnExportRevision, svnLog } from '@/api/svn'
+import { svnCurrentUser, svnExportRevision, svnLog, svnPropertyDetails } from '@/api/svn'
 import type { Revision, SvnLogEntry, SvnLogPath } from '@/types'
 import { useI18n } from 'vue-i18n'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { useRoute, useRouter } from 'vue-router'
-import { save as selectExportPath } from '@tauri-apps/plugin-dialog'
-import { ElMessage } from 'element-plus'
+import { toWorkspaceRelativePath } from '@/utils/workspacePath'
+import { open, save as selectExportPath } from '@tauri-apps/plugin-dialog'
+import { ElMessage, type TableInstance } from 'element-plus'
 
 const { t, locale } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const logTarget = computed(() => {
-  if (route.name !== 'log' || route.query.finderWorkspace !== workspaceStore.currentPath) return undefined
+  if (route.name !== 'log') return undefined
+  if (typeof route.query.path === 'string') {
+    if (route.query.workspace && route.query.workspace !== workspaceStore.currentPath) return undefined
+    return route.query.path === '.' ? undefined : route.query.path || undefined
+  }
+  if (route.query.finderWorkspace !== workspaceStore.currentPath) return undefined
   const targets = route.query.targets
   const target = Array.isArray(targets) && targets.length === 1 ? targets[0] : targets
   return typeof target === 'string' && target.length ? target : undefined
@@ -258,10 +285,48 @@ const logTarget = computed(() => {
 const workspaceStore = useWorkspaceStore()
 const { openWorkspace: openWorkspaceDialog } = useWorkspace()
 
+const pathInput = ref('')
+const fileTimeline = computed(() => Boolean(logTarget.value && route.query.kind === 'file'))
+const clearTarget = () => {
+  pathInput.value = ''
+  if (logTarget.value) void router.push({ name: 'log' })
+}
+async function browseFile() {
+  const workspace = workspaceStore.currentPath
+  if (!workspace) return
+  const selected = await open({ directory: false, multiple: false, defaultPath: workspace, title: t('dialog.selectFile') })
+  if (typeof selected !== 'string' || workspace !== workspaceStore.currentPath || route.name !== 'log') return
+  pathInput.value = selected
+  await applyPath()
+}
+async function applyPath() {
+  const workspace = workspaceStore.currentPath
+  if (!workspace) return
+  const input = pathInput.value
+  const path = toWorkspaceRelativePath(input, workspace)
+  if (path === null || path.split('/').includes('..')) {
+    ElMessage.warning(t('diff.fileOutsideWorkspace'))
+    return
+  }
+  if (!path || path === '.') return clearTarget()
+  try {
+    const details = await svnPropertyDetails(workspace, path)
+    if (route.name !== 'log' || workspace !== workspaceStore.currentPath || input !== pathInput.value) return
+    await router.push({ name: 'log', query: { workspace, path, kind: details.directory ? 'dir' : 'file' } })
+  } catch (error) { ElMessage.error(String(error)) }
+}
 const logs = ref<SvnLogEntry[]>([])
 const loading = ref(false)
 const hasMore = ref(true)
-const logScroller = ref<HTMLElement | null>(null)
+const logTable = ref<TableInstance>()
+let scrollTop = 0
+const recordScroll = (position: { scrollTop: number }) => {
+  scrollTop = position.scrollTop
+}
+const restoreScroll = (top: number) => {
+  scrollTop = top
+  logTable.value?.setScrollTop(top)
+}
 let requestGeneration = 0
 let authorRequestGeneration = 0
 const pageIndex = ref(0)
@@ -476,7 +541,7 @@ const fetchLogPage = async (index: number, refreshCache = false) => {
     pageIndex.value = index
     if (hasMore.value) pageCursors.value[index + 1] = previousCursor(logs.value[logs.value.length - 1].revision)
     await nextTick()
-    if (logScroller.value) logScroller.value.scrollTop = 0
+    restoreScroll(0)
   } catch (err) {
     if (generation === requestGeneration) workspaceStore.setError(String(err))
   } finally {
@@ -512,6 +577,7 @@ const scheduleFilterReload = () => {
 }
 
 const queryLogs = () => {
+  if (pathInput.value !== (logTarget.value || '')) return void applyPath()
   if (!workspaceStore.currentPath || loading.value) return
   if (filterReloadTimer !== undefined) {
     window.clearTimeout(filterReloadTimer)
@@ -520,7 +586,15 @@ const queryLogs = () => {
   void reloadLogs(true, true)
 }
 
-const handleRowClick = (row: SvnLogEntry) => {
+function openFileDiff(row: SvnLogEntry) {
+  if (!fileTimeline.value || loading.value || exporting.value) return
+  sessionStorage.removeItem('orca_diff_files')
+  void router.push({ name: 'diff', query: { path: logTarget.value, revision: String(row.revision) } })
+}
+function handleRowClick(row: SvnLogEntry) {
+  if (!fileTimeline.value) showDetails(row)
+}
+const showDetails = (row: SvnLogEntry) => {
   selectedLog.value = row
   dialogVisible.value = true
 }
@@ -638,7 +712,8 @@ let restoringProjectFilters = false
 watch(
   [() => workspaceStore.currentPath, logTarget],
   ([path, target], [oldPath, oldTarget]) => {
-    if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], page: pageIndex.value, cursors: [...pageCursors.value], more: hasMore.value, scroll: logScroller.value?.scrollTop || 0 })
+    pathInput.value = target || ''
+    if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], page: pageIndex.value, cursors: [...pageCursors.value], more: hasMore.value, scroll: scrollTop })
     requestGeneration += 1
     authorRequestGeneration += 1
     if (filterReloadTimer !== undefined) window.clearTimeout(filterReloadTimer)
@@ -656,7 +731,7 @@ watch(
     hasMore.value = saved?.more ?? true
     void nextTick(() => {
       restoringProjectFilters = false
-      if (workspaceStore.currentPath === path && logScroller.value) logScroller.value.scrollTop = saved?.scroll || 0
+      if (workspaceStore.currentPath === path && logTarget.value === target) restoreScroll(saved?.scroll || 0)
     })
     if (path) {
       loadCurrentAuthor(path)
@@ -753,14 +828,24 @@ onUnmounted(() => {
 .log-content {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
 }
 
+.timeline-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 0;
+  background: var(--workbench-toolbar);
+}
+.timeline-scope > .el-input { min-width: 0; }
+.timeline-scope > .el-button { margin-left: 0; }
 .log-filters {
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(180px, 2fr) 380px auto auto;
   gap: var(--app-spacing-sm);
-  margin-bottom: var(--app-spacing);
 }
 
 .author-select {
@@ -785,11 +870,6 @@ onUnmounted(() => {
   box-shadow: none;
 }
 
-.log-date-range {
-  width: 100%;
-  min-width: 0;
-}
-
 .log-date-range :deep(.el-range-input) {
   color: var(--el-text-color-primary);
 }
@@ -807,12 +887,19 @@ onUnmounted(() => {
 .log-query-state {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 28px;
+  min-width: 0;
+  flex-wrap: wrap;
   gap: var(--app-spacing-sm);
-  margin: -4px 0 var(--app-spacing-sm);
+
   color: var(--el-text-color-secondary);
   font-size: var(--app-font-size-sm);
+}
+
+.log-target {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .query-status {
@@ -836,44 +923,52 @@ onUnmounted(() => {
 
 .log-pagination {
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.log-page-controls {
+  display: flex;
+  margin-left: auto;
+  white-space: nowrap;
   align-items: center;
   gap: 12px;
-  padding: 12px;
   color: var(--el-text-color-secondary);
   font-size: var(--app-font-size-xs);
   text-align: center;
 }
 
 .empty-log-result {
-  padding: var(--app-spacing-lg) 0 var(--app-spacing-xl);
+  padding: 8px 0;
 }
 
-:global(.theme-dark) .log-query-state,
-:global(.dark) .log-query-state {
+:global(.theme-dark .log-query-state),
+:global(.dark .log-query-state) {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-:global(.theme-dark) .query-status,
-:global(.dark) .query-status {
+:global(.theme-dark .query-status),
+:global(.dark .query-status) {
   color: var(--md-sys-color-on-primary-container);
 }
 
-:global(.theme-dark) .log-table,
-:global(.dark) .log-table {
+:global(.theme-dark .log-table),
+:global(.dark .log-table) {
   --el-table-border-color: rgba(115, 115, 115, .12);
   border: 1px solid rgba(115, 115, 115, .1);
 }
 
-:global(.theme-dark) .log-table :deep(.el-table__inner-wrapper::before),
-:global(.theme-dark) .log-table :deep(.el-table__inner-wrapper::after),
-:global(.dark) .log-table :deep(.el-table__inner-wrapper::before),
-:global(.dark) .log-table :deep(.el-table__inner-wrapper::after) {
+:global(.theme-dark .log-table .el-table__inner-wrapper::before),
+:global(.theme-dark .log-table .el-table__inner-wrapper::after),
+:global(.dark .log-table .el-table__inner-wrapper::before),
+:global(.dark .log-table .el-table__inner-wrapper::after) {
   background-color: rgba(115, 115, 115, .1);
 }
 
-:global(.theme-dark) .empty-log-result,
-:global(.dark) .empty-log-result {
+:global(.theme-dark .empty-log-result),
+:global(.dark .empty-log-result) {
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -1018,16 +1113,6 @@ onUnmounted(() => {
   
   .header-actions {
     width: 100%;
-  }
-
-  .log-filters {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-@media (max-width: 640px) {
-  .log-filters {
-    grid-template-columns: 1fr;
   }
 }
 </style>

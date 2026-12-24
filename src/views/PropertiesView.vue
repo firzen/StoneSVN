@@ -8,10 +8,10 @@
           @pointerdown="startResize" @keydown.left.prevent="resize(inspectorWidth + 8)" @keydown.right.prevent="resize(inspectorWidth - 8)"></div>
       </div>
       <SvnPropertyInspector ref="inspector" class="full-inspector"
-        :workspace="store.currentPath" :file="selectedFile" :disabled="store.operationBusy" show-blame
+        :workspace="store.currentPath" :file="selectedFile" :disabled="store.operationBusy" show-timeline
         actions-target="#property-page-actions" :actions-active="route.name === 'properties'"
         @mutated="refreshAfterTargetAction"
-        @blame="router.push({ name: 'blame', query: { path: $event } })"
+        @timeline="openTimeline"
         :status="store.statusList.find(entry => entry.path.replace(/\\/g, '/') === selectedFile)" />
     </template>
     <el-empty v-else :description="t('log.openWorkspaceFirst')">
@@ -33,6 +33,9 @@ import PropertyProjectTree from '@/components/PropertyProjectTree.vue'
 const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
+function openTimeline(path: string, directory: boolean) {
+  return router.push({ name: 'log', query: path === '.' ? {} : { path, workspace: store.currentPath, kind: directory ? 'dir' : 'file' } })
+}
 const store = useWorkspaceStore()
 const { openWorkspace, refreshStatus } = useWorkspace()
 const treeView = ref<InstanceType<typeof PropertyProjectTree> | null>(null)

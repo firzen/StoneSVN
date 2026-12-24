@@ -17,7 +17,7 @@ This guide covers checkout, reviewing changes, committing, updating, and browsin
 - [Compare changes](#compare-changes)
 - [Browse commit history](#browse-commit-history)
 - [Stash unfinished changes](#stash-unfinished-changes)
-- [Trace file history](#trace-file-history)
+- [File and folder history](#file-and-folder-history)
 - [Settings and display](#settings-and-display)
 - [Troubleshooting](#troubleshooting)
 - [Feature boundaries](#feature-boundaries)
@@ -78,7 +78,7 @@ The screenshots show the 1.1.2 Vue development interface with fictional data, ca
 | Area | Purpose |
 | --- | --- |
 | Project sidebar | Add local/remote copies and switch working copies. |
-| Top toolbar | Workspace, Timeline, Properties, Update, Commit, Stash, Trace, Refresh, Open With, Settings, and language. |
+| Top toolbar | Workspace, Timeline, Properties, Update, Commit, Stash, Refresh, Open With, Settings, and language. |
 | Status list | Filter local file states and select a diff. |
 | Diff panel | Review changes and addition/deletion counts. |
 | Status bar | Identify the current workspace and related status. |
@@ -134,7 +134,7 @@ The header checkbox selects or clears the entire current scope, including items 
 
 With a file row focused, Up/Down moves, Home/End jumps, Left/Right collapses, expands, or returns to the parent, and Space toggles selection.
 
-Commit rows offer Revert (with an impact preview and confirmation), Trace for file revision history, and Diff. Unsupported actions are hidden. Double-click a file row to open its diff.
+Commit rows offer Revert (with an impact preview and confirmation), Timeline for file revision history, and Diff. Unsupported actions are hidden. Double-click a file row to open its diff.
 
 ### Choose the scope
 
@@ -251,9 +251,9 @@ Patch exports omit separately stored unversioned file content. A stash containin
 
 If saving succeeds but removing local edits fails, the record is retained: refresh and inspect remaining changes. After application failure, inspect before retrying. Clearing application data may erase stashes; commit important work or keep independent backups.
 
-## Trace file history
+## File and folder history
 
-Choose or enter a file in Trace and load its revisions, authors, dates, and messages. Open a revision's diff to understand its changes. The current interface provides file commit history, not line-by-line annotations. Use `svn blame` or another supporting client for each line's last revision/author. Use workspace diffs for uncommitted edits.
+Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Double-click a file revision to compare it, or open Commit Details to inspect the full commit. Choose Entire project to clear the path. For line annotations, use `svn blame`.
 
 ## Settings and display
 

@@ -22,6 +22,8 @@ function harness(ignored = []) {
   let timerId = 0
   const originalRows = [{ path: '.', directory: true, depth: 0, type: 'entry', workspace: '/wc' }]
   const mocks = {
+    'vue-router': { useRouter: () => ({ push: async () => {} }) },
+    '@/utils/clipboard': { writeClipboardText: async () => {} },
     '@/utils/gitignore': ignoreContext.exports,
     '@/utils/gitRepositorySettingsDrafts': { gitRepositorySettingsDrafts: vue.reactive(new Map()) },
     vue: { ...vue, onBeforeUnmount: fn => cleanups.push(fn) },

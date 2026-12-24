@@ -451,7 +451,7 @@ async fn real_repositories_cover_submission_retry_and_recovery() {
         fs::read_to_string(f.local.join("a.txt")).unwrap(),
         "stash through existing page\n"
     );
-    let traced = shared("svn_log", json!({"file":"新文件.txt","limit":20}))
+    let traced = shared("svn_log", json!({"target":"新文件.txt","limit":20}))
         .await
         .unwrap();
     assert_eq!(traced.as_array().unwrap().len(), 1);

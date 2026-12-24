@@ -47,7 +47,7 @@ StoneSVN 适合以工作副本审阅、选择提交和临时保存修改为主�
 
 对照依据：[Cornerstone 官方功能介绍](https://cornerstone.assembla.com/)与 [Shelving／Checkpointing 指南](https://cornerstone.assembla.com/cornerstone/helpbook/pages/working/shelving.html)，核对日期为 2026-10-17。以上为公开文档与当前源码的功能对照，未进行两款客户端的性能实测。
 
-StoneSVN 的「追溯」目前提供文件提交历史，不提供逐行 Blame；图片预览不等同于图片差异比较。本地贮藏基于应用保存的补丁与未跟踪文件内容，不与 SVN 原生 Shelf 互通，也不提供 Cornerstone 式的多版本 Checkpoint 管理。
+StoneSVN 的「时间线」目前提供文件提交历史，不提供逐行 Blame；图片预览不等同于图片差异比较。本地贮藏基于应用保存的补丁与未跟踪文件内容，不与 SVN 原生 Shelf 互通，也不提供 Cornerstone 式的多版本 Checkpoint 管理。
 
 Switch 和通用 Merge 目前需使用其他 SVN 客户端或命令行完成，再回到 StoneSVN 刷新。冲突项目提供工作区只读预览与双栏对比，可逐段选择文本、编辑结果或确认属性值；文件的编辑／删除树冲突可选择保留或删除，其他树冲突及无法读取的内容需手动处理。属性页支持受控项目的重命名、移动、安排删除和目录递归还原；重命名、移动和安排删除仍需提交。工作区仓库信息下可迁移同一仓库的地址。
 
@@ -91,7 +91,7 @@ macOS 版本采用免费的 Ad-hoc 签名，未经过苹果公证。将 StoneSVN
 
 「属性」页提供项目文件树和递归搜索，右侧显示文件信息、仓库地址与 SVN 属性。可导出选中的受控文件或目录，保留本地修改且不包含 `.svn` 元数据；目标必须为尚不存在的新目录。
 
-选中文件后可进入「追溯」查看分页历史，双击记录查看差异。属性页还支持将没有本地修改的受控文件恢复到指定版本；恢复结果是本地修改，检查后再提交。编辑属性与安排删除同样需要另行提交。
+选中文件或文件夹后可进入「时间线」查看分页历史，双击文件的提交记录查看差异。属性页还支持将没有本地修改的受控文件恢复到指定版本；恢复结果是本地修改，检查后再提交。编辑属性与安排删除同样需要另行提交。
 
 ![StoneSVN 属性浏览与文件操作](docs/images/screenshots/zh-CN-properties.png)
 
@@ -129,7 +129,7 @@ npm run check
 
 详细环境配置和常见问题见 [SETUP.md](SETUP.zh-CN.md)，贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.zh-CN.md)。
 
-当前正式版本为 **1.10.1**，更新内容见 [发布说明](docs/releases/v1.10.1.zh-CN.md)。正式发布步骤见 [发布流程](docs/releasing.zh-CN.md)，候选版本见 [预发布说明](docs/prerelease.zh-CN.md)，与 v0.6.2 的性能对照及测量边界见 [性能基准](docs/workspace-startup-benchmark.zh-CN.md)。
+当前正式版本为 **1.11.0**，更新内容见 [发布说明](docs/releases/v1.11.0.zh-CN.md)。正式发布步骤见 [发布流程](docs/releasing.zh-CN.md)，候选版本见 [预发布说明](docs/prerelease.zh-CN.md)，与 v0.6.2 的性能对照及测量边界见 [性能基准](docs/workspace-startup-benchmark.zh-CN.md)。
 
 ## 项目结构
 

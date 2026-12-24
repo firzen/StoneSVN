@@ -6,13 +6,17 @@ const vm = require('node:vm')
 const vue = require('vue')
 
 function harness(fetch, { save, exportRevision, messages } = {}) {
-  const calls = []
+  const calls = [], routes = []
+  const route = vue.reactive({ name: 'log', query: {} })
+  const paths = { exports: {} }
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/workspacePath.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, paths)
   const store = {
     currentPath: '/wc',
     setError(error) { this.error = error },
     setOperationBusy(busy) { this.operationBusy = busy },
   }
   const mocks = {
+    '@/utils/workspacePath': paths.exports,
     '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, watch() {}, onActivated() {}, onUnmounted() {} },
     '@/stores/workspace': { useWorkspaceStore: () => store },
@@ -24,13 +28,13 @@ function harness(fetch, { save, exportRevision, messages } = {}) {
     'element-plus': { ElMessage: messages },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('en-US') }) },
     '@/composables/useWorkspace': { useWorkspace: () => ({}) },
-    'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({}) },
+    'vue-router': { useRoute: () => route, useRouter: () => ({ push: next => routes.push(next) }) },
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const context = { exports: {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  const code = ts.transpileModule(script + '\nexports.state = { reloadLogs, fetchLogPage, logs, pageIndex, pageCursors, hasMore, loading, filters, selectedLog, exportRevision, exporting, canExportRevision };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const context = { exports: {}, sessionStorage: { removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, fetchLogPage, logs, pageIndex, pageCursors, hasMore, loading, filters, selectedLog, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, openFileDiff, clearTarget };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   vm.runInNewContext(code, context)
-  return { ...context.exports.state, calls, store }
+  return { ...context.exports.state, calls, store, routes, route }
 }
 const entries = Array.from({ length: 50 }, (_, index) => ({
   revision: 300 - index * 2, author: index % 2 ? 'alice' : 'bob', message: 'change', date: '', changed_paths: [],
@@ -55,6 +59,17 @@ test('explicit pages replace rows, use revision cursors without gaps, and restor
   await h.fetchLogPage(0)
   assert.deepEqual(Array.from(h.logs.value, entry => entry.revision), first)
   assert.equal(h.calls.length, 3)
+})
+
+test('changing pages resets the table scroll position, including cached pages', async () => {
+  const h = harness(query)
+  const positions = []
+  h.logTable.value = { setScrollTop(top) { positions.push(top) } }
+  await h.reloadLogs()
+  await h.fetchLogPage(1)
+  await h.fetchLogPage(0)
+  assert.deepEqual(positions, [0, 0, 0])
+  assert.equal(h.calls.length, 2)
 })
 
 test('filtered results remain bounded and a filter reload resets the page cursor', async () => {
@@ -121,4 +136,56 @@ test('revision export uses the existing save dialog, guards repeated clicks, and
   assert.deepEqual(messages, ['properties.exported'])
   assert.equal(h.exporting.value, false)
   assert.equal(h.store.operationBusy, false)
+})
+
+test('timeline scopes pages and comparisons to a file, and clears the path for project history', async () => {
+  const h = harness(query)
+  h.route.query = { workspace: '/wc', path: '目录/a@b.txt', kind: 'file' }
+  h.filters.author = 'alice'
+  await h.reloadLogs()
+  await h.fetchLogPage(1)
+  assert.equal(h.calls[1][8], '目录/a@b.txt')
+  assert.equal(h.calls[1][5], 'alice')
+  assert.equal(h.calls[1][2], entries[39].revision - 1)
+  h.openFileDiff(h.logs.value[0])
+  assert.equal(h.routes[0].query.path, '目录/a@b.txt')
+  assert.equal(h.routes[0].query.revision, String(entries[41].revision))
+  h.route.query = { workspace: '/wc', path: '目录', kind: 'dir' }
+  h.openFileDiff(h.logs.value[0])
+  assert.equal(h.routes.length, 1)
+  h.clearTarget()
+  assert.equal(h.routes[1].name, 'log')
+  assert.equal(h.routes[1].query, undefined)
+  h.route.query.workspace = '/other'
+  assert.equal(h.logTarget.value, undefined)
+})
+
+test('timeline rejects outside paths and drops stale file results', async () => {
+  const pending = new Map(), warnings = []
+  const h = harness((...args) => new Promise(resolve => pending.set(args[8], resolve)), { messages: { warning: e => warnings.push(e) } })
+  h.route.query = { path: 'a.php', kind: 'file' }
+  const first = h.reloadLogs()
+  h.route.query.path = 'b.php'
+  const second = h.reloadLogs(false, true)
+  pending.get('b.php')([entries[1]]); await second
+  pending.get('a.php')([entries[0]]); await first
+  assert.equal(h.logs.value[0].revision, entries[1].revision)
+  for (const input of ['/other/a.php', '../outside.php']) {
+    h.pathInput.value = input
+    await h.applyPath()
+  }
+  assert.equal(warnings.length, 2)
+  assert.equal(h.calls.length, 2)
+})
+
+test('Git file timeline keeps SHA cursors and revision navigation', async () => {
+  const rows = entries.map((row, i) => ({ ...row, revision: String(i).padStart(40, 'a') }))
+  const h = harness((_wc, limit, cursor) => rows.slice(cursor ? 20 : 0).slice(0, limit))
+  h.store.repositoryKind = 'git'
+  h.route.query = { path: 'a.txt', kind: 'file' }
+  await h.reloadLogs()
+  await h.fetchLogPage(1)
+  assert.equal(h.calls[1][2], rows[19].revision)
+  h.openFileDiff(h.logs.value[0])
+  assert.equal(h.routes[0].query.revision, rows[20].revision)
 })
