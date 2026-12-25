@@ -246,3 +246,27 @@ export async function showAuthenticationDemo() {
     window.__documentationAuth.complete = true
   }).finally(() => { window.__TAURI_INTERNALS__.invoke = originalInvoke })
 }
+
+// Two independent changes in one file for the website's partial-stash example.
+export async function showStashDemo() {
+  const app = document.querySelector('#app').__vue_app__
+  const store = (await import('/src/stores/workspace.ts')).useWorkspaceStore(app.config.globalProperties.$pinia)
+  const file = 'src/config.ts'
+  store.setStatusList(store.statusList.filter(entry => entry.path === file))
+  const original = window.__TAURI_INTERNALS__.invoke
+  window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== 'svn_diff') return original(command, args)
+    return { path: file, diff: `Index: src/config.ts
+===================================================================
+--- src/config.ts	(revision 128)
++++ src/config.ts	(working copy)
+@@ -3,1 +3,1 @@
+-  theme: 'auto',
++  theme: 'light',
+@@ -21,1 +21,1 @@
+-  refreshInterval: 60000,
++  refreshInterval: 30000,
+` }
+  }
+  await app.config.globalProperties.$router.push({ name: 'stash' })
+}

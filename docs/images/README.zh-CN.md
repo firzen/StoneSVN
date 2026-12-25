@@ -1,6 +1,6 @@
 # 文档截图
 
-更新日期：2026-10-18。截图来自 v1.1.2 源码的真实 Vue 开发界面，在本地 Vite 页面中渲染，展示属性页顶部操作栏与目录子项状态；不包含原生窗口边框，浏览器截图不作为原生桌面集成验收。
+更新日期：2026-12-25。截图来自 v1.12.0 源码的真实 Vue 开发界面，在本地 Vite 页面中渲染，展示属性页顶部操作栏与目录子项状态；不包含原生窗口边框，浏览器截图不作为原生桌面集成验收。
 
 SVN 状态、Diff、文件树和属性使用 `workspace-demo.js` 中的虚构数据，没有连接远端仓库或执行 SVN 写操作。项目名、本地路径、仓库地址和代码内容均为示例，不读取真实工作副本、个人目录、账号或凭据。未扫描的示例项目不显示变更数量。
 
@@ -38,7 +38,7 @@ npx --package @playwright/cli playwright-cli -s=docs-refresh run-code "async (pa
 npx --package @playwright/cli playwright-cli -s=docs-refresh close
 ```
 
-截图前确认：项目列表只有 `stone-demo`、`docs-site` 和 `ui-components` 三个虚构项目，路径均以 `/workspaces/` 开头；六个示例文件已显示，`src/config.ts` 已选中，Diff 显示新增 3 行、删除 2 行，图标和字体均已加载。属性页展开 `src` 并选中 `config.ts`，属性地址仅使用 `svn.example.com`，本地示例属性以 `demo:` 为前缀。确认新 StoneSVN 图形及「添加本地副本／添加远程副本」双入口可见。截图后逐张检查文字、面板、错误提示和敏感信息，再替换文档图片：
+截图前确认：项目列表只有 `stone-demo`、`docs-site` 和 `ui-components` 三个虚构项目，路径均以 `/workspaces/` 开头；九个示例文件已显示，`src/config.ts` 已选中，Diff 显示新增 3 行、删除 2 行，图标和字体均已加载。属性页展开 `src` 并选中 `config.ts`，属性地址仅使用 `svn.example.com`，本地示例属性以 `demo:` 为前缀。确认新 StoneSVN 图形及「添加本地副本／添加远程副本」双入口可见。截图后逐张检查文字、面板、错误提示和敏感信息，再替换文档图片：
 
 ```bash
 cp output/playwright/workspace-light.png docs/images/orcasvn-workspace.png
@@ -58,7 +58,9 @@ cp output/playwright/properties-dark.png docs/images/stonesvn-properties-dark.pn
 先启动 Vite，再在项目根目录运行：
 
 ```bash
-SCREENSHOT_DIRECTORY=docs/images/screenshots SCREENSHOT_INCLUDE_DETAILS=1 node scripts/capture-website.cjs
+SCREENSHOT_DIRECTORY=output/playwright/details SCREENSHOT_INCLUDE_DETAILS=1 node scripts/capture-website.cjs
 ```
 
 如果 Playwright 自带的 Chromium 未安装，可安装对应浏览器，或在命令前增加 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome 的独立临时会话。脚本在隔离浏览器上下文中切换实际界面语言与主题，检查语言值后截图；局部图直接截取真实面板，不修改图中文字。默认不设置以上选项时，官网仍生成原有 15 张图。仅使用虚构数据，不执行 SVN 写操作。
+
+从输出目录中按同名文件更新 `screenshots/` 的 22 张图片。将 `zh-CN-file-status.png` 和 `zh-CN-diff.png` 去掉语言前缀后复制到 `quickstart/`。提交、对比、更新和贮藏示例供官网使用。

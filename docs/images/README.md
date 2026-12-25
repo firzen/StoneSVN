@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Updated: 2026-10-18. Images come from the actual v1.1.2 Vue development interface through local Vite, showing the Properties action toolbar and descendant status. Browser screenshots omit native window chrome and do not establish native integration acceptance.
+Updated: 2026-12-25. Images come from the actual v1.12.0 Vue development interface through local Vite, showing the Properties action toolbar and descendant status. Browser screenshots omit native window chrome and do not establish native integration acceptance.
 
 SVN status, diff, tree, and property data are fictional fixtures from `workspace-demo.js`. No remote repository or SVN write is involved; project names, paths, URLs, and code are examples. No real working copy, personal directory, account, or credential is read. Unscanned fixture projects do not show invented counts.
 
@@ -40,7 +40,7 @@ npx --package @playwright/cli playwright-cli -s=docs-refresh run-code "async (pa
 npx --package @playwright/cli playwright-cli -s=docs-refresh close
 ```
 
-Before capture, confirm only `stone-demo`, `docs-site`, and `ui-components` appear, all under `/workspaces/`. Six fixture files should appear with `src/config.ts` selected and Diff showing three additions/two deletions. Wait for icons/fonts. Properties expands `src` and selects `config.ts`, uses only `svn.example.com`, and prefixes local sample properties with `demo:`. Confirm the new StoneSVN graphic and Add Local Copy/Add Remote Copy actions.
+Before capture, confirm only `stone-demo`, `docs-site`, and `ui-components` appear, all under `/workspaces/`. Nine fixture files should appear with `src/config.ts` selected and Diff showing three additions/two deletions. Wait for icons/fonts. Properties expands `src` and selects `config.ts`, uses only `svn.example.com`, and prefixes local sample properties with `demo:`. Confirm the new StoneSVN graphic and Add Local Copy/Add Remote Copy actions.
 
 Inspect every image for text, panels, errors, and sensitive information, then replace:
 
@@ -66,7 +66,9 @@ Current READMEs, quick starts, and user guides use `screenshots/` assets matchin
 Start Vite, then run from the repository root:
 
 ```bash
-SCREENSHOT_DIRECTORY=docs/images/screenshots SCREENSHOT_INCLUDE_DETAILS=1 node scripts/capture-website.cjs
+SCREENSHOT_DIRECTORY=output/playwright/details SCREENSHOT_INCLUDE_DETAILS=1 node scripts/capture-website.cjs
 ```
 
 Install Playwright Chromium first, or prefix the command with `PLAYWRIGHT_CHANNEL=chrome` to use an isolated temporary Chrome session. The script changes the actual interface language/theme in isolated browser contexts and verifies the locale before capture. Detail images are screenshots of real panels, with no text replacement. Without these options, website capture still produces its original 15 images. All data remains fictional and no SVN writes are performed.
+
+Copy the 22 matching filenames into `screenshots/`. Copy `zh-CN-file-status.png` and `zh-CN-diff.png` into `quickstart/` without the locale prefix. The commit, comparison, update and stash examples are for the website.

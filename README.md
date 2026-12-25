@@ -14,7 +14,7 @@ Built with Tauri, Rust, and Vue 3, it uses the local SVN CLI and preserves SVN's
 
 ![StoneSVN application interface](docs/images/screenshots/en-workspace-light.png)
 
-Development UI from the current source, captured on 2026-10-18 with fictional projects, paths, and diffs. No real repository or personal data is shown. [Dark theme](docs/images/screenshots/en-workspace-dark.png).
+StoneSVN v1.12.0 development UI, captured on 2026-12-25 with fictional projects, paths, and diffs. No real repository or personal data is shown. [Dark theme](docs/images/screenshots/en-workspace-dark.png).
 
 Current stable version: **1.12.0**. See the [release notes](docs/releases/v1.12.0.md), [release workflow](docs/releasing.md), and [performance comparison with v0.6.2](docs/workspace-startup-benchmark.md).
 

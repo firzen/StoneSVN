@@ -24,7 +24,7 @@ Before changing anything, confirm the project and file status, inspect the diff,
 - [Browse history and configure the interface](#browse-history-and-configure-the-interface)
 - [Troubleshooting and command reference](#troubleshooting-and-command-reference)
 
-Screenshots show the 1.1.2 development interface with fictional workspace data. Paths, revisions, repository addresses, and code are examples. The screenshots use the English interface, matching the instructions below.
+Screenshots show the 1.12.0 development interface with fictional workspace data. Paths, revisions, repository addresses, and code are examples. The screenshots use the English interface, matching the instructions below.
 
 ## Prepare the environment and open a project
 

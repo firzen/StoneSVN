@@ -3,7 +3,7 @@ const { chromium } = require('playwright')
 const fs = require('node:fs')
 const path = require('node:path')
 const screenshots = process.env.SCREENSHOT_DIRECTORY || path.join(__dirname, '../website/assets/screenshots')
-// Documentation also needs dark Properties and English panel details.
+// Optional documentation captures include dark Properties, localized panels and product tours.
 const baseUrl = process.env.SCREENSHOT_BASE_URL || 'http://127.0.0.1:1420'
 const includeDetails = process.env.SCREENSHOT_INCLUDE_DETAILS === '1'
 const languages = [['en', 'en-US'], ['zh-CN', 'zh-CN'], ['zh-TW', 'zh-TW'], ['ja', 'ja-JP'], ['ko', 'ko-KR']]
@@ -35,7 +35,7 @@ async function settle(page) {
   })
   await page.mouse.move(1400, 880)
   // Allow CSS transitions to finish before deterministic capture.
-  await page.waitForTimeout(350)
+  await page.waitForTimeout(450)
 }
 async function main() {
   fs.mkdirSync(screenshots, { recursive: true })
@@ -114,10 +114,11 @@ async function main() {
           await fontControls.locator('button').first().click()
           await page.waitForFunction(() => getComputedStyle(document.querySelector('.text-lines')).fontSize === '13px')
           await settle(page)
+          if (await page.locator('.toolbar-actions [aria-controls="blame"], .toolbar-actions [title="Blame"], .toolbar-actions [title="追溯"]').count()) throw new Error('Unexpected Blame toolbar action')
           await page.screenshot({ path: path.join(screenshots, `${lang}-workspace-${theme}.png`) })
-          if (includeDetails && lang === 'en' && theme === 'light') {
-            await page.locator('.workspace-layout .center-panel').screenshot({ path: path.join(screenshots, 'en-file-status.png') })
-            await page.locator('.workspace-layout .right-panel').screenshot({ path: path.join(screenshots, 'en-diff.png') })
+          if (includeDetails && ['en', 'zh-CN'].includes(lang) && theme === 'light') {
+            await page.locator('.workspace-layout .center-panel').screenshot({ path: path.join(screenshots, `${lang}-file-status.png`) })
+            await page.locator('.workspace-layout .right-panel').screenshot({ path: path.join(screenshots, `${lang}-diff.png`) })
           }
         }
         await page.evaluate(async () => {
@@ -173,7 +174,7 @@ async function main() {
           await settle(page)
           if (await page.locator('.incoming-badge:not(.conflict-badge)').textContent() !== '2') throw new Error('Incoming badge does not match the demo revisions')
           await page.screenshot({ path: path.join(screenshots, `${lang}-update-incoming.png`) })
-          await page.locator('.update-view .header-actions .el-button--primary').click()
+          await page.locator('#update-page-actions .header-actions .el-button--primary').click()
           await page.waitForSelector('.progress-row.latest')
           await settle(page)
           await page.screenshot({ path: path.join(screenshots, `${lang}-update-progress.png`) })
@@ -225,6 +226,15 @@ async function main() {
         await authDialog.locator('.el-button--primary').click()
         await page.waitForFunction(() => window.__documentationAuth?.complete)
         if (await page.evaluate(() => localStorage.getItem('orcasvn-settings')?.includes('documentation-password'))) throw new Error('Authentication password was persisted')
+        if (includeDetails) {
+          await page.evaluate(async () => (await import('/docs/images/workspace-demo.js')).showStashDemo())
+          await page.locator('.stash-view .header-actions .el-button--primary').click()
+          const changes = page.locator('.diff-file .hunk-card')
+          await changes.nth(1).click()
+          await settle(page)
+          if (await changes.count() !== 2 || await page.locator('.diff-file .hunk-card.selected').count() !== 1) throw new Error('Invalid partial stash demo')
+          await page.locator('.diff-file').screenshot({ path: path.join(screenshots, `${lang}-stash.png`) })
+        }
         if (errors.length) throw new Error(`Screenshot UI errors: ${errors.join('; ')}`)
         console.log(`${lang}: workspace light/dark + properties${includeDetails ? ' light/dark' : ''} captured; authentication retry verified`)
       } finally {
