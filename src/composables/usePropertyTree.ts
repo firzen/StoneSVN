@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { markRaw, reactive } from 'vue'
 import { workspaceChildren } from '@/api/svn'
 import type { WorkspaceChild } from '@/types'
 
@@ -62,7 +62,8 @@ export function createPropertyTree(read: typeof workspaceChildren, storage?: Pic
     state.loading = true; state.error = ''
     const request = read(workspace, path).then(children => {
       if (state.generation !== generation) return
-      state.children = children; state.loaded = true
+      // Directory snapshots are replaced as a unit. Avoid a reactive proxy per file.
+      state.children = markRaw(children); state.loaded = true
     }).catch(error => {
       if (state.generation === generation) state.error = String(error)
     }).finally(() => {
@@ -100,19 +101,19 @@ export function createPropertyTree(read: typeof workspaceChildren, storage?: Pic
   function select(workspace: string, path: string) { project(workspace).selected = path; persist() }
   function rows(workspaces: string[]): PropertyTreeRow[] {
     const result: PropertyTreeRow[] = []
-    function append(workspace: string, child: WorkspaceChild, depth: number) {
+    function append(state: ProjectState, workspace: string, child: WorkspaceChild, depth: number) {
       result.push({ ...child, workspace, depth, type: 'entry' })
-      const state = project(workspace)
       if (!canExpandPropertyEntry(child) || !state.expanded.has(child.path)) return
-      const node = directory(workspace, child.path)
+      const node = state.directories.get(child.path)
+      if (!node) return
       if (node.loading || node.error || (node.loaded && !node.children.length)) {
         result.push({ path: child.path, name: node.error, directory: false, workspace, depth: depth + 1,
           type: node.error ? 'error' : node.loading ? 'loading' : 'empty' })
       }
       // Keep cached children visible while a directory is being refreshed.
-      for (const entry of node.children) append(workspace, entry, depth + 1)
+      for (const entry of node.children) append(state, workspace, entry, depth + 1)
     }
-    for (const workspace of workspaces) append(workspace, { path: '.', name: workspace.split(/[\\/]/).filter(Boolean).pop() || workspace, directory: true }, 0)
+    for (const workspace of workspaces) append(project(workspace), workspace, { path: '.', name: workspace.split(/[\\/]/).filter(Boolean).pop() || workspace, directory: true }, 0)
     return result
   }
   async function refresh(workspace: string) {

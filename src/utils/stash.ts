@@ -108,3 +108,16 @@ export function selectedStashRanges(files: StashFile[], selected: Set<string>): 
     return merged.length ? [{ path: file.path, ranges: merged }] : []
   })
 }
+
+// An unversioned directory already includes its descendants in the stash.
+export function unversionedRoots<T extends { path: string }>(files: T[]): T[] {
+  const paths = files.map(file => file.path.replace(/\\/g, '/').replace(/\/$/, ''))
+  const roots = new Set(paths)
+  return files.filter((_, index) => {
+    const path = paths[index]
+    for (let slash = path.lastIndexOf('/'); slash > 0; slash = path.lastIndexOf('/', slash - 1)) {
+      if (roots.has(path.slice(0, slash))) return false
+    }
+    return true
+  })
+}

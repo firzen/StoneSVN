@@ -18,10 +18,11 @@ function harness(ignored = []) {
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/propertyTreeStatus.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, statusContext)
-  const pending = [], timers = new Map(), cleanups = []
+  const scans = [], pending = [], timers = new Map(), cleanups = []
   let timerId = 0
   const originalRows = [{ path: '.', directory: true, depth: 0, type: 'entry', workspace: '/wc' }]
   const mocks = {
+    '@/composables/useRowMenu': { useRowMenu: () => ({ clear() {} }) },
     'vue-router': { useRouter: () => ({ push: async () => {} }) },
     '@/utils/clipboard': { writeClipboardText: async () => {} },
     '@/utils/gitignore': ignoreContext.exports,
@@ -33,7 +34,7 @@ function harness(ignored = []) {
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/composables/usePropertyTree': { propertyTree: { rows: () => originalRows, open() {}, refresh: async () => {} }, canExpandPropertyEntry: row => row.expandable ?? row.directory },
     '@/utils/propertyDrafts': {},
-    '@/api/svn': { workspaceIgnored: async () => ignored, workspaceSearch: (workspace, query) => new Promise((resolve, reject) => pending.push({ workspace, query, resolve, reject })) },
+    '@/api/svn': { workspaceIgnored: async workspace => { scans.push(workspace); return ignored }, workspaceSearch: (workspace, query) => new Promise((resolve, reject) => pending.push({ workspace, query, resolve, reject })) },
   }
   const context = { exports: {}, defineProps: () => props, defineEmits: () => () => {}, defineExpose() {},
     setTimeout: fn => { timers.set(++timerId, fn); return timerId }, clearTimeout: id => timers.delete(id),
@@ -44,7 +45,7 @@ function harness(ignored = []) {
   scope.run(() => vm.runInNewContext(ts.transpileModule(script + '\nexports.state = { searchQuery, rows, searching, searchError, canToggle, rowStatuses, statusTitle };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context))
-  return { ...context.exports.state, props, store, pending, originalRows,
+  return { ...context.exports.state, props, store, scans, pending, originalRows,
     runTimer() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach(fn => fn()) },
     stop() { cleanups.forEach(fn => fn()); scope.stop() },
   }
@@ -138,5 +139,25 @@ test('application global ignores mark folders, children and search results react
   await flush()
   assert.equal(h.rowStatuses(row).length, 0)
   assert.equal(h.rowStatuses(h.rows.value[0]).length, 0)
+  h.stop()
+})
+
+test('returning to Properties reuses ignored paths until status or workspace changes', async () => {
+  const h = harness()
+  await flush()
+  h.props.active = false
+  await flush()
+  h.props.active = true
+  await flush()
+  assert.deepEqual(h.scans, ['/wc'])
+  h.props.active = false
+  h.store.statusList = [{ path: 'a', status_code: 'modified' }]
+  await flush()
+  assert.equal(h.scans.length, 1)
+  h.props.active = true
+  await flush()
+  h.props.workspace = '/another'
+  await flush()
+  assert.deepEqual(h.scans, ['/wc', '/wc', '/another'])
   h.stop()
 })

@@ -14,12 +14,23 @@
         </el-empty>
       </div>
 
-      <div v-else class="log-content">
+      <div v-else class="log-content" :class="{ 'branch-log': branch }">
         <div class="timeline-scope">
-          <el-input v-model="pathInput" size="small" clearable :placeholder="$t('log.targetPath')"
-            :aria-label="$t('log.targetPath')" :title="logTarget" @keyup.enter="queryLogs" @clear="clearTarget" />
-          <el-button size="small" @click="browseFile">{{ $t('common.browse') }}</el-button>
-          <el-button v-if="logTarget" size="small" @click="clearTarget">{{ $t('log.wholeProject') }}</el-button>
+          <TimelineMerge v-if="workspaceStore.repositoryKind === 'svn' && workspaceStore.svnInfo"
+            :key="JSON.stringify([workspaceStore.currentPath, branch])" ref="mergeBar"
+            :workspace="workspaceStore.currentPath" :rows="logs" :source="branch" :info="workspaceStore.svnInfo" />
+          <template v-if="!branch">
+            <el-input v-model="pathInput" size="small" clearable :placeholder="$t('log.targetPath')"
+              :aria-label="$t('log.targetPath')" :title="logTarget" @keyup.enter="queryLogs" @clear="clearTarget">
+              <template #suffix>
+                <button type="button" class="browse-file" :title="$t('dialog.selectFile')" :aria-label="$t('dialog.selectFile')"
+                  @click.stop="browseFile" @keyup.enter.stop>
+                  <el-icon><FolderOpened /></el-icon>
+                </button>
+              </template>
+            </el-input>
+            <el-button v-if="logTarget" size="small" @click="clearTarget">{{ $t('log.wholeProject') }}</el-button>
+          </template>
         </div>
         <div class="log-filters">
           <el-select
@@ -82,39 +93,65 @@
           :element-loading-text="$t('log.querying')"
           style="width: 100%"
           @row-click="handleRowClick"
+          @row-contextmenu="openMergeMenu"
           @row-dblclick="openFileDiff"
           row-key="revision"
-          stripe
+          :stripe="!branch"
           highlight-current-row
           class="log-table"
         >
-          <el-table-column prop="revision" :label="$t('log.revision')" width="120" sortable align="center" label-class-name="revision-header">
+          <el-table-column v-if="branch" width="94" align="center" :label="t('merge.status')">
             <template #default="{ row }">
-              <el-tag type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag>
+              <span class="merge-state" @click.stop>
+                <el-checkbox v-if="mergeBar?.eligible.has(row.revision)" :model-value="mergeBar.selected.has(row.revision)"
+                  :aria-label="t('merge.eligible') + ' ' + revisionText(row.revision)" :title="t('merge.eligible')"
+                  :disabled="workspaceStore.operationBusy" @change="mergeBar.toggle(row.revision)" />
+                <el-tag v-else-if="mergeBar?.merged.has(row.revision)" type="success" size="small">{{ t('merge.merged') }}</el-tag>
+                <span v-else-if="mergeBar?.checking" class="checking" :aria-label="t('common.loading')">…</span>
+                <span v-else>—</span>
+              </span>
             </template>
           </el-table-column>
-          <el-table-column prop="author" :label="$t('log.author')" width="180">
+          <el-table-column prop="revision" :label="$t('log.revision')" :width="branch ? 102 : 120" sortable align="center" label-class-name="revision-header">
+            <template #default="{ row }">
+              <span v-if="branch" class="branch-revision">{{ revisionText(row.revision) }}</span>
+              <el-tag v-else type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="author" :label="$t('log.author')" :width="branch ? 80 : 180">
             <template #default="{ row }">
               <div class="author-cell">
-                <el-icon><User /></el-icon>
+                <el-icon v-if="!branch"><User /></el-icon>
                 <span :title="row.author">{{ row.author }}</span>
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="date" :label="$t('log.date')" width="240" sortable>
+          <el-table-column prop="date" :label="$t('log.date')" :width="branch ? 134 : 240" sortable>
             <template #default="{ row }">
               <div class="date-cell">
-                <el-icon><Calendar /></el-icon>
-                <span>{{ formatDate(row.date) }}</span>
+                <el-icon v-if="!branch"><Calendar /></el-icon>
+                <span :title="formatDate(row.date)">{{ branch ? compactDate(row.date) : formatDate(row.date) }}</span>
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="message" :label="$t('log.commitMessage')" min-width="220">
+          <el-table-column prop="message" :label="$t('log.commitMessage')" :min-width="branch ? 128 : 220">
+            <template v-if="branch" #header>
+              <div class="message-line">
+                <span class="message-text" :title="t('log.commitMessage')">{{ t('log.commitMessage') }}</span>
+                <span class="path-count" :title="t('log.changedFiles')">
+                  <span class="count-label">{{ t('log.changedFiles') }}</span>
+                  <el-icon class="count-icon" :aria-label="t('log.changedFiles')"><Document /></el-icon>
+                </span>
+              </div>
+            </template>
             <template #default="{ row }">
-              <span class="message-text" :title="row.message">{{ row.message }}</span>
+              <div class="message-line">
+                <span class="message-text" :title="row.message">{{ row.message }}</span>
+                <span v-if="branch" class="path-count" :title="t('log.changedFiles')">{{ row.changed_paths?.length || 0 }}</span>
+              </div>
             </template>
           </el-table-column>
-          <el-table-column
+          <el-table-column v-if="!branch"
             :label="fileTimeline ? $t('log.commitDetails') : $t('log.changedFiles')"
             width="150"
             align="center"
@@ -142,7 +179,7 @@
         </el-table>
         <div class="log-pagination">
           <div class="log-query-state">
-            <span v-if="logTarget" class="log-target" :title="logTarget">{{ $t('finder.targets') }} {{ logTarget }}</span>
+            <span v-if="logTarget && !branch" class="log-target" :title="logTarget">{{ $t('finder.targets') }} {{ logTarget }}</span>
             <span v-if="loading" class="query-status">
               <el-icon class="is-loading"><Loading /></el-icon>
               {{ $t('log.querying') }}
@@ -166,8 +203,8 @@
 
       <el-dialog
         v-model="dialogVisible"
-        :title="$t('log.commitDetails')"
-        width="min(960px, calc(100vw - 32px))"
+        width="min(800px, calc(100vw - 32px))"
+        align-center
         class="log-dialog"
         destroy-on-close
         :show-close="!exporting"
@@ -175,74 +212,57 @@
         :close-on-press-escape="!exporting"
         @close="onDialogClose"
       >
-        <div v-if="selectedLog" class="log-detail">
-          <el-descriptions :column="1" border class="detail-descriptions">
-            <el-descriptions-item :label="$t('log.revision')">
-              <el-tag type="primary" size="small">{{ revisionText(selectedLog.revision) }}</el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item :label="$t('log.author')">
-              <div class="author-info">
-                <el-icon><User /></el-icon>
-                <span>{{ selectedLog.author }}</span>
-              </div>
-            </el-descriptions-item>
-            <el-descriptions-item :label="$t('log.date')">
-              <div class="date-info">
-                <el-icon><Calendar /></el-icon>
-                <span>{{ formatDate(selectedLog.date) }}</span>
-              </div>
-            </el-descriptions-item>
-          </el-descriptions>
-
-          <div class="commit-message-section">
-            <h4 class="message-title">
-              <el-icon><ChatLineSquare /></el-icon>
-              {{ $t('log.commitMessage') }}
-            </h4>
-            <div class="commit-message">
-              <pre>{{ selectedLog.message }}</pre>
-            </div>
+        <template #header="{ titleId }">
+          <h2 :id="titleId" class="detail-title">
+            {{ $t('log.commitDetails') }}
+            <span :title="String(selectedLog?.revision ?? '')">{{ revisionText(selectedLog?.revision) }}</span>
+          </h2>
+          <div v-if="selectedLog" class="detail-meta">
+            <span>{{ selectedLog.author || '—' }}</span>
+            <time :datetime="selectedLog.date">{{ formatDate(selectedLog.date) }}</time>
           </div>
-
-          <div class="changed-files-section">
-            <h4 class="message-title">
-              <el-icon><Document /></el-icon>
-              {{ $t('log.changedFiles') }}
-            </h4>
-            <el-table
-              :data="selectedLog.changed_paths || []"
-              max-height="260"
-              stripe
-              class="changed-files-table"
-              @row-dblclick="openChangedPathDiff"
-            >
-              <el-table-column :label="$t('commit.status')" width="96" align="center">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="getActionTagType(row.action)">
-                    {{ getActionLabel(row.action) }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column :label="$t('commit.file')" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <span class="file-path">{{ row.path }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="$t('common.action')" width="100" align="center" fixed="right">
-                <template #default="{ row }">
+        </template>
+        <div v-if="selectedLog">
+          <p class="detail-message">{{ selectedLog.message || '—' }}</p>
+          <h3 id="changed-files-title" class="detail-files-title">
+            {{ $t('log.changedFiles') }} <span>({{ detailFiles.length }})</span>
+          </h3>
+          <table v-if="detailFiles.length" class="detail-files" aria-labelledby="changed-files-title">
+            <thead>
+              <tr>
+                <th scope="col">{{ $t('commit.status') }}</th>
+                <th scope="col">{{ $t('commit.file') }}</th>
+                <th scope="col">{{ $t('common.action') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="{ row, directory, name } in detailFiles" :key="row.path" @dblclick="openChangedPathDiff(row)">
+                <td>
+                  <el-tag size="small" :type="getActionTagType(row.action)">{{ getActionLabel(row.action) }}</el-tag>
+                </td>
+                <td>
+                  <div class="detail-path" :title="row.path">
+                    <span v-if="directory" class="detail-directory"><bdi dir="ltr">{{ directory }}</bdi></span>
+                    <span class="detail-name"><bdi dir="ltr">{{ name }}</bdi></span>
+                  </div>
+                </td>
+                <td>
                   <el-button link type="primary" size="small" :disabled="exporting || !workspaceStore.svnInfo"
+                    :aria-label="t('common.diff') + ' ' + row.path"
                     @click.stop="openChangedPathDiff(row)" @dblclick.stop>
                     {{ $t('common.diff') }}
                   </el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else>{{ $t('common.noData') }}</p>
         </div>
-        
+
         <template #footer>
           <div class="log-detail-actions">
-            <el-button :loading="exporting" :disabled="!canExportRevision" @click="exportRevision">
+            <SvnOperationProgress v-if="exportTask.state.active" :task="exportTask" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
+            <el-button v-else :loading="exporting" :disabled="!canExportRevision" @click="exportRevision">
               {{ $t('log.exportRevision') }}
             </el-button>
             <el-button :disabled="exporting" @click="dialogVisible = false">
@@ -256,6 +276,9 @@
 </template>
 
 <script setup lang="ts">
+import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
+import { operationCancelled, useSvnOperation } from '@/composables/useSvnOperation'
+import TimelineMerge from '@/components/TimelineMerge.vue'
 import { revisionText, previousCursor } from '@/utils/revision'
 import { computed, nextTick, onActivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -271,8 +294,14 @@ import { ElMessage, type TableInstance } from 'element-plus'
 const { t, locale } = useI18n()
 const router = useRouter()
 const route = useRoute()
-const logTarget = computed(() => {
-  if (route.name !== 'log') return undefined
+const mergeBar = ref<InstanceType<typeof TimelineMerge>>()
+const branch = computed(() => route.name === 'log' && workspaceStore.repositoryKind === 'svn'
+  && route.query.workspace === workspaceStore.currentPath && typeof route.query.branch === 'string'
+  && route.query.branch.startsWith('^/') ? route.query.branch : '')
+// A cached timeline must not load project history when leaving a file or branch.
+const logTarget = computed<string | undefined>(previous => {
+  if (route.name !== 'log') return previous
+  if (branch.value) return branch.value
   if (typeof route.query.path === 'string') {
     if (route.query.workspace && route.query.workspace !== workspaceStore.currentPath) return undefined
     return route.query.path === '.' ? undefined : route.query.path || undefined
@@ -305,6 +334,7 @@ async function applyPath() {
   const input = pathInput.value
   const path = toWorkspaceRelativePath(input, workspace)
   if (path === null || path.split('/').includes('..')) {
+    pathInput.value = logTarget.value || ''
     ElMessage.warning(t('diff.fileOutsideWorkspace'))
     return
   }
@@ -313,7 +343,14 @@ async function applyPath() {
     const details = await svnPropertyDetails(workspace, path)
     if (route.name !== 'log' || workspace !== workspaceStore.currentPath || input !== pathInput.value) return
     await router.push({ name: 'log', query: { workspace, path, kind: details.directory ? 'dir' : 'file' } })
-  } catch (error) { ElMessage.error(String(error)) }
+    if (route.name === 'log' && workspace === workspaceStore.currentPath && input === pathInput.value) {
+      pathInput.value = logTarget.value || ''
+    }
+  } catch (error) {
+    if (route.name !== 'log' || workspace !== workspaceStore.currentPath || input !== pathInput.value) return
+    pathInput.value = logTarget.value || ''
+    ElMessage.error(String(error))
+  }
 }
 const logs = ref<SvnLogEntry[]>([])
 const loading = ref(false)
@@ -336,8 +373,26 @@ let filterReloadTimer: number | undefined
 const dialogVisible = ref(false)
 const selectedLog = ref<SvnLogEntry | null>(null)
 const exporting = ref(false)
+const exportTask = useSvnOperation()
+const detailFiles = computed(() => {
+  const paths = selectedLog.value?.changed_paths ?? []
+  const info = workspaceStore.svnInfo
+  let prefix = ''
+  if (workspaceStore.repositoryKind === 'svn' && info?.url.startsWith(info.repository_root + '/')) {
+    try {
+      const root = decodeURIComponent(info.url.slice(info.repository_root.length)).replace(/\/+$/, '') + '/'
+      // Keep repository paths when a revision spans multiple branches.
+      if (paths.every(row => row.path.startsWith(root))) prefix = root
+    } catch { /* Keep original paths for malformed URL escapes. */ }
+  }
+  return paths.map(row => {
+    const path = row.path.slice(prefix.length) || row.path
+    const split = path.lastIndexOf('/') + 1
+    return { row, directory: path.slice(0, split), name: path.slice(split) }
+  })
+})
 const canExportRevision = computed(() => Boolean(workspaceStore.currentPath
-  && !workspaceStore.operationBusy
+  && !branch.value && !workspaceStore.operationBusy
   && selectedLog.value?.changed_paths?.some(path => path.action !== 'D')))
 const LOG_CACHE_TTL_MS = 5 * 60 * 1000
 const LOG_CACHE_KEY_VERSION = 'v4'
@@ -511,9 +566,10 @@ const loadCurrentAuthor = async (path: string) => {
 }
 
 const openWorkspace = async () => {
-  const success = await openWorkspaceDialog(t('dialog.selectSVNWorkspaceDirectory'))
-  if (success) {
-    reloadLogs()
+  // The workspace watcher loads the first page when the path changes.
+  const previous = workspaceStore.currentPath
+  if (await openWorkspaceDialog(t('dialog.selectSVNWorkspaceDirectory')) && previous === workspaceStore.currentPath) {
+    await reloadLogs()
   }
 }
 
@@ -577,7 +633,7 @@ const scheduleFilterReload = () => {
 }
 
 const queryLogs = () => {
-  if (pathInput.value !== (logTarget.value || '')) return void applyPath()
+  if (!branch.value && pathInput.value !== (logTarget.value || '')) return void applyPath()
   if (!workspaceStore.currentPath || loading.value) return
   if (filterReloadTimer !== undefined) {
     window.clearTimeout(filterReloadTimer)
@@ -590,6 +646,9 @@ function openFileDiff(row: SvnLogEntry) {
   if (!fileTimeline.value || loading.value || exporting.value) return
   sessionStorage.removeItem('orca_diff_files')
   void router.push({ name: 'diff', query: { path: logTarget.value, revision: String(row.revision) } })
+}
+function openMergeMenu(row: SvnLogEntry, _column: unknown, event: MouseEvent) {
+  if (typeof row.revision === 'number') mergeBar.value?.openMenu(row.revision, event)
 }
 function handleRowClick(row: SvnLogEntry) {
   if (!fileTimeline.value) showDetails(row)
@@ -614,10 +673,11 @@ async function exportRevision() {
       defaultPath: `${name}-${revisionText(log.revision)}`,
     })
     if (!destination || workspaceStore.currentPath !== workspace) return
-    await svnExportRevision(workspace, log.revision, destination)
+    await exportTask.run(options => svnExportRevision(workspace, log.revision, destination, options))
     ElMessage.success(t('properties.exported', { path: destination }))
   } catch (error) {
-    ElMessage.error(String(error))
+    if (operationCancelled(error)) ElMessage.info(t('svnProgress.cancelled'))
+    else ElMessage.error(String(error))
   } finally {
     exporting.value = false
     workspaceStore.setOperationBusy(false)
@@ -701,6 +761,14 @@ const getActionTagType = (action: string) => {
   }
 }
 
+function compactDate(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
+    + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+}
+
 const formatDate = (dateStr: string): string => {
   if (!dateStr) return ''
   const date = new Date(dateStr)
@@ -710,7 +778,7 @@ const formatDate = (dateStr: string): string => {
 const projectLogStates = new Map<string, { filters: ReturnType<typeof getDefaultFilters>; logs: SvnLogEntry[]; page: number; cursors: (Revision | undefined)[]; more: boolean; scroll: number }>()
 let restoringProjectFilters = false
 watch(
-  [() => workspaceStore.currentPath, logTarget],
+  [computed<string | null | undefined>(previous => route.name === 'log' ? workspaceStore.currentPath : previous), logTarget],
   ([path, target], [oldPath, oldTarget]) => {
     pathInput.value = target || ''
     if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], page: pageIndex.value, cursors: [...pageCursors.value], more: hasMore.value, scroll: scrollTop })
@@ -841,8 +909,54 @@ onUnmounted(() => {
   padding: 8px 14px 0;
   background: var(--workbench-toolbar);
 }
-.timeline-scope > .el-input { min-width: 0; }
-.timeline-scope > .el-button { margin-left: 0; }
+.branch-log .timeline-scope { padding:8px 14px; background:var(--el-bg-color); border-bottom:1px solid var(--workbench-border); }
+.branch-log .log-table { font-variant-numeric:tabular-nums; }
+.branch-log .log-table :deep(.cell) { padding-inline:6px; }
+.branch-log .message-line {
+  /* Element Plus overlays its vertical scrollbar on the last cell. */
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) 92px;
+  align-items:center;
+  gap:8px;
+  padding-inline-end:12px;
+}
+.path-count { text-align:center; font-variant-numeric:tabular-nums; }
+.branch-log :deep(td) .path-count { color:var(--commit-muted); }
+.path-count .count-icon { display:none; }
+@container (max-width: 700px) {
+  .branch-log .message-line { grid-template-columns:minmax(0, 1fr) 40px; gap:4px; }
+  .count-label { display:none; }
+  .path-count .count-icon { display:inline-flex; vertical-align:middle; }
+}
+.branch-log .log-table :deep(.el-table__row:has(.el-checkbox.is-checked) > td) { background:var(--workbench-selected); }
+.branch-revision { color:var(--commit-accent); font-weight:600; }
+.merge-state { display:inline-flex; vertical-align:middle; align-items:center; }
+.merge-state .el-checkbox { height:24px; padding:0 10px; }
+.checking { color:var(--commit-muted); }
+.branch-log .date-cell { color:var(--commit-muted); }
+.log-content:not(.branch-log) .timeline-scope { flex-wrap: wrap; }
+.timeline-scope > .el-input { flex: 1 1 150px; min-width: 0; width: auto; }
+.timeline-scope > .el-button { flex: none; margin-left: 0; }
+.browse-file {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--commit-muted);
+  font-size: 15px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.browse-file:hover, .browse-file:focus-visible {
+  background: var(--workbench-hover);
+  color: var(--commit-accent);
+}
+.browse-file .el-icon { margin: 0; }
 .log-filters {
   display: grid;
   gap: var(--app-spacing-sm);
@@ -1005,103 +1119,137 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.log-detail-actions {
+:global(.el-dialog.log-dialog:not(.is-fullscreen)) {
+  max-height: 80vh;
+  border-radius: var(--app-radius-md);
+}
+
+:global(.log-dialog .el-dialog__header.show-close),
+:global(.log-dialog .el-dialog__header) {
+  padding: 14px 52px 12px 20px;
+}
+
+:global(.log-dialog .el-dialog__body) {
+  padding: 0 20px 12px;
+}
+
+:global(.log-dialog .el-dialog__footer) {
+  padding: 10px 20px;
+}
+
+.log-detail-actions,
+.detail-title,
+.detail-meta {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.log-detail-actions {
   justify-content: space-between;
 }
 
-.log-dialog {
-  border-radius: var(--app-radius-xl);
+.log-detail-actions .svn-operation-progress {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  text-align: start;
 }
 
-.log-detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-spacing-lg);
+.detail-title {
+  margin: 0;
+  font-size: var(--app-font-size-title);
+  font-weight: 600;
 }
 
-.detail-descriptions {
-  border-radius: var(--app-radius-md);
-  overflow: hidden;
+.detail-title span {
+  color: var(--el-color-primary);
+  font: 500 14px var(--app-font-family-mono);
 }
 
-.author-info,
-.date-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.author-info span,
-.date-info span {
-  min-width: 0;
+.detail-meta {
+  margin-top: 4px;
+  color: var(--el-text-color-regular);
+  font-size: var(--app-font-size-label);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
-.author-info .el-icon,
-.date-info .el-icon {
-  flex-shrink: 0;
-}
-
-.author-info .el-icon,
-.date-info .el-icon {
-  font-size: var(--app-font-size-body);
+.detail-meta time {
   color: var(--el-text-color-secondary);
 }
 
-.commit-message-section {
-  margin-top: var(--app-spacing-sm);
-}
-
-.changed-files-section {
-  margin-top: var(--app-spacing-sm);
-}
-
-.message-title {
-  display: flex;
-  align-items: center;
-  gap: var(--app-spacing-sm);
-  margin-bottom: var(--app-spacing);
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--el-text-color-primary);
-}
-
-.message-title .el-icon {
-  font-size: var(--app-font-size-title);
-  color: var(--md-sys-color-primary);
-}
-
-.commit-message {
-  background: var(--el-fill-color-light);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-md);
-  padding: var(--app-spacing-md);
-  overflow: auto;
-}
-
-.commit-message pre {
-  margin: 0;
-  font-family: inherit;
-  font-size: var(--app-font-size-body);
-  line-height: 1.6;
+.detail-message {
+  margin: 14px 0 18px;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  color: var(--el-text-color-primary);
+  line-height: 1.55;
+}
+
+.detail-files-title {
+  margin: 0 0 8px;
+  font-size: var(--app-font-size-body);
+  font-weight: 600;
+}
+
+.detail-files-title span,
+.detail-directory {
+  color: var(--el-text-color-secondary);
+  font-weight: 400;
+}
+
+.detail-files {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: var(--app-font-size-label);
+  text-align: left;
+}
+
+.detail-files th,
+.detail-files td {
+  height: 34px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.detail-files th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 28px;
+  background: var(--el-fill-color-light);
+  font-weight: 500;
+}
+
+.detail-files :is(th, td):not(:nth-child(2)) {
+  width: 84px;
+  text-align: center;
+}
+
+.detail-files tbody tr:is(:hover, :focus-within) {
+  background: var(--el-fill-color-lighter);
+}
+
+.detail-path {
+  display: flex;
+  font-family: var(--app-font-family-mono);
   color: var(--el-text-color-primary);
 }
 
-.changed-files-table {
-  border-radius: var(--app-radius-md);
+.detail-path > span {
+  direction: rtl;
+  text-align: left;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.changed-files-table :deep(.el-table__row) {
-  cursor: pointer;
-}
-
-.file-path {
-  font-family: var(--app-font-family-mono);
-  font-size: var(--app-font-size-label);
+.detail-name {
+  flex-shrink: 0;
+  max-width: 100%;
 }
 
 @media (max-width: 860px) {

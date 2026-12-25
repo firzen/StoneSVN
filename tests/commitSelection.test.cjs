@@ -17,7 +17,7 @@ function harness(entries, options = {}) {
     operationBusy: false, setOperationBusy(value) { this.operationBusy = value } })
   const mocks = {
     '@/utils/revision': require('./helpers/revision.cjs'),
-    vue: { ...vue, getCurrentInstance() {}, onMounted() {}, onBeforeUnmount() {} },
+    vue: { ...vue, getCurrentInstance() {}, onMounted(fn) { options.onMount?.(fn) }, onBeforeUnmount() {} },
     'vue-router': { useRouter: () => ({ push(route) { routes.push(route) }, replace() {} }), useRoute: () => ({ query: {} }), onBeforeRouteLeave() {} },
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm: async (...args) => {
       confirmations.push(args)
@@ -42,7 +42,7 @@ function harness(entries, options = {}) {
     '@/utils/changeTree': treeContext.exports,
   }
   const script = fs.readFileSync('src/views/CommitView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const context = { exports: {}, Element: class {}, sessionStorage: { setItem() {} }, setTimeout() {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const context = { exports: {}, Element: class {}, sessionStorage: { setItem() {}, getItem() {}, removeItem() {} }, setTimeout() {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
   vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewTimeline, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context)
@@ -305,3 +305,16 @@ test('the original commit action retries a recorded Git upload even when the wor
   assert.equal(h.commits[0][2].length, 0);
   assert.equal(h.store.operationBusy, false);
 });
+
+test('commit history is fetched only when the recent messages menu opens', async () => {
+  let mount, calls = 0
+  const h = harness([], {
+    onMount(fn) { mount = fn },
+    svnLog: async () => { calls++; return [] },
+  })
+  mount()
+  await h.loadRecentMessages(false)
+  assert.equal(calls, 0)
+  await Promise.all([h.loadRecentMessages(true), h.loadRecentMessages(true)])
+  assert.equal(calls, 1)
+})

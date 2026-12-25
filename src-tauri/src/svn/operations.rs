@@ -693,7 +693,11 @@ pub async fn log(
     date_to: Option<&str>,
 ) -> Result<Vec<SvnLogEntry>, SvnError> {
     if let Some(target) = target {
-        validate_scoped_target(path, target)?;
+        if target.starts_with("^/") {
+            super::merge::validate_source(target)?;
+        } else {
+            validate_scoped_target(path, target)?;
+        }
     }
     let has_keyword = keyword.is_some_and(|value| !value.trim().is_empty());
     let has_author = author.is_some_and(|value| !value.trim().is_empty());
@@ -1019,22 +1023,6 @@ pub async fn cleanup(path: &str) -> Result<String, SvnError> {
 pub async fn switch_cmd(path: &str, url: &str) -> Result<String, SvnError> {
     let args = vec!["switch", url];
     execute_svn(&args, Some(path)).await
-}
-
-pub async fn merge(
-    path: &str,
-    source: &str,
-    rev_start: u64,
-    rev_end: u64,
-) -> Result<String, SvnError> {
-    let args = vec![
-        "merge".to_string(),
-        "-r".to_string(),
-        format!("{}:{}", rev_start, rev_end),
-        source.to_string(),
-    ];
-    let args_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    execute_svn(&args_refs, Some(path)).await
 }
 
 #[cfg(test)]

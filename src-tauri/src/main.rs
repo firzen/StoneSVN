@@ -1244,10 +1244,14 @@ async fn svn_export_revision(
     path: String,
     revision: u64,
     destination: String,
+    operation_id: Option<String>,
 ) -> Result<(), String> {
-    svn::export_revision(&path, revision, &destination)
-        .await
-        .map_err(|e| e.to_string())
+    operation::step(operation_id, async {
+        svn::export_revision(&path, revision, &destination)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1402,19 +1406,36 @@ async fn svn_switch(path: String, url: String) -> Result<CommandResult, String> 
 }
 
 #[tauri::command]
-async fn svn_merge(
+async fn svn_merge_directories(path: String, source: String) -> Result<Vec<String>, String> {
+    svn::merge::directories(&path, &source)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn svn_merged_history(
     path: String,
     source: String,
-    rev_start: u64,
-    rev_end: u64,
-) -> Result<CommandResult, String> {
-    svn::merge(&path, &source, rev_start, rev_end)
+    head: u64,
+) -> Result<std::collections::BTreeSet<u64>, String> {
+    svn::merge::merged_history(&path, &source, head)
         .await
-        .map(|output| CommandResult {
-            success: true,
-            output,
-            error: None,
-        })
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn svn_merge_plan(path: String, source: String) -> Result<svn::merge::MergePlan, String> {
+    svn::merge::plan(&path, &source)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn svn_merge(
+    path: String,
+    plan: svn::merge::MergePlan,
+    selected: Option<Vec<u64>>,
+    preview: bool,
+) -> Result<svn::merge::MergeResult, String> {
+    svn::merge::run(&path, plan, selected, preview)
+        .await
         .map_err(|e| e.to_string())
 }
 
@@ -1838,6 +1859,9 @@ fn main() {
             svn_relocate,
             svn_cleanup,
             svn_switch,
+            svn_merge_directories,
+            svn_merge_plan,
+            svn_merged_history,
             svn_merge,
             open_workspace_target,
             reveal_workspace_file,

@@ -381,7 +381,22 @@ pub async fn property_details(workspace: &str, file: &str) -> Result<PropertyDet
         None
     };
     let svn_target = super::operations::normalize_svn_target(&target.to_string_lossy());
-    let info = match execute_svn(&["info", "--xml", "--", &svn_target], Some(workspace)).await {
+    // Independent, local reads. Only require proplist for a surviving versioned node.
+    let info_args = ["info", "--xml", "--", &svn_target];
+    let prop_args = [
+        "proplist",
+        "--xml",
+        "--verbose",
+        "--depth",
+        "empty",
+        "--",
+        &svn_target,
+    ];
+    let (info_result, properties_result) = tokio::join!(
+        execute_svn(&info_args, Some(workspace)),
+        execute_svn(&prop_args, Some(workspace))
+    );
+    let info = match info_result {
         Ok(xml) => Some(super::parser::parse_info_xml(&xml)?),
         Err(error)
             if ["W155010", "E155010", "E155007"]
@@ -400,22 +415,7 @@ pub async fn property_details(workspace: &str, file: &str) -> Result<PropertyDet
         && metadata.is_some()
         && (link_target.is_none() || target_path(workspace, file).is_ok());
     let properties = if info.as_ref().is_some_and(|info| info.schedule != "delete") {
-        let target = super::operations::normalize_svn_target(&target.to_string_lossy());
-        parse_properties(
-            &execute_svn(
-                &[
-                    "proplist",
-                    "--xml",
-                    "--verbose",
-                    "--depth",
-                    "empty",
-                    "--",
-                    &target,
-                ],
-                Some(workspace),
-            )
-            .await?,
-        )?
+        parse_properties(&properties_result?)?
     } else {
         Vec::new()
     };

@@ -1,18 +1,19 @@
 <template>
   <div class="properties-view compact-workbench" :style="{ '--property-inspector-width': `${inspectorWidth}px` }">
-    <template v-if="store.currentPath">
+    <template v-if="store.currentPath && store.currentPath === visibleWorkspace">
       <div class="property-files">
-        <PropertyProjectTree ref="treeView" :workspace="store.currentPath" @refresh="refreshInspector" />
+        <PropertyProjectTree ref="treeView" :active="active" :workspace="store.currentPath" @refresh="refreshInspector" />
         <div class="tree-resizer" role="separator" aria-orientation="vertical" :aria-label="t('properties.resizeInspector')"
           :aria-valuenow="inspectorWidth" :aria-valuemin="320" :aria-valuemax="520" tabindex="0"
           @pointerdown="startResize" @keydown.left.prevent="resize(inspectorWidth + 8)" @keydown.right.prevent="resize(inspectorWidth - 8)"></div>
       </div>
-      <SvnPropertyInspector ref="inspector" class="full-inspector"
+      <SvnPropertyInspector v-if="active" ref="inspector" class="full-inspector"
         :workspace="store.currentPath" :file="selectedFile" :disabled="store.operationBusy" show-timeline
-        actions-target="#property-page-actions" :actions-active="route.name === 'properties'"
+        actions-target="#property-page-actions"
         @mutated="refreshAfterTargetAction"
         @timeline="openTimeline"
-        :status="store.statusList.find(entry => entry.path.replace(/\\/g, '/') === selectedFile)" />
+        @branch="router.push({ name: 'log', query: { branch: $event, workspace: store.currentPath } })"
+        :status="selectedStatus" />
     </template>
     <el-empty v-else :description="t('log.openWorkspaceFirst')">
       <el-button type="primary" @click="openWorkspace">{{ t('common.open') }}</el-button>
@@ -37,6 +38,14 @@ function openTimeline(path: string, directory: boolean) {
   return router.push({ name: 'log', query: path === '.' ? {} : { path, workspace: store.currentPath, kind: directory ? 'dir' : 'file' } })
 }
 const store = useWorkspaceStore()
+const active = computed(() => route.name === 'properties')
+// Retain the tree and scroll position, but never start a hidden project scan.
+const visibleWorkspace = computed<string | null>(previous =>
+  active.value || previous === store.currentPath ? store.currentPath : null)
+const selectedStatus = computed(() => {
+  const file = selectedFile.value
+  return store.statusList.find(entry => entry.path.replace(/\\/g, '/') === file)
+})
 const { openWorkspace, refreshStatus } = useWorkspace()
 const treeView = ref<InstanceType<typeof PropertyProjectTree> | null>(null)
 const WIDTH_KEY = 'orcasvn-property-inspector-width'

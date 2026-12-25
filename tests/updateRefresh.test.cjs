@@ -56,7 +56,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
   mocks['@/composables/useIncomingUpdates'] = sharedContext.exports
   // Activation starts the global silent check; settle it before exercising mutations.
   const script = fs.readFileSync('src/views/UpdateView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const code = ts.transpileModule(script + '\nexports.actions = { doUpdate, updating, updateAborted, loadUpdateState, incomingLogs, checkState, incomingMessage, updatedFiles, updateCompleted, viewUpdatedDiff, activeTab, updateEndRevision, hasUpdateConflicts, visibleTabs, selectedIncoming, selectIncomingRevision, incomingRows, viewIncomingDiff };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const code = ts.transpileModule(script + '\nexports.actions = { primaryAction, checkAgain, doUpdate, updating, updateAborted, loadUpdateState, incomingLogs, checkState, incomingMessage, updatedFiles, updateCompleted, viewUpdatedDiff, activeTab, updateEndRevision, hasUpdateConflicts, visibleTabs, selectedIncoming, selectIncomingRevision, incomingRows, viewIncomingDiff };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   const context = {
     exports: {}, require: name => { assert.ok(name in mocks, name); return mocks[name] },
     window: {
@@ -138,6 +138,7 @@ test('incoming file changes are shown even when the root revision equals HEAD', 
   assert.equal(h.store.svnInfo.revision, 2)
   assert.equal(h.incomingLogs.value.length, 1)
   assert.equal(h.incomingLogs.value[0].revision, 1)
+  assert.equal(h.primaryAction.value, 'update')
 })
 
 
@@ -230,6 +231,7 @@ test('completion selects the result tab and warns about conflicts or unavailable
     h.refresh.resolve()
     await pending
     assert.equal(h.activeTab.value, 'result')
+    assert.equal(h.primaryAction.value, 'conflicts')
     assert.equal(h.updateEndRevision.value, 2)
     assert.ok(h.calls.includes('warning'))
     assert.equal(h.hasUpdateConflicts.value, true)
@@ -335,4 +337,19 @@ test('active SVN results silently warm only the first non-conflicted file', asyn
   h.refresh.resolve()
   await pending
   assert.deepEqual(h.calls.filter(Array.isArray), [['preview', '/wc', 'https://example.org/first.php@7', 6, 7, true]])
+})
+
+test('manual recheck opens incoming versions and preserves the last update result', async () => {
+  const h = harness()
+  h.lifecycle.activate()
+  h.refresh.resolve()
+  h.update.resolve()
+  await h.doUpdate()
+  h.store.statusList = []
+  assert.equal(h.activeTab.value, 'result')
+  assert.equal(h.primaryAction.value, 'check')
+  await h.checkAgain()
+  assert.equal(h.activeTab.value, 'incoming')
+  assert.equal(h.visibleTabs.value[1].key, 'result')
+  assert.equal(h.primaryAction.value, 'check')
 })

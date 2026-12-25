@@ -71,6 +71,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const gitState = ref<import('@/api/git').GitSnapshot['state'] | null>(null)
   const recentWorkspaces = ref<string[]>(readRecentWorkspaces())
   const svnInfo = ref<SvnInfo | null>(null)
+  const mergeMessages = ref<Record<string, string>>({})
   const statusList = shallowRef<SvnStatus[]>([])
   const isLoading = ref(false)
   const statusIsStale = ref(false)
@@ -189,6 +190,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function setStatusIsStale(value: boolean) {
     statusIsStale.value = value
     if (!value && currentPath.value) {
+      if (mergeMessages.value[currentPath.value] && !statusList.value.some(file =>
+        file.path === '.' && ['modified', 'conflicted'].includes(file.prop_status))) {
+        delete mergeMessages.value[currentPath.value]
+      }
       projectSummaries.value[currentPath.value] = {
         count: statusList.value.filter(file => !['normal', 'none', ''].includes(file.status_code)
           || ['modified', 'conflicted'].includes(file.prop_status)).length,
@@ -264,6 +269,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     moveProject,
     svnInfo,
     statusList,
+    mergeMessages,
     isLoading,
     statusIsStale,
     setStatusIsStale,

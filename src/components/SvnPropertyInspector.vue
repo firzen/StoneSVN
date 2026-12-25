@@ -3,7 +3,7 @@
     <header>
       <strong>{{ t('properties.title') }}</strong><span v-if="dirty || gitSettingsDirty" class="dirty-dot" :title="t('properties.unsaved')">●</span>
       <Teleport :to="actionsTarget || 'body'" :disabled="!actionsTarget">
-        <div v-if="showTimeline && file" v-show="actionsActive !== false" class="target-actions">
+        <div v-if="showTimeline && file" class="target-actions">
           <SvnTargetOperations :workspace="workspace" :file="file" :details="details" :status="status" :disabled="disabled || dirty || fetching || saving || exporting"
             v-slot="{ canMove, canRevert, hasDraft, moveTarget, revertTarget }" @mutated="targetOperationsMutated">
             <div v-show="canRevert || canExport || exporting || canTimeline" class="action-group">
@@ -58,6 +58,13 @@
           <dl><dt>URL</dt><dd>{{ details.info.url }}</dd></dl>
         </section>
         <p v-if="!isGit && !details.editable" class="inspector-note">{{ t(details.link_target !== null ? 'properties.linkReadOnly' : details.info ? 'properties.readOnly' : 'properties.addFirst') }}</p>
+        <section v-if="showTimeline && !isGit && file === '.' && mergeHistory.length">
+          <h3>{{ t('merge.history') }}</h3>
+          <div v-for="entry in mergeHistory" :key="entry.path">
+            <button type="button" :disabled="disabled || saving" @click="emit('branch', entry.path)">{{ entry.path }}</button>
+            <small> {{ entry.ranges }}</small>
+          </div>
+        </section>
         <fieldset v-if="details.info && !isGit" :disabled="disabled || saving || !details.editable">
           <section>
             <h3>{{ t('properties.title') }}</h3>
@@ -114,14 +121,21 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
 import type { Revision, PropertyDetails, SvnStatus } from '@/types'
 
-const props = defineProps<{ workspace: string; file: string; status?: SvnStatus; disabled: boolean; showTimeline?: boolean; actionsTarget?: string; actionsActive?: boolean }>()
-const emit = defineEmits<{ busy: [value: boolean]; dirty: [value: boolean]; timeline: [file: string, directory: boolean]; mutated: [action: 'delete' | 'restore' | 'refresh'] }>()
+const props = defineProps<{ workspace: string; file: string; status?: SvnStatus; disabled: boolean; showTimeline?: boolean; actionsTarget?: string }>()
+const emit = defineEmits<{ branch: [source: string]; busy: [value: boolean]; dirty: [value: boolean]; timeline: [file: string, directory: boolean]; mutated: [action: 'delete' | 'restore' | 'refresh'] }>()
 const { t } = useI18n()
 const store = useWorkspaceStore()
 const gitSettingsDirty = ref(false)
 const isGit = computed(() => store.repositoryKind === 'git')
 const { refreshStatusAfterMutation } = useWorkspace()
 const details = ref<PropertyDetails | null>(null)
+const mergeHistory = computed(() => {
+  const value = details.value?.properties.find(p => p.name === 'svn:mergeinfo' && !p.binary)?.value || ''
+  return value.split(/\r?\n/).flatMap(line => {
+    const split = line.lastIndexOf(':')
+    return split > 0 && line.startsWith('/') ? [{ path: '^' + line.slice(0, split), ranges: line.slice(split + 1) }] : []
+  })
+})
 const fetching = ref(false)
 const saving = ref(false)
 const error = ref('')

@@ -204,8 +204,9 @@ export async function svnBlame(workspacePath: string, file: string): Promise<Bla
   return invokeWithConnectionPrompt<BlameLine[]>('svn_blame', { workspacePath, file })
 }
 
-export async function svnExportRevision(path: string, revision: Revision, destination: string): Promise<void> {
-  return invokeWithConnectionPrompt<void>('svn_export_revision', { path, revision, destination })
+export async function svnExportRevision(path: string, revision: Revision, destination: string, operation?: SvnOperationOptions): Promise<void> {
+  operation?.onReady()
+  return invokeWithConnectionPrompt<void>('svn_export_revision', { path, revision, destination, operationId: operation?.operationId })
 }
 
 export async function svnExport(path: string, file: string, destination: string): Promise<CommandResult> {
@@ -278,14 +279,29 @@ export async function svnSwitch(path: string, url: string): Promise<CommandResul
   return invoke<CommandResult>('svn_switch', { path, url })
 }
 
-export async function svnMerge(
-  path: string,
-  source: string,
-  revStart: number,
-  revEnd: number
-): Promise<CommandResult> {
-  await checkConnection(source.includes('://') ? source : path)
-  return invoke<CommandResult>('svn_merge', { path, source, revStart, revEnd })
+export interface MergePlan {
+  source: string
+  target: string
+  head: number
+  base: number
+  eligible: number[]
+}
+
+export function mergedHistory(path: string, source: string, head: number) {
+  return invokeWithConnectionPrompt<number[]>('svn_merged_history', { path, source, head })
+}
+
+export function mergeDirectories(path: string, source: string) {
+  return invokeWithConnectionPrompt<string[]>('svn_merge_directories', { path, source })
+}
+
+export function mergePlan(path: string, source: string) {
+  return invokeWithConnectionPrompt<MergePlan>('svn_merge_plan', { path, source })
+}
+
+export async function svnMerge(path: string, plan: MergePlan, selected: number[] | null, preview: boolean) {
+  await checkConnection(path)
+  return invoke<{ plan: MergePlan; output: string; missing: string[]; source_log: SvnLogEntry[] }>('svn_merge', { path, plan, selected, preview })
 }
 
 export type OpenWorkspaceTarget = 'explorer' | 'vscode' | 'terminal'

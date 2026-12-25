@@ -1,26 +1,19 @@
 <template>
   <div class="update-view compact-workbench">
+    <Teleport to="#update-page-actions">
+      <div class="header-actions" v-if="route.name === 'update'">
+        <el-button size="small" :type="primaryAction === 'check' ? 'primary' : 'default'" @click="checkAgain" :loading="loading" :disabled="!workspaceStore.currentPath || updating">
+          <el-icon><Refresh /></el-icon>
+          {{ $t(checkState === 'unchecked' ? 'update.title' : 'update.recheck') }}
+        </el-button>
+        <el-button :type="primaryAction === 'update' ? 'primary' : 'default'" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy">
+          <el-icon><RefreshRight /></el-icon>
+          {{ $t(gitRecovery ? 'git.continue' : 'common.update') }}
+        </el-button>
+        <el-button v-if="gitRecovery" size="small" :disabled="updating || workspaceStore.operationBusy" @click="doUpdate('abort')">{{ $t('git.abort') }}</el-button>
+      </div>
+    </Teleport>
     <el-card class="update-card">
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">
-            <el-icon><RefreshRight /></el-icon>
-            {{ $t('update.title') }}
-          </span>
-          <div class="header-actions">
-            <el-button size="small" @click="loadUpdateState(true)" :loading="loading" :disabled="updating">
-              <el-icon><Refresh /></el-icon>
-              {{ $t('update.check') }}
-            </el-button>
-            <el-button type="primary" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy">
-              <el-icon><RefreshRight /></el-icon>
-              {{ $t(gitRecovery ? 'git.continue' : 'common.update') }}
-            </el-button>
-            <el-button v-if="gitRecovery" size="small" :disabled="updating || workspaceStore.operationBusy" @click="doUpdate('abort')">{{ $t('git.abort') }}</el-button>
-          </div>
-        </div>
-      </template>
-
       <el-empty v-if="!workspaceStore.currentPath" :description="$t('log.openWorkspaceFirst')" class="empty-workspace" />
 
       <div v-else class="update-content">
@@ -36,7 +29,7 @@
               {{ tab.label }} <span>{{ tab.count }}</span>
             </button>
           </div>
-          <div class="update-summary" aria-live="polite">
+          <div v-if="activeTab === 'incoming'" class="update-summary" aria-live="polite">
             <span>{{ $t('update.localRevision') }} <strong>{{ revisionText(localRevision) }}</strong></span>
             <span aria-hidden="true">→</span>
             <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' ? revisionText(remoteRevision) : '—' }}</strong></span>
@@ -78,13 +71,14 @@
             </div>
           </template>
           <template v-else>
-            <div class="result-summary" role="status" :class="{ 'has-conflicts': hasUpdateConflicts }">
-              <strong>{{ $t(updateAborted ? 'git.updateAborted' : hasUpdateConflicts ? 'update.completedConflicts' : updateWarning ? 'update.resultFailed' : 'update.completed') }}</strong>
+            <div class="result-summary" role="status" :class="{ 'has-warning': hasUpdateConflicts || updateWarning || updateAborted }">
+              <strong><el-icon><InfoFilled v-if="hasUpdateConflicts || updateWarning || updateAborted" /><CircleCheck v-else /></el-icon>{{ $t(updateAborted ? 'git.updateAborted' : hasUpdateConflicts ? 'update.completedConflicts' : updateWarning ? 'update.resultFailed' : 'update.completed') }}</strong>
               <span>{{ revisionText(updateStartRevision) }} → {{ revisionText(updateEndRevision) }}</span>
+              <el-button v-if="hasUpdateConflicts" size="small" :type="primaryAction === 'conflicts' ? 'primary' : 'default'" @click="resultList?.showConflicts()">{{ $t('update.viewConflicts') }}</el-button>
               <time v-if="completedAt" :datetime="completedAt">{{ formatDate(completedAt) }}</time>
             </div>
             <el-alert v-if="updateWarning" class="result-warning" :title="$t('update.resultFailed')" :description="updateWarning" type="warning" :closable="false" />
-            <UpdateFileList v-if="!updateWarning || updatedRows.length" key="result" :rows="updatedRows" :empty-text="updateWarning ? $t('update.resultFailed') : $t('update.noUpdatedFiles')" @diff="openUpdatedRow" />
+            <UpdateFileList v-if="!updateWarning || updatedRows.length" ref="resultList" key="result" :rows="updatedRows" :empty-text="updateWarning ? $t('update.resultFailed') : $t('update.noUpdatedFiles')" @diff="openUpdatedRow" />
             <div v-else class="result-unavailable"></div>
             <details v-if="updateOutput" class="execution-details"><summary>{{ $t('update.executionDetails') }}</summary><pre>{{ updateOutput }}</pre></details>
           </template>
@@ -188,6 +182,16 @@ const navigateTabs = (event: KeyboardEvent, key: string) => {
 const incomingLogs = computed(() => incoming.state.value?.logs || [])
 const remoteRevision = computed(() => incoming.state.value?.revision || 0)
 const checkState = computed(() => incoming.state.value?.status || 'unchecked')
+const resultList = ref<InstanceType<typeof UpdateFileList> | null>(null)
+const primaryAction = computed(() => {
+  if (gitRecovery.value || updating.value) return 'update'
+  if (activeTab.value === 'result' && hasUpdateConflicts.value) return 'conflicts'
+  return checkState.value === 'ready' && incomingLogs.value.length ? 'update' : 'check'
+})
+const checkAgain = () => {
+  activeTab.value = 'incoming'
+  return loadUpdateState(true)
+}
 const incomingMessage = computed(() => {
   if (checkState.value === 'failed') return t('update.checkFailed')
   if (checkState.value === 'checking') return t('common.loading')
@@ -320,8 +324,8 @@ watch(
 .update-view { height: 100%; min-height: 460px !important; width: 100%; }
 .update-card { min-width: 0; min-height: 460px !important; height: 100%; }
 .update-card :deep(> .el-card__body) { display: flex; flex-direction: column; overflow: hidden; }
-.card-header, .header-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.card-title { display: flex; align-items: center; gap: 6px; }
+.header-actions { display: flex; align-items: center; gap: 8px; direction: ltr; }
+.header-actions .el-button + .el-button { margin-left: 0; }
 .update-content { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .update-navigation { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; padding: 0 12px; border-bottom: 1px solid var(--workbench-border); }
 .update-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-left: auto; padding: 8px 0; color: var(--commit-muted); font-size: 11px; }
@@ -341,9 +345,10 @@ watch(
 .incoming-empty { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; padding: 32px 14px; }
 .incoming-empty .el-icon { font-size: 18px; }
 .revision-link:focus-visible { outline: 2px solid var(--commit-accent); outline-offset: 2px; }
-.result-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 7px 12px; border-bottom: 1px solid var(--workbench-border); }
-.result-summary strong { color: var(--el-color-success); }
-.result-summary.has-conflicts strong { color: var(--el-color-warning); }
+.result-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 10px 12px 4px; font-variant-numeric: tabular-nums; }
+.result-summary strong { display: inline-flex; align-items: center; gap: 6px; color: var(--commit-text); font-size: 13px; }
+.result-summary .el-icon { color: var(--el-color-success); font-size: 16px; }
+.result-summary.has-warning .el-icon { color: var(--el-color-warning); }
 .result-summary span { color: var(--commit-muted); }
 .result-summary time { margin-left: auto; color: var(--commit-muted); font-size: 11px; }
 .result-unavailable { flex: 1; }

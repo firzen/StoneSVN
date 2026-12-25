@@ -137,3 +137,8 @@ test('Git stash index ranges include selected edits and exclude context and othe
     { path: 'new.txt', ranges: [[0, 0]] },
   ])
 })
+
+test('unversioned roots preserve order, path boundaries and original separators', () => {
+  const files = ['dir/sub/a', 'directory', 'nested\\child', 'dir/', 'other/a', 'nested', 'other/b'].map(path => ({ path }))
+  assert.deepEqual(context.exports.unversionedRoots(files), [files[1], files[3], files[4], files[5], files[6]])
+})

@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Merge SVN branches from Timeline",
+    "items": [
+      "Browse a source branch without switching your working copy. Select eligible revisions or paste a list such as 1256,1258,1260-1265.",
+      "Review merged revisions, affected paths and potential conflicts before applying changes locally. Edit the suggested merge message before committing.",
+      "Open large Properties trees and Update lists faster. Compare files from branch history and cancel revision exports."
+    ]
+  },
+  "zh-CN": {
+    "title": "在时间线中合并 SVN 分支",
+    "items": [
+      "无需切换工作副本即可浏览来源分支。勾选待合并版本，或粘贴 1256,1258,1260-1265 这样的版本列表。",
+      "合并前可查看已合并版本、涉及的路径和潜在冲突。合并只修改本地工作副本，提交前可编辑自动生成的合并说明。",
+      "加快属性文件树和更新列表的显示。支持对比分支历史中的文件，也可取消版本导出。"
+    ]
+  },
+  "zh-TW": {
+    "title": "在時間線中合併 SVN 分支",
+    "items": [
+      "瀏覽來源分支時無需切換工作副本。勾選待合併版本，或貼上 1256,1258,1260-1265 這類版本清單。",
+      "合併前可查看已合併版本、涉及的路徑與可能的衝突。合併只修改本機工作副本，提交前可編輯自動產生的合併說明。",
+      "加快屬性檔案樹和更新清單的顯示。支援比對分支歷史中的檔案，也可取消版本匯出。"
+    ]
+  },
+  "ja": {
+    "title": "タイムラインから SVN ブランチをマージ",
+    "items": [
+      "作業コピーを切り替えずに別のブランチを参照できます。対象のリビジョンを選ぶか、1256,1258,1260-1265 のような一覧を貼り付けます。",
+      "マージ済みのリビジョン、対象パス、競合の可能性を確認してから作業コピーに適用できます。コミット前に自動生成されたメッセージを編集できます。",
+      "プロパティのファイルツリーと更新一覧の表示を高速化しました。ブランチ履歴のファイル比較とリビジョンのエクスポートのキャンセルにも対応しました。"
+    ]
+  },
+  "ko": {
+    "title": "타임라인에서 SVN 브랜치 병합",
+    "items": [
+      "작업 사본을 전환하지 않고 다른 브랜치를 탐색하세요. 병합할 리비전을 선택하거나 1256,1258,1260-1265와 같은 목록을 붙여 넣을 수 있습니다.",
+      "이미 병합된 리비전, 영향받는 경로와 예상 충돌을 확인한 후 작업 사본에 적용하세요. 커밋 전에 자동 생성된 병합 메시지를 편집할 수 있습니다.",
+      "속성 파일 트리와 업데이트 목록 표시 속도를 개선했습니다. 브랜치 기록의 파일을 비교하고 리비전 내보내기를 취소할 수 있습니다."
+    ]
+  }
+}

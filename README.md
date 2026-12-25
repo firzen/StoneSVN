@@ -16,7 +16,7 @@ Built with Tauri, Rust, and Vue 3, it uses the local SVN CLI and preserves SVN's
 
 Development UI from the current source, captured on 2026-10-18 with fictional projects, paths, and diffs. No real repository or personal data is shown. [Dark theme](docs/images/screenshots/en-workspace-dark.png).
 
-Current stable version: **1.11.0**. See the [release notes](docs/releases/v1.11.0.md), [release workflow](docs/releasing.md), and [performance comparison with v0.6.2](docs/workspace-startup-benchmark.md).
+Current stable version: **1.12.0**. See the [release notes](docs/releases/v1.12.0.md), [release workflow](docs/releasing.md), and [performance comparison with v0.6.2](docs/workspace-startup-benchmark.md).
 
 Git workspaces support selected-file commit-and-upload, fetch/merge updates, conflict recovery and an on-demand Git runtime. See [Git workspaces and current limits](docs/git-support.md).
 
@@ -36,7 +36,7 @@ Cached workspaces display the previous list first, then validate the current sta
 
 ## Comparison with Cornerstone
 
-StoneSVN focuses on working-copy review, selective commits, and saving unfinished changes across operating systems. Branch merging and line-by-line author annotations require other SVN tools.
+StoneSVN focuses on working-copy review, selective commits, and saving unfinished changes across operating systems. Use Timeline to merge revisions from another branch.
 
 | Capability | StoneSVN today | Cornerstone 4 official description |
 | --- | --- | --- |
@@ -45,13 +45,13 @@ StoneSVN focuses on working-copy review, selective commits, and saving unfinishe
 | Text and images | Text diffs, image previews | Text and image comparison |
 | History | Commit timeline, file history, revision diffs | Log, Timeline, line annotations |
 | Save unfinished changes | Local stashes by file or text hunk | Shelving, Checkpointing |
-| Branch merging | No general-purpose Merge UI yet | Multiple merge strategies and change previews |
+| Branch merging | Preview and merge eligible or selected revisions in Timeline | Multiple merge strategies and change previews |
 
 Sources: [Cornerstone features](https://cornerstone.assembla.com/) and its [Shelving / Checkpointing guide](https://cornerstone.assembla.com/cornerstone/helpbook/pages/working/shelving.html), checked on 2026-10-17. This compares official documentation with the current StoneSVN source; it is not a performance benchmark between the two clients.
 
 StoneSVN's history view does not provide line-by-line Blame, and image previews do not compare image revisions. Local stashes store patches and unversioned file content in the application; they do not interoperate with native SVN shelves or provide Cornerstone-style versioned checkpoints.
 
-Switch and general-purpose Merge still require another SVN client or the command line. Conflicts have a read-only workspace preview and a side-by-side editor for reviewing text blocks and property values. File edit/delete tree conflicts offer keep/delete choices; other tree conflicts and unreadable content require manual handling. Properties supports rename/move with history, recursive revert with an affected-file preview, restoring clean files or directories to a revision, and adding or cancelling plain additions while retaining local files. Rename, move, property edits and restored content need a separate commit. Repository relocation supports address changes within the same repository.
+Switch and reverse merges still require another SVN client or the command line. Conflicts have a read-only workspace preview and a side-by-side editor for reviewing text blocks and property values. File edit/delete tree conflicts offer keep/delete choices; other tree conflicts and unreadable content require manual handling. Properties supports rename/move with history, recursive revert with an affected-file preview, restoring clean files or directories to a revision, and adding or cancelling plain additions while retaining local files. Rename, move, property edits and restored content need a separate commit. Repository relocation supports address changes within the same repository.
 
 ## Installation
 

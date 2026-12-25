@@ -125,6 +125,8 @@ async function main() {
           await (await import('/docs/images/workspace-demo.js')).showPropertiesDemo()
         })
         await settle(page)
+        const propertyActions = page.locator('#property-page-actions .target-actions button:visible')
+        if (await propertyActions.count() < 2) throw new Error(`Missing Properties toolbar actions for ${lang}`)
         const ignoredBadge = page.locator('.property-project-tree .tree-row[title=".cache"] .status-badge')
         const ignoredLabel = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.t('status.ignored'))
         if ((await ignoredBadge.textContent()).trim() !== '⊘' || await ignoredBadge.getAttribute('title') !== ignoredLabel) throw new Error('Properties must show a localized ignored badge')

@@ -325,7 +325,15 @@ pub async fn file_preview(
             Err(error) => return Err(SvnError::CommandFailed(error.to_string())),
         }
     }
-    if binary_extension(&file) || image_mime(&file).is_some() {
+    // A numeric peg belongs to SVN, not to the file extension.
+    let type_path = if historical && file.contains("://") {
+        file.rsplit_once('@')
+            .filter(|(_, peg)| peg.parse::<u64>().is_ok())
+            .map_or(file.as_str(), |(path, _)| path)
+    } else {
+        file.as_str()
+    };
+    if binary_extension(type_path) || image_mime(type_path).is_some() {
         preview.preview_kind = "binary";
         return Ok(preview);
     }
@@ -345,6 +353,21 @@ pub async fn file_preview(
         .lines()
         .any(|line| line == "Cannot display: file marked as a binary type.")
     {
+        // The working copy may be a different branch. Inspect both historical
+        // sides at the original peg before overriding SVN's MIME classification.
+        // The executor decodes stdout lossily, so reject replacement characters.
+        if historical {
+            let pair = compare_contents(workspace, &file, old_rev, new_rev).await?;
+            let text = |s: &str| !s.contains(char::REPLACEMENT_CHARACTER) && is_text(s.as_bytes());
+            if text(&pair.original)
+                && text(&pair.modified)
+                && !(pair.original.is_empty() && pair.modified.is_empty())
+            {
+                preview.result =
+                    diff_with_text_override(workspace, &file, old_rev, new_rev, true).await?;
+                return Ok(preview);
+            }
+        }
         preview.preview_kind = "binary";
         preview.result.diff.clear();
     }
@@ -495,6 +518,51 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(result.preview_kind, "binary");
+        // A branch revision is addressed by its repository URL, even when
+        // the corresponding file does not exist in this working copy.
+        run(
+            "svn",
+            &["mkdir", &format!("{url}/branches"), "-m", "branches"],
+        );
+        run("svn", &["checkout", &format!("{url}/branches"), "other"]);
+        let php = root.join("other/view.php");
+        fs::write(&php, "<?php echo 'before';\n").unwrap();
+        run("svn", &["add", "other/view.php"]);
+        run(
+            "svn",
+            &[
+                "propset",
+                "svn:mime-type",
+                "application/octet-stream",
+                "other/view.php",
+            ],
+        );
+        run("svn", &["commit", "other", "-m", "add template"]);
+        fs::write(&php, "<?php echo '修改';\n").unwrap();
+        run("svn", &["commit", "other", "-m", "edit template"]);
+        let target = format!("{url}/branches/view.php@4");
+        let preview = runtime
+            .block_on(file_preview(workspace, &target, Some(4), None))
+            .unwrap();
+        assert_eq!(preview.preview_kind, "text");
+        assert!(preview.result.diff.contains("-<?php echo 'before';"));
+        assert!(preview.result.diff.contains("+<?php echo '修改';"));
+        let pair = runtime
+            .block_on(compare_contents(workspace, &target, Some(4), None))
+            .unwrap();
+        assert_eq!(pair.modified, "<?php echo '修改';\n");
+        fs::write(&php, b"binary\0data").unwrap();
+        run("svn", &["commit", "other", "-m", "binary"]);
+        let binary = runtime
+            .block_on(file_preview(
+                workspace,
+                &format!("{url}/branches/view.php@5"),
+                Some(4),
+                Some(5),
+            ))
+            .unwrap();
+        assert_eq!(binary.preview_kind, "binary");
+        assert!(binary.result.diff.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 

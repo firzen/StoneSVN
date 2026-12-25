@@ -49,6 +49,17 @@ fn export_io_error(error: std::io::Error) -> SvnError {
     SvnError::CommandFailed(format!("无法写入导出目录：{error}"))
 }
 
+// Cancellation drops the export future before it can return an error.
+struct PendingExport<'a>(&'a Path);
+
+impl Drop for PendingExport<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(self.0) {
+            tracing::warn!(%error, path = %self.0.display(), "Failed to remove incomplete revision export");
+        }
+    }
+}
+
 pub async fn export_revision(
     workspace: &str,
     revision: u64,
@@ -112,59 +123,62 @@ pub async fn export_revision(
         }
     })?;
 
-    let result = async {
-        let revision = revision.to_string();
-        for (relative, entire_node) in targets {
-            let source = format!("{}@{revision}", url_for_path(&repository_root, relative)?);
-            let target = destination.join(relative);
-            // Walk one component at a time so an exported symlink (including a
-            // case-insensitive alias) cannot redirect a subsequent export.
-            let mut parent = destination.clone();
-            for component in Path::new(relative).parent().unwrap().iter() {
-                parent.push(component);
-                match fs::create_dir(&parent) {
-                    Ok(()) => {}
-                    Err(error)
-                        if error.kind() == std::io::ErrorKind::AlreadyExists
-                            && fs::symlink_metadata(&parent)
-                                .is_ok_and(|metadata| metadata.is_dir()) => {}
-                    Err(error) => return Err(export_io_error(error)),
-                }
+    let pending = PendingExport(&destination);
+    let revision = revision.to_string();
+    for (relative, entire_node) in targets {
+        let source = format!("{}@{revision}", url_for_path(&repository_root, relative)?);
+        let target = destination.join(relative);
+        // Walk one component at a time so an exported symlink (including a
+        // case-insensitive alias) cannot redirect a subsequent export.
+        let mut parent = destination.clone();
+        for component in Path::new(relative).parent().unwrap().iter() {
+            parent.push(component);
+            match fs::create_dir(&parent) {
+                Ok(()) => {}
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AlreadyExists
+                        && fs::symlink_metadata(&parent)
+                            .is_ok_and(|metadata| metadata.is_dir()) => {}
+                Err(error) => return Err(export_io_error(error)),
             }
-            let target = normalize_svn_target(&target.to_string_lossy());
-            let depth = if entire_node { "infinity" } else { "empty" };
-            execute_svn_with_timeout(
-                &[
-                    "export",
-                    "--ignore-externals",
-                    "--depth",
-                    depth,
-                    "-r",
-                    &revision,
-                    "--",
-                    &source,
-                    &target,
-                ],
-                Some(workspace),
-                Duration::from_secs(30 * 60),
-            )
-            .await?;
         }
-        Ok(())
+        let target = normalize_svn_target(&target.to_string_lossy());
+        let depth = if entire_node { "infinity" } else { "empty" };
+        execute_svn_with_timeout(
+            &[
+                "export",
+                "--ignore-externals",
+                "--depth",
+                depth,
+                "-r",
+                &revision,
+                "--",
+                &source,
+                &target,
+            ],
+            Some(workspace),
+            Duration::from_secs(30 * 60),
+        )
+        .await?;
     }
-    .await;
-    if result.is_err() {
-        if let Err(error) = fs::remove_dir_all(&destination) {
-            tracing::warn!(%error, path = %destination.display(), "Failed to remove incomplete revision export");
-        }
-    }
-    result
+    std::mem::forget(pending);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn dropping_pending_export_removes_partial_contents() {
+        let path = std::env::temp_dir().join(format!("stonesvn-incomplete-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        let pending = PendingExport(&path);
+        fs::write(path.join("partial"), b"incomplete").unwrap();
+        drop(pending);
+        assert!(!path.exists());
+    }
 
     #[test]
     fn revision_export_preserves_changed_paths_and_historical_contents() {

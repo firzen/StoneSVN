@@ -5,26 +5,33 @@ const ts = require('typescript')
 const vm = require('node:vm')
 const vue = require('vue')
 
-function harness(fetch, { save, exportRevision, messages } = {}) {
+function harness(fetch, { save, open, propertyDetails, exportRevision, messages, live = false } = {}) {
   const calls = [], routes = []
   const route = vue.reactive({ name: 'log', query: {} })
   const paths = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/workspacePath.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, paths)
-  const store = {
+  const store = vue.reactive({
     currentPath: '/wc',
     setError(error) { this.error = error },
     setOperationBusy(busy) { this.operationBusy = busy },
-  }
+  })
   const mocks = {
+    '@/components/TimelineMerge.vue': {},
+    '@/components/SvnOperationProgress.vue': {},
+    '@/composables/useSvnOperation': {
+      useSvnOperation: () => ({ run: work => work({ operationId: 'export-test' }) }),
+      operationCancelled: error => error === 'STONE_SVN_OPERATION_CANCELLED',
+    },
     '@/utils/workspacePath': paths.exports,
     '@/utils/revision': require('./helpers/revision.cjs'),
-    vue: { ...vue, watch() {}, onActivated() {}, onUnmounted() {} },
+    vue: { ...vue, watch: live ? vue.watch : () => {}, onActivated() {}, onUnmounted() {} },
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/api/svn': {
       svnLog: async (...args) => { calls.push(args); return fetch(...args) },
       svnExportRevision: exportRevision,
+      svnPropertyDetails: propertyDetails,
     },
-    '@tauri-apps/plugin-dialog': { save },
+    '@tauri-apps/plugin-dialog': { save, open },
     'element-plus': { ElMessage: messages },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('en-US') }) },
     '@/composables/useWorkspace': { useWorkspace: () => ({}) },
@@ -32,7 +39,7 @@ function harness(fetch, { save, exportRevision, messages } = {}) {
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, sessionStorage: { removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, fetchLogPage, logs, pageIndex, pageCursors, hasMore, loading, filters, selectedLog, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, openFileDiff, clearTarget };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, fetchLogPage, logs, pageIndex, pageCursors, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   vm.runInNewContext(code, context)
   return { ...context.exports.state, calls, store, routes, route }
 }
@@ -132,7 +139,7 @@ test('revision export uses the existing save dialog, guards repeated clicks, and
   await h.exportRevision()
   chooseDestination('/exports/r42')
   await firstExport
-  assert.deepEqual(exported, [['/wc', 42, '/exports/r42']])
+  assert.deepEqual(exported, [['/wc', 42, '/exports/r42', { operationId: 'export-test' }]])
   assert.deepEqual(messages, ['properties.exported'])
   assert.equal(h.exporting.value, false)
   assert.equal(h.store.operationBusy, false)
@@ -173,6 +180,7 @@ test('timeline rejects outside paths and drops stale file results', async () => 
   for (const input of ['/other/a.php', '../outside.php']) {
     h.pathInput.value = input
     await h.applyPath()
+    assert.equal(h.pathInput.value, 'b.php')
   }
   assert.equal(warnings.length, 2)
   assert.equal(h.calls.length, 2)
@@ -188,4 +196,80 @@ test('Git file timeline keeps SHA cursors and revision navigation', async () => 
   assert.equal(h.calls[1][2], rows[19].revision)
   h.openFileDiff(h.logs.value[0])
   assert.equal(h.routes[0].query.revision, rows[20].revision)
+})
+
+test('detail paths shorten only an exact workspace prefix shared by every file', () => {
+  const h = harness(query)
+  h.store.repositoryKind = 'svn'
+  h.store.svnInfo = { url: 'https://example.test/repo/branches/a%20b', repository_root: 'https://example.test/repo' }
+  const path = '/branches/a b/scripts/中文@file.sh'
+  h.selectedLog.value = { changed_paths: [{ path }] }
+  assert.equal(h.detailFiles.value[0].directory, 'scripts/')
+  assert.equal(h.detailFiles.value[0].name, '中文@file.sh')
+  assert.equal(h.detailFiles.value[0].row.path, path)
+  h.selectedLog.value.changed_paths.push({ path: '/branches/a b2/scripts/中文@file.sh' })
+  assert.equal(h.detailFiles.value[0].directory, '/branches/a b/scripts/')
+  assert.equal(h.detailFiles.value[1].directory, '/branches/a b2/scripts/')
+  h.selectedLog.value = { changed_paths: [{ path: '/branches/other/file.sh' }] }
+  assert.equal(h.detailFiles.value[0].directory, '/branches/other/')
+})
+
+test('cancelled revision export releases the workspace and keeps the selected revision', async () => {
+  const messages = []
+  const h = harness(query, {
+    save: async () => '/exports/r42',
+    exportRevision: async () => { throw 'STONE_SVN_OPERATION_CANCELLED' },
+    messages: { info: key => messages.push(key) },
+  })
+  h.selectedLog.value = { revision: 42, changed_paths: [{ action: 'M', path: '/changed' }] }
+  await h.exportRevision()
+  assert.deepEqual(messages, ['svnProgress.cancelled'])
+  assert.equal(h.selectedLog.value.revision, 42)
+  assert.equal(h.exporting.value, false)
+  assert.equal(h.store.operationBusy, false)
+})
+
+test('a hidden timeline postpones workspace reads until returning to the route', async () => {
+  const scope = vue.effectScope()
+  const h = scope.run(() => harness(query, { live: true }))
+  await vue.nextTick()
+  assert.equal(h.calls.length, 1)
+  h.route.name = 'properties'
+  await vue.nextTick()
+  h.store.currentPath = '/other'
+  await vue.nextTick()
+  assert.equal(h.calls.length, 1)
+  h.route.name = 'log'
+  await vue.nextTick()
+  assert.equal(h.calls.length, 2)
+  assert.equal(h.calls[1][0], '/other')
+  scope.stop()
+})
+
+test('timeline file picker restores the active scope on invalid selections and ignores stale failures', async () => {
+  const messages = []
+  let rejectLookup
+  const h = harness(query, {
+    open: async () => '/other/file.txt',
+    propertyDetails: () => new Promise((_, reject) => { rejectLookup = reject }),
+    messages: { warning: key => messages.push(key), error: text => messages.push(text) },
+  })
+  await h.browseFile()
+  assert.equal(h.pathInput.value, '')
+  h.route.query = { workspace: '/wc', path: 'src', kind: 'dir' }
+  await h.browseFile()
+  assert.equal(h.pathInput.value, 'src')
+  h.pathInput.value = 'missing'
+  const first = h.applyPath()
+  rejectLookup('not found')
+  await first
+  assert.equal(h.pathInput.value, 'src')
+  h.pathInput.value = 'old'
+  const next = h.applyPath()
+  h.pathInput.value = 'new'
+  rejectLookup('late')
+  await next
+  assert.equal(h.pathInput.value, 'new')
+  assert.deepEqual(messages, ['diff.fileOutsideWorkspace', 'diff.fileOutsideWorkspace', 'not found'])
+  assert.equal(h.routes.length, 0)
 })

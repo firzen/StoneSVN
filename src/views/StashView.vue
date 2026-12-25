@@ -1,6 +1,6 @@
 <template>
   <div class="stash-view">
-    <el-card class="stash-card animate-fade-in">
+    <el-card class="stash-card">
       <template #header>
         <div class="card-header">
           <div class="card-title-wrap">
@@ -67,20 +67,21 @@
             <div class="stash-entry-actions">
               <el-button size="small" :loading="applyingEntryId === entry.id && applyingMode === 'apply'" :disabled="applyingEntryId !== null" @click="applyStash(entry)">{{ $t('stash.apply') }}</el-button>
               <el-button size="small" type="primary" :loading="applyingEntryId === entry.id && applyingMode === 'pop'" :disabled="applyingEntryId !== null" @click="popStash(entry)">{{ $t('stash.pop') }}</el-button>
-              <el-dropdown trigger="click" @command="handleEntryDropdown(entry)">
-                <el-button size="small" text :aria-label="$t('common.action')">
-                  <el-icon><MoreFilled /></el-icon>
-                </el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="copy" :disabled="!entry.patch"><el-icon><CopyDocument /></el-icon>{{ $t('stash.copy') }}</el-dropdown-item>
-                    <el-dropdown-item command="export" :disabled="!entry.patch"><el-icon><Download /></el-icon>{{ $t('stash.export') }}</el-dropdown-item>
-                    <el-dropdown-item divided command="delete"><el-icon><Delete /></el-icon>{{ $t('common.delete') }}</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
+              <el-button size="small" text :aria-label="$t('common.action')" aria-haspopup="menu" @click="openMenu($event, entry)">
+                <el-icon><MoreFilled /></el-icon>
+              </el-button>
             </div>
           </article>
+          <el-dropdown v-if="target" ref="menu" virtual-triggering :virtual-ref="anchor" trigger="click"
+            placement="bottom-end" @visible-change="visibility" @command="command">
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="copy" :disabled="!target.patch"><el-icon><CopyDocument /></el-icon>{{ $t('stash.copy') }}</el-dropdown-item>
+                <el-dropdown-item command="export" :disabled="!target.patch"><el-icon><Download /></el-icon>{{ $t('stash.export') }}</el-dropdown-item>
+                <el-dropdown-item divided command="delete"><el-icon><Delete /></el-icon>{{ $t('common.delete') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </div>
       </div>
     </el-card>
@@ -174,6 +175,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
+import { useRowMenu } from '@/composables/useRowMenu'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { save } from '@tauri-apps/plugin-dialog'
@@ -182,14 +184,14 @@ import { prepareGitStash, applyGitStash, isGitRepository, deleteUnversioned, rea
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useStashStore } from '@/stores/stash'
 import { useWorkspace } from '@/composables/useWorkspace'
-import { buildPatch, createStashId, parseUnifiedDiffFiles, selectedStashRanges } from '@/utils/stash'
+import { buildPatch, createStashId, parseUnifiedDiffFiles, selectedStashRanges, unversionedRoots } from '@/utils/stash'
 import type { StashEntry, StashFile, StashUnversionedEntry } from '@/types'
 import { Archive, CopyDocument, Delete, Document, Download, List, MoreFilled, Plus, Refresh } from '@/components/icons/materialIcons'
 
 const { t, locale } = useI18n()
 const workspaceStore = useWorkspaceStore()
 const stashStore = useStashStore()
-const { refreshStatus, refreshStatusAfterMutation } = useWorkspace()
+const { refreshStatus, refreshStatusIfStale, refreshStatusAfterMutation } = useWorkspace()
 
 const createDialogVisible = ref(false)
 const loadingDiffs = ref(false)
@@ -212,10 +214,9 @@ const isDescendant = (path: string, parent: string) => {
   const root = parent.replace(/\\/g, '/').replace(/\/$/, '')
   return target !== root && target.startsWith(`${root}/`)
 }
-const unversionedFiles = computed(() => changedFiles.value
-  .filter(file => file.status_code === 'unversioned')
-  .filter((file, _index, files) => !files.some(parent => isDescendant(file.path, parent.path))))
-const hasStashableChanges = computed(() => stashableFiles.value.length > 0 || unversionedFiles.value.length > 0)
+const unversionedFiles = computed(() => unversionedRoots(changedFiles.value.filter(file => file.status_code === 'unversioned')))
+const hasStashableChanges = computed(() => workspaceStore.statusList.some(file =>
+  file.status_code === 'unversioned' || stashableStatuses.has(file.status_code)))
 const selectedItemCount = computed(() => selectedHunks.value.length + selectedUnversioned.value.length)
 const stashes = computed(() => stashStore.currentEntries(workspaceStore.currentPath))
 
@@ -382,9 +383,10 @@ const applyEntry = async (entry: StashEntry, removeAfterApply: boolean) => {
 const applyStash = (entry: StashEntry) => applyEntry(entry, false)
 const popStash = (entry: StashEntry) => applyEntry(entry, true)
 
-const unversionedRootCount = (entry: StashEntry) => entry.files.filter(path =>
-  entry.unversionedFiles?.some(file => file.path === path)
-).length
+const unversionedRootCount = (entry: StashEntry) => {
+  const paths = new Set(entry.unversionedFiles?.map(file => file.path))
+  return entry.files.filter(path => paths.has(path)).length
+}
 
 const copyEntry = async (entry: StashEntry) => {
   try {
@@ -429,7 +431,8 @@ const handleEntryCommand = (command: string | number | boolean, entry: StashEntr
   if (command === 'delete') void deleteEntry(entry)
 }
 
-const handleEntryDropdown = (entry: StashEntry) => (command: string | number | boolean) => handleEntryCommand(command, entry)
+const { menu, target, anchor, open: openMenu, visibility, command, clear } = useRowMenu<StashEntry>(handleEntryCommand)
+watch(stashes, clear)
 
 const refreshWorkspace = async () => {
   refreshing.value = true
@@ -441,7 +444,7 @@ const refreshWorkspace = async () => {
 }
 
 onMounted(() => {
-  if (workspaceStore.currentPath && !workspaceStore.statusList.length) void refreshWorkspace()
+  if (workspaceStore.currentPath && !workspaceStore.statusList.length) void refreshStatusIfStale(30_000)
 })
 
 const previewEntries = (root: string) => unversionedPreview.value.filter(entry =>

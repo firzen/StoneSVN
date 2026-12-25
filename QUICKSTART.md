@@ -218,7 +218,15 @@ Property edits are applied locally and saved to the repository by a later commit
 
 Select Relocate Repository URL from workspace repository information and enter the new full URL corresponding to this working copy. This is for moving the same repository; SVN validates its identity. It neither switches branches nor automatically relocates external working copies.
 
-Switch and general-purpose Merge have no dedicated interface. Complete them in another SVN client or CLI, then refresh StoneSVN.
+### Merge from another branch
+
+1. Open the destination working copy. You can preview with local changes. Before applying the merge, save your changes separately, resolve conflicts and update the working copy.
+2. In **Timeline → Branches**, choose a source directory in the same repository and open its timeline. Browsing leaves the working copy on its current branch.
+3. Check revisions or paste a list such as `1256,1258,1260-1265`. Remove ineligible revisions and choose **Merge selected**. To merge every eligible revision on the source branch, choose **⋯ → Merge all**. This ignores filters, pagination and selection.
+4. Review the direction, revisions and affected paths. If the preview reports conflicts, check the confirmation box before proceeding. The merge changes only the local working copy.
+5. Check skipped paths and resolve conflicts. In **Commit**, review the changes including the root's `svn:mergeinfo` property. Choose **Use merge message** to insert an editable draft.
+
+Open **Properties** on the workspace root to revisit branches recorded in its explicit merge history. Use the SVN CLI for Switch and reverse merges.
 
 ## Browse history and configure the interface
 

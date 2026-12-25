@@ -155,7 +155,8 @@
           </div>
           <div class="route-header-tools">
             <div id="property-page-actions" v-show="routeName === 'properties'" class="route-header-actions"></div>
-            <span class="route-repository">{{ workspaceStore.operationBusy ? $t('workspace.operationRunning') : repositoryRevision }}</span>
+            <div id="update-page-actions" v-show="routeName === 'update'" class="route-header-actions"></div>
+            <span v-if="routeName !== 'update'" class="route-repository">{{ workspaceStore.operationBusy ? $t('workspace.operationRunning') : repositoryRevision }}</span>
           </div>
         </header>
         <div class="workspace-feedback">
@@ -274,7 +275,7 @@ const handleRefreshShortcut = (event: KeyboardEvent) => {
   if (event.repeat || workspaceStore.isLoading || workspaceStore.operationBusy) return
   void refreshCurrentView()
 }
-const cachedViews = ref(['WorkspaceView', 'LogView', 'UpdateView'])
+const cachedViews = ref(['WorkspaceView', 'LogView', 'UpdateView', 'PropertiesView'])
 const statusRefreshIntervalMs = 60_000
 let statusRefreshTimer: number | undefined
 const selectedOpenTarget = ref<OpenWorkspaceTarget>('explorer')

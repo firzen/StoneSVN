@@ -89,9 +89,10 @@
 .log-view.compact-workbench .log-pagination { padding: 8px 14px; border-top: 1px solid var(--workbench-border); }
 .log-view.compact-workbench .log-table { border-radius: 0; }
 
-@container (max-width: 760px) {
-  .log-view.compact-workbench .log-filters { grid-template-columns: minmax(0, 1fr) auto auto; }
+@container (max-width: 690px) {
+  .log-view.compact-workbench .log-filters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto auto; }
   .log-view.compact-workbench .log-filters > .el-input { grid-column: 2 / -1; }
+  .log-view.compact-workbench .log-filters > .log-date-range { grid-column: 1 / 3; }
 }
 @container (max-width: 440px) {
   .log-view.compact-workbench .log-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }

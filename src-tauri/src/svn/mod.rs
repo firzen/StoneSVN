@@ -1,4 +1,5 @@
 mod conflicts;
+pub mod merge;
 pub use conflicts::{apply_conflict, conflict_details, ConflictDetails, ConflictResolution};
 mod executor;
 mod file_filter;

@@ -16,14 +16,18 @@
       <section class="message-panel" aria-labelledby="commit-message-heading">
         <div class="section-toolbar">
           <h2 id="commit-message-heading">{{ $t('commit.commitMessage') }}</h2>
+          <el-button v-if="mergeMessage" size="small" text :disabled="loading" @click="useRecentMessage(mergeMessage)">{{ t('merge.message') }}</el-button>
           <span class="character-count">{{ $t('commit.characterCount', { count: commitMessage.length }) }}</span>
           <el-dropdown trigger="click" placement="bottom-end" :max-height="280"
             :disabled="loading" @visible-change="loadRecentMessages" @command="useRecentMessage">
-            <el-button size="small" text :aria-label="$t('commit.recentMessages')" :disabled="loading" :loading="loadingRecentMessages">
+            <el-button size="small" text :aria-label="$t('commit.recentMessages')" :disabled="loading" :aria-busy="loadingRecentMessages">
               <el-icon><Calendar /></el-icon>{{ $t('commit.recentMessages') }}<el-icon class="recent-arrow"><ArrowDown /></el-icon>
             </el-button>
             <template #dropdown>
               <el-dropdown-menu class="commit-recent-menu">
+                <el-dropdown-item v-if="!recentMessages.length" disabled>
+                  {{ $t(loadingRecentMessages ? 'common.loading' : 'common.noData') }}
+                </el-dropdown-item>
                 <el-dropdown-item v-for="entry in recentMessages" :key="entry.id" :command="entry.message" :title="entry.message">
                   <span class="recent-message-text">{{ entry.message }}</span>
                 </el-dropdown-item>
@@ -199,6 +203,7 @@ interface CommitDraft { message: string; files: string[]; search: string; filter
 const drafts = workspaceStore.commitDrafts
 const selectedFiles = ref<string[]>([])
 const commitMessage = ref('')
+const mergeMessage = computed(() => workspaceStore.mergeMessages?.[workspaceStore.currentPath || ''] || '')
 const loading = ref(false)
 const output = ref('')
 const pendingUpload = computed(() => workspaceStore.repositoryKind === 'git' ? workspaceStore.gitState?.pending : null)
@@ -498,7 +503,7 @@ const applyRouteSelection = () => {
     .filter(file => scope.value ? file.status_code !== 'unversioned' : requested.has(file.path))
     .map(file => file.path)
 }
-watch([scope, () => route.query.files, () => route.query.finder], applyRouteSelection, { immediate: true })
+watch([scope, () => route.query.files, () => route.query.finder], applyRouteSelection)
 watch(allChangedFiles, () => {
   if (workspaceStore.statusIsStale) return
   const available = new Set(allChangedFiles.value.map(file => file.path))
@@ -532,9 +537,10 @@ watch(() => workspaceStore.currentPath, (path, previousPath) => {
   restoreDraft(path)
   recentMessages.value = []
   sessionStorage.removeItem('orca_commit_form')
-  void loadRecentMessages()
+  recentMessagesRequest++
+  loadingRecentMessages.value = false
 }, { flush: 'sync' })
-onBeforeUnmount(() => saveDraft())
+onBeforeUnmount(() => { recentMessagesRequest++; saveDraft() })
 
 onMounted(() => {
   restoreDraft(workspaceStore.currentPath)
@@ -552,7 +558,6 @@ onMounted(() => {
     } catch { /* ignore invalid saved state */ }
     sessionStorage.removeItem('orca_commit_form')
   }
-  void loadRecentMessages()
 })
 onBeforeRouteLeave((to) => {
   if (loading.value) return false
@@ -601,7 +606,12 @@ const doCommit = async () => {
     const workspace = workspaceStore.currentPath
     const message = commitMessage.value
     const result = await operation.run(options => svnCommit(workspace, message, files, filterRules, options))
-    if (result.success) void loadRecentMessages()
+    if (result.success) {
+      if (workspaceStore.mergeMessages && files.includes('.')) delete workspaceStore.mergeMessages[workspace]
+      recentMessagesRequest++
+      loadingRecentMessages.value = false
+      recentMessages.value = []
+    }
     output.value = result.output
     await refreshStatusAfterMutation()
   } catch (err) {
@@ -644,7 +654,7 @@ const resetForm = () => {
 }
 
 const loadRecentMessages = async (visible = true) => {
-  if (!visible) return
+  if (!visible || loadingRecentMessages.value) return
   const request = ++recentMessagesRequest
   const workspacePath = workspaceStore.currentPath
   if (!workspacePath) {

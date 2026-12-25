@@ -11,13 +11,11 @@
       {{ searching ? t('common.loading') : searchError || t('common.noData') }}
     </p>
     <p v-if="ignoredError" class="tree-note tree-error" role="status">{{ ignoredError }}</p>
-    <VirtualViewport ref="viewport" :item-count="rows.length" :row-height="30" role="tree" :aria-label="t('properties.projectFiles')"
+    <VirtualViewport ref="viewport" :window-step="8" :item-count="rows.length" :row-height="30" role="tree" :aria-label="t('properties.projectFiles')"
       :reset-key="`${workspace}|${searchQuery}`" :content-width="220" @keydown.self="focusRow(0)">
       <template #default="{ start, end }">
-        <el-dropdown v-for="(row, index) in rows.slice(start, end)" :key="JSON.stringify([row.workspace, row.path, row.type])"
-          trigger="contextmenu" class="tree-context" :disabled="row.type !== 'entry' || store.operationBusy"
-          @visible-change="(visible: boolean) => visible && choose(row)" @command="(command: string) => runContextAction(command, row)">
-        <div
+        <div v-for="(row, index) in rows.slice(start, end)" :key="row.type + ':' + row.path"
+          @contextmenu.prevent="openContext($event, row)" @keydown.shift.f10.prevent="openContext($event, row)" @keydown.context-menu.prevent="openContext($event, row)"
           class="tree-row" :class="{ active: selected(row), 'project-root': row.path === '.' }" :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
           :role="row.type === 'entry' ? 'treeitem' : 'none'" :aria-level="row.depth + 1"
           :aria-selected="row.type === 'entry' ? selected(row) : undefined"
@@ -40,20 +38,24 @@
           <template v-else-if="row.type === 'error'"><span class="tree-error">{{ row.name }}</span><button type="button" @click.stop="retry(row)">{{ t('properties.retry') }}</button></template>
           <span v-else class="tree-note">{{ t(row.type === 'loading' ? 'properties.loadingDirectory' : 'common.noData') }}</span>
         </div>
-        <template #dropdown><el-dropdown-menu>
-          <el-dropdown-item command="reveal">{{ t('workspace.openInExplorer') }}</el-dropdown-item>
-          <el-dropdown-item command="copy">{{ t('workspace.copyAbsolutePath') }}</el-dropdown-item>
-          <el-dropdown-item command="timeline">{{ t('menu.log') }}</el-dropdown-item>
-        </el-dropdown-menu></template>
-        </el-dropdown>
       </template>
     </VirtualViewport>
+    <el-dropdown v-if="contextRow" ref="contextMenu" virtual-triggering :virtual-ref="anchor"
+      trigger="contextmenu" placement="bottom-start" :show-arrow="false"
+      @visible-change="closeContext" @command="contextCommand">
+      <template #dropdown><el-dropdown-menu>
+        <el-dropdown-item command="reveal">{{ t('workspace.openInExplorer') }}</el-dropdown-item>
+        <el-dropdown-item command="copy">{{ t('workspace.copyAbsolutePath') }}</el-dropdown-item>
+        <el-dropdown-item command="timeline">{{ t('menu.log') }}</el-dropdown-item>
+      </el-dropdown-menu></template>
+    </el-dropdown>
     <p v-if="!rows.length && !searchActive" class="tree-note empty-projects">{{ t('workspace.noWorkspace') }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRowMenu } from '@/composables/useRowMenu'
 import { useRouter } from 'vue-router'
 import { writeClipboardText } from '@/utils/clipboard'
 import { useI18n } from 'vue-i18n'
@@ -70,7 +72,7 @@ import { ArrowDown, ArrowRight, Refresh, Search } from '@/components/icons/mater
 import { workspaceSearch, workspaceIgnored, revealWorkspaceFile } from '@/api/svn'
 import type { WorkspaceChild } from '@/types'
 
-const props = defineProps<{ workspace: string }>()
+const props = defineProps<{ workspace: string; active?: boolean }>()
 const emit = defineEmits<{ refresh: []; select: [entry: WorkspaceChild] }>()
 const { t } = useI18n()
 const store = useWorkspaceStore()
@@ -86,6 +88,13 @@ async function runContextAction(command: string, row: PropertyTreeRow) {
   } catch (error) { store.setError(String(error)) }
 }
 const viewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
+const { menu: contextMenu, target: contextRow, anchor, open: showContext, visibility: closeContext, command: contextCommand, clear } =
+  useRowMenu<PropertyTreeRow>(runContextAction)
+function openContext(event: MouseEvent | KeyboardEvent, row: PropertyTreeRow) {
+  if (row.type !== 'entry' || store.operationBusy) return
+  choose(row)
+  void showContext(event, row)
+}
 const refreshing = ref(false)
 const searchQuery = ref('')
 const searchActive = computed(() => Boolean(searchQuery.value.trim()))
@@ -120,15 +129,19 @@ const canToggle = (row: PropertyTreeRow) => !searchActive.value && canExpandProp
 const ignoredPaths = ref<Set<string>>(new Set())
 const ignoredError = ref('')
 let ignoredGeneration = 0
+let ignoredAt = 0
+let ignoredStatus: typeof store.statusList | undefined
 async function refreshIgnored() {
   const generation = ++ignoredGeneration, workspace = props.workspace
   ignoredError.value = ''
+  ignoredAt = Date.now()
+  ignoredStatus = store.statusList
   if (store.repositoryKind === 'git' || store.repositoryKind === 'detecting') { ignoredPaths.value = new Set(); return }
   try {
     const paths = await workspaceIgnored(workspace)
     if (generation === ignoredGeneration) ignoredPaths.value = new Set(paths)
   } catch (error) {
-    if (generation === ignoredGeneration) { ignoredPaths.value = new Set(); ignoredError.value = String(error) }
+    if (generation === ignoredGeneration) { ignoredAt = 0; ignoredPaths.value = new Set(); ignoredError.value = String(error) }
   }
 }
 const statusByPath = computed(() => new Map(store.statusList.map(entry => [entry.path.replace(/\\/g, '/'), entry])))
@@ -204,7 +217,16 @@ function rowKey(event: KeyboardEvent, row: PropertyTreeRow, index: number) {
   } else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(row) }
   else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); void focusRow(event.key === 'Home' ? 0 : rows.value.length - 1) }
 }
-watch([() => props.workspace, () => store.repositoryKind], ([workspace]) => { ignoredPaths.value = new Set(); ignoredGeneration++; if (workspace) { void tree.open(workspace); void refreshIgnored() } }, { immediate: true })
+watch([() => props.workspace, () => store.repositoryKind], ([workspace]) => {
+  clear()
+  ignoredPaths.value = new Set()
+  ignoredGeneration++
+  if (workspace) { void tree.open(workspace); void refreshIgnored() }
+}, { immediate: true })
+watch(() => props.active, active => {
+  clear()
+  if (active && (ignoredStatus !== store.statusList || Date.now() - ignoredAt > 30_000)) void refreshIgnored()
+})
 defineExpose({ refresh })
 </script>
 
