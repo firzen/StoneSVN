@@ -39,26 +39,28 @@
       <main class="center-panel">
         <!-- 文件状态统计 -->
         <div class="status-summary">
-          <button type="button" class="status-badge modified" :class="{ active: filter === 'modified' }" :aria-pressed="filter === 'modified'" @click="setFilter('modified')">
-            <span class="badge-count">{{ changedFileCount }}</span>
-            <span class="badge-label">{{ $t('workspace.statusChanged') }}</span>
-          </button>
-          <button type="button" class="status-badge unversioned" :class="{ active: filter === 'added' }" :aria-pressed="filter === 'added'" @click="setFilter('added')">
-            <span class="badge-count">{{ workspaceStore.unversionedCount }}</span>
-            <span class="badge-label">{{ $t('workspace.statusUnversioned') }}</span>
-          </button>
-          <button type="button" class="status-badge conflicted" :class="{ active: filter === 'conflicted' }" :aria-pressed="filter === 'conflicted'" @click="setFilter('conflicted')">
-            <span class="badge-count">{{ workspaceStore.conflictedCount }}</span>
-            <span class="badge-label">{{ $t('status.conflicted') }}</span>
-          </button>
-          <button type="button" class="status-badge missing" :class="{ active: filter === 'missing' }" :aria-pressed="filter === 'missing'" @click="setFilter('missing')">
-            <span class="badge-count">{{ workspaceStore.missingCount }}</span>
-            <span class="badge-label">{{ $t('status.missing') }}</span>
-          </button>
-          <button type="button" class="status-badge all" :class="{ active: filter === 'all' }" :aria-pressed="filter === 'all'" @click="setFilter('all')">
-            <span class="badge-count">{{ workspaceFiles.length }}</span>
-            <span class="badge-label">{{ $t('common.all') }}</span>
-          </button>
+          <div class="status-segments segments" role="group" :aria-label="$t('commit.status')">
+            <button type="button" class="status-badge modified" :class="{ active: filter === 'modified' }" :aria-pressed="filter === 'modified'" @click="setFilter('modified')">
+              <span class="badge-count">{{ changedFileCount }}</span>
+              <span class="badge-label">{{ $t('workspace.statusChanged') }}</span>
+            </button>
+            <button type="button" class="status-badge unversioned" :class="{ active: filter === 'added' }" :aria-pressed="filter === 'added'" @click="setFilter('added')">
+              <span class="badge-count">{{ workspaceStore.unversionedCount }}</span>
+              <span class="badge-label">{{ $t('workspace.statusUnversioned') }}</span>
+            </button>
+            <button type="button" class="status-badge conflicted" :class="{ active: filter === 'conflicted' }" :aria-pressed="filter === 'conflicted'" @click="setFilter('conflicted')">
+              <span class="badge-count">{{ workspaceStore.conflictedCount }}</span>
+              <span class="badge-label">{{ $t('status.conflicted') }}</span>
+            </button>
+            <button type="button" class="status-badge missing" :class="{ active: filter === 'missing' }" :aria-pressed="filter === 'missing'" @click="setFilter('missing')">
+              <span class="badge-count">{{ workspaceStore.missingCount }}</span>
+              <span class="badge-label">{{ $t('status.missing') }}</span>
+            </button>
+            <button type="button" class="status-badge all" :class="{ active: filter === 'all' }" :aria-pressed="filter === 'all'" @click="setFilter('all')">
+              <span class="badge-count">{{ workspaceFiles.length }}</span>
+              <span class="badge-label">{{ $t('common.all') }}</span>
+            </button>
+          </div>
         </div>
 
         <div v-if="workspaceStore.statusIsStale" class="cached-status-notice" role="status">
@@ -71,7 +73,7 @@
           <div v-if="workspaceStore.isLoading && !workspaceStore.statusIsStale && workspaceFiles.length === 0" class="loading-files">
             <el-skeleton :rows="6" />
           </div>
-          <VirtualViewport v-else-if="filteredFiles.length" ref="fileViewport" class="workspace-files"
+          <VirtualViewport v-else-if="filteredFiles.length" ref="fileViewport" class="workspace-files" @scroll="hideFileContextMenu"
             :item-count="filteredFiles.length" :row-height="fileRowHeight"
             :reset-key="`${workspaceStore.currentPath}|${filter}`" role="list" :aria-label="$t('diff.fileList')">
             <template #default="{ start, end }">
@@ -83,7 +85,6 @@
                 role="listitem"
                 :aria-posinset="start + index + 1"
                 :aria-setsize="filteredFiles.length"
-                :style="{ height: `${fileRowHeight}px` }"
                 :class="{ selected: selectedFile === file.path }"
                 @click="selectFile(file)"
                 @dblclick="openConflictComparison($event, file)"
@@ -95,6 +96,9 @@
                 <button
                   type="button"
                   class="file-path"
+                  aria-haspopup="menu"
+                  @keydown.shift.f10.prevent="openFileContextMenu($event, file)"
+                  @keydown.context-menu.prevent="openFileContextMenu($event, file)"
                   :title="file.path"
                   :aria-label="`${file.path}, ${getStatusLabel(file.status_code)}`"
                   :aria-pressed="selectedFile === file.path"
@@ -103,7 +107,7 @@
                   @keydown.up.prevent="focusFile(start + index - 1)"
                   @keydown.home.prevent="focusFile(0)"
                   @keydown.end.prevent="focusFile(filteredFiles.length - 1)"
-                >{{ file.path }}</button>
+                ><CompactPath :path="file.path" /></button>
                 <div class="file-actions" :class="{ 'has-conflict': isConflicted(file) }">
                   <OpenWorkspaceFileButton v-if="!['deleted', 'missing'].includes(file.status_code)"
                     :workspace-path="workspaceStore.currentPath || ''" :file="file.path" :directory="file.directory" />
@@ -133,32 +137,40 @@
             <span>{{ workspaceFiles.length === 0 ? $t('workspace.noChanges') : $t('workspace.noMatchingFiles') }}</span>
           </div>
         </div>
-        <div
-          v-if="fileContextMenu.visible"
-          class="file-context-menu"
-          :style="{ left: `${fileContextMenu.x}px`, top: `${fileContextMenu.y}px` }"
-          @click.stop
-          @contextmenu.prevent.stop
-        >
-          <button type="button" class="context-menu-item" @click="revealSelectedFile">
-            <el-icon><FolderOpened /></el-icon>
-            <span>{{ $t('workspace.openInExplorer') }}</span>
-          </button>
-          <button type="button" class="context-menu-item" @click="copySelectedFilePath('relative')">
-            <el-icon><CopyDocument /></el-icon>
-            <span>{{ $t('workspace.copyPath') }}</span>
-          </button>
-          <button type="button" class="context-menu-item" @click="copySelectedFilePath('absolute')">
-            <el-icon><CopyDocument /></el-icon>
-            <span>{{ $t('workspace.copyAbsolutePath') }}</span>
-          </button>
-        </div>
+        <el-dropdown v-if="menuFile" ref="fileMenu" virtual-triggering :virtual-ref="fileAnchor"
+          trigger="contextmenu" placement="bottom-start" :show-arrow="false" popper-class="app-context-menu"
+          @visible-change="menuVisibility" @command="fileCommand">
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item :icon="FolderOpened" command="reveal">{{ $t('workspace.openInExplorer') }}</el-dropdown-item>
+              <el-dropdown-item :icon="CopyDocument" command="relative">{{ $t('workspace.copyPath') }}</el-dropdown-item>
+              <el-dropdown-item :icon="CopyDocument" command="absolute">{{ $t('workspace.copyAbsolutePath') }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </main>
 
       <!-- 右侧面板：差异预览 -->
-      <aside class="right-panel">
+      <aside class="right-panel" :aria-label="$t('diff.title')">
         <div class="panel-header">
-          <span class="panel-title">
+          <template v-if="selectedFile && !selectedHasConflict && !isLoadingDiff && diffResult">
+            <div class="diff-path-tag" :title="selectedFile">
+              <CompactPath :path="selectedFile" />
+              <OpenWorkspaceFileButton v-if="diffResult.can_open"
+                :workspace-path="workspaceStore.currentPath || ''" :file="diffResult.path"
+                :directory="diffResult.preview_kind === 'directory'" />
+            </div>
+            <ExternalDiffButton v-if="workspaceStore.repositoryKind === 'svn' && ['binary','image'].includes(diffResult.preview_kind)"
+              :workspace="workspaceStore.currentPath || ''" :path="diffResult.path" :disabled="workspaceStore.operationBusy" />
+            <div v-if="diffResult?.preview_kind === 'text'" class="diff-stats">
+              <BlameButton v-if="workspaceStore.repositoryKind === 'svn' && !['added','unversioned'].includes(selectedStatus?.status_code || '')" :file="diffResult.path" />
+              <ExternalDiffButton :workspace="workspaceStore.currentPath || ''" :path="diffResult.path" text-preview
+                :disabled="workspaceStore.operationBusy" />
+              <el-tag type="success" size="small">+{{ diffStats.added }}</el-tag>
+              <el-tag type="danger" size="small">-{{ diffStats.removed }}</el-tag>
+            </div>
+          </template>
+          <span v-else class="panel-title">
             <el-icon><Connection /></el-icon>
             {{ $t(selectedHasConflict ? 'status.conflicted' : 'diff.title') }}
           </span>
@@ -174,20 +186,6 @@
             <el-skeleton v-if="showDiffLoading" :rows="10" />
           </div>
           <div v-else-if="diffResult" class="diff-content">
-            <div class="diff-header">
-              <el-tag class="diff-path-tag" type="primary" size="small" :title="selectedFile">
-                <span class="diff-path-label">{{ selectedFile }}</span>
-                <OpenWorkspaceFileButton v-if="diffResult.can_open"
-                  :workspace-path="workspaceStore.currentPath || ''" :file="diffResult.path"
-                  :directory="diffResult.preview_kind === 'directory'" />
-              </el-tag>
-              <div v-if="diffResult?.preview_kind === 'text'" class="diff-stats">
-                <ExternalDiffButton :workspace="workspaceStore.currentPath || ''" :path="diffResult.path" text-preview
-                  :disabled="workspaceStore.operationBusy" />
-                <el-tag type="success" size="small">+{{ diffStats.added }}</el-tag>
-                <el-tag type="danger" size="small">-{{ diffStats.removed }}</el-tag>
-              </div>
-            </div>
             <FilePreview :result="diffResult" :workspace-path="workspaceStore.currentPath || ''" compact @stats="diffStats = $event" />
           </div>
           <div v-else class="empty-diff">
@@ -201,11 +199,15 @@
 </template>
 
 <script setup lang="ts">
+import CompactPath from '@/components/CompactPath.vue'
+import BlameButton from '@/components/BlameButton.vue'
 import ExternalDiffButton from '@/components/ExternalDiffButton.vue'
 import ConflictPreview from '@/components/ConflictPreview.vue'
 import RevertImpactTree from '@/components/RevertImpactTree.vue'
 import SvnConflictActions from '@/components/SvnConflictActions.vue'
-import { h, getCurrentInstance, ref, computed, nextTick, onBeforeUnmount, onMounted, reactive, watch } from 'vue'
+import { h, getCurrentInstance, ref, computed, nextTick, onBeforeUnmount, watch } from 'vue'
+import { CopyDocument, FolderOpened } from '@/components/icons/materialIcons'
+import { useRowMenu } from '@/composables/useRowMenu'
 import { useRouter } from 'vue-router'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { deleteUnversioned, revealWorkspaceFile, svnRevert, svnRevertPreview, svnFilePreview } from '@/api/svn'
@@ -253,14 +255,8 @@ let pendingDiff: { workspacePath: string; path: string; generation: number } | n
 let diffRequestRunning = false
 let fileActionWorkspaceGeneration = 0
 const pendingFileAction = ref<string | null>(null)
-const fileContextMenu = reactive({
-  visible: false,
-  x: 0,
-  y: 0,
-  file: null as SvnStatus | null,
-})
 const fileViewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
-const fileRowHeight = 48
+const fileRowHeight = 40
 const diffStats = ref({ added: 0, removed: 0 })
 
 // The workspace lists content changes. Keep property-only changes in the
@@ -359,18 +355,16 @@ const viewDiff = (path: string) => {
   router.push({ name: 'diff', query: { path } })
 }
 
-const hideFileContextMenu = () => {
-  fileContextMenu.visible = false
-  fileContextMenu.file = null
-}
+const { menu: fileMenu, target: menuFile, anchor: fileAnchor, open: showFileMenu,
+  visibility: menuVisibility, command: fileCommand, clear: hideFileContextMenu } =
+  useRowMenu<SvnStatus>((command, file) => {
+    if (command === 'reveal') void revealSelectedFile(file)
+    else if (command === 'relative' || command === 'absolute') void copySelectedFilePath(file, command)
+  })
 
-const openFileContextMenu = (event: MouseEvent, file: SvnStatus) => {
-  selectedFile.value = file.path
-  fileContextMenu.file = file
-  fileContextMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 184))
-  fileContextMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 110))
-  fileContextMenu.visible = true
-  void loadDiff(file.path)
+const openFileContextMenu = (event: MouseEvent | KeyboardEvent, file: SvnStatus) => {
+  void selectFile(file)
+  void showFileMenu(event, file)
 }
 
 const isAbsolutePath = (path: string) => {
@@ -385,8 +379,7 @@ const joinWorkspacePath = (workspacePath: string, filePath: string) => {
   return `${base}${separator}${relative}`
 }
 
-const copySelectedFilePath = async (mode: 'relative' | 'absolute') => {
-  const file = fileContextMenu.file
+const copySelectedFilePath = async (file: SvnStatus, mode: 'relative' | 'absolute') => {
   if (!file || !workspaceStore.currentPath) return
 
   const path = mode === 'absolute'
@@ -398,26 +391,17 @@ const copySelectedFilePath = async (mode: 'relative' | 'absolute') => {
     ElMessage.success(t('workspace.pathCopied'))
   } catch {
     ElMessage.error(t('workspace.copyFailed'))
-  } finally {
-    hideFileContextMenu()
   }
 }
 
-const revealSelectedFile = async () => {
-  const file = fileContextMenu.file
+const revealSelectedFile = async (file: SvnStatus) => {
   if (!file || !workspaceStore.currentPath) return
 
   try {
     await revealWorkspaceFile(workspaceStore.currentPath, file.path)
   } catch (err) {
     ElMessage.error(`${t('common.error')}：${err}`)
-  } finally {
-    hideFileContextMenu()
   }
-}
-
-const handleDocumentKeydown = (event: KeyboardEvent) => {
-  if (event.key === 'Escape') hideFileContextMenu()
 }
 
 watch(() => workspaceStore.currentPath, (path, previousPath) => {
@@ -444,22 +428,11 @@ watch(() => workspaceStore.statusIsStale, async (stale) => {
   if (workspaceStore.currentPath === path && fileViewport.value?.element) fileViewport.value.element.scrollTop = state.scroll
 })
 
-onMounted(() => {
-  document.addEventListener('click', hideFileContextMenu)
-  document.addEventListener('contextmenu', hideFileContextMenu)
-  document.addEventListener('scroll', hideFileContextMenu, true)
-  document.addEventListener('keydown', handleDocumentKeydown)
-})
-
 onBeforeUnmount(() => {
   diffRequestGeneration += 1
   pendingDiff = null
   clearTimeout(diffLoadingTimer)
   fileActionWorkspaceGeneration += 1
-  document.removeEventListener('click', hideFileContextMenu)
-  document.removeEventListener('contextmenu', hideFileContextMenu)
-  document.removeEventListener('scroll', hideFileContextMenu, true)
-  document.removeEventListener('keydown', handleDocumentKeydown)
 })
 
 const fileActionLabel = (file: SvnStatus) => t(file.status_code === 'unversioned' ? 'common.delete' : 'common.revert')
@@ -615,9 +588,10 @@ const handleFileAction = async (file: SvnStatus) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 36px;
-  padding: 0 12px;
-  background: var(--md-sys-color-surface-container);
+  min-height: var(--app-size-panel-header);
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--md-sys-color-surface-container-lowest);
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
   flex-shrink: 0;
 }
@@ -640,98 +614,22 @@ const handleFileAction = async (file: SvnStatus) => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: 12px;
+  padding: 0;
 }
 
-.panel-section {
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-}
-
-/* 左侧信息面板 */
-.info-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.info-label {
-  font-size: var(--app-font-size-xs);
-  font-weight: 600;
-  color: var(--el-text-color-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.info-value {
-  font-size: var(--app-font-size-label);
-  color: var(--el-text-color-primary);
-  word-break: break-all;
-}
-
-.path-text {
-  font-family: var(--app-font-family-mono);
-  font-size: var(--app-font-size-sm);
-}
-
-.url-text {
-  color: var(--md-sys-color-primary);
-  font-size: var(--app-font-size-sm);
-}
-
-.no-info {
-  text-align: center;
-  color: var(--el-text-color-secondary);
-  padding: 20px 0;
-}
-
-/* 快速操作 */
-.quick-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-}
-
-.quick-actions .el-button {
-  justify-content: flex-start;
-}
-
-/* 状态统计 */
+/* Shared selection surface keeps status filters distinct from file labels. */
 .status-summary {
   display: flex;
-  padding: 8px 12px;
-  gap: 8px;
+  padding: 7px 12px;
+  align-items: center;
+  min-height: var(--app-size-panel-header);
+  background: var(--md-sys-color-surface-container-lowest);
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
   flex-shrink: 0;
 }
-
-.status-badge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: var(--app-radius-full);
-  background: var(--el-fill-color-light);
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: color var(--app-transition-fast), background-color var(--app-transition-fast), border-color var(--app-transition-fast);
-  font-size: var(--app-font-size-sm);
-}
-
-.status-badge:hover {
-  background: var(--el-fill-color);
-}
-
-.status-badge.active {
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-primary);
-}
+.status-segments { flex-wrap: wrap; }
+.status-badge { gap: 5px; }
+.status-badge.active .badge-label { color: inherit; }
 
 .badge-count {
   font-weight: 700;
@@ -783,11 +681,12 @@ const handleFileAction = async (file: SvnStatus) => {
 .file-item {
   display: flex;
   align-items: center;
+  height: var(--virtual-row-height);
   gap: 10px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  padding: 0 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent);
   cursor: pointer;
-  transition: background var(--app-transition-fast);
+  transition: background var(--app-transition-control);
 }
 
 .file-item:hover {
@@ -798,18 +697,14 @@ const handleFileAction = async (file: SvnStatus) => {
   background: var(--md-sys-color-primary-container);
 }
 
-.file-item:focus-within .file-actions {
-  opacity: 1;
-}
-
 .file-status {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
+  min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: var(--app-radius-xs);
+  border-radius: var(--app-radius-row);
   font-size: var(--app-font-size-2xs);
   font-weight: 700;
   text-transform: uppercase;
@@ -851,25 +746,32 @@ const handleFileAction = async (file: SvnStatus) => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--app-font-size-label);
-  font-family: var(--app-font-family-mono);
+  font-family: var(--app-font-family);
   cursor: pointer;
 }
 
 .file-actions {
   display: flex;
   gap: 2px;
-  opacity: .45;
-  transition:
-    opacity var(--app-transition-fast),
-    transform var(--app-transition-fast);
+  align-items: center;
+  transition: opacity var(--app-transition-control);
+}
+
+/* Reserve the space so revealing commands never shifts the filename. */
+@media (hover: hover) and (pointer: fine) {
+  .file-item:not(:hover, :focus-within, .selected) .file-actions:not(.has-conflict) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .file-actions :deep(.el-button) {
-  width: 26px;
-  height: 24px;
+  width: var(--app-size-action);
+  height: var(--app-size-action);
+  margin: 0;
   padding: 0;
   border: 1px solid transparent;
-  background: var(--el-fill-color-light);
+  background: transparent;
 }
 
 .file-actions :deep(.el-button:hover) {
@@ -883,14 +785,9 @@ const handleFileAction = async (file: SvnStatus) => {
   background: var(--md-sys-color-error);
 }
 
-.file-actions.has-conflict { opacity: 1; }
-
 .file-actions :deep(.conflict-resolve-button) {
   box-sizing: border-box;
-  width: 28px;
-  min-width: 28px;
-  height: 26px;
-  min-height: 26px;
+  min-width: var(--app-size-action);
   background: var(--el-color-warning-light-9);
   border-color: var(--el-color-warning-light-5);
   color: var(--el-color-warning-dark-2);
@@ -908,10 +805,6 @@ const handleFileAction = async (file: SvnStatus) => {
   display: inline-flex;
 }
 
-.file-item:hover .file-actions {
-  opacity: 1;
-  transform: translateX(-1px);
-}
 
 .empty-files {
   display: flex;
@@ -925,41 +818,6 @@ const handleFileAction = async (file: SvnStatus) => {
 
 .empty-files .el-icon {
   font-size: 32px;
-}
-
-.file-context-menu {
-  position: fixed;
-  z-index: 3000;
-  min-width: 168px;
-  padding: 4px;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-sm);
-  background: var(--md-sys-color-surface-container);
-  box-shadow: var(--app-shadow-floating);
-}
-
-.context-menu-item {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 30px;
-  gap: 8px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--app-radius-xs);
-  background: transparent;
-  color: var(--el-text-color-primary);
-  cursor: pointer;
-  font-size: var(--app-font-size-label);
-  text-align: left;
-}
-
-.context-menu-item:hover {
-  background: var(--el-fill-color);
-}
-
-.context-menu-item .el-icon {
-  color: var(--el-text-color-secondary);
 }
 
 /* 差异预览 */
@@ -985,44 +843,19 @@ const handleFileAction = async (file: SvnStatus) => {
   height: 100%;
 }
 
-.diff-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
-  flex-shrink: 0;
-}
-
 .diff-stats {
   display: flex;
   gap: 6px;
+  align-items: center;
   flex-shrink: 0;
 }
 
 .diff-path-tag {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.diff-path-tag :deep(.el-tag__content) {
   display: flex;
   align-items: center;
   min-width: 0;
-}
-
-.diff-path-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 响应式 */
-@media (max-width: 1200px) {
-  .right-panel {
-    width: 320px;
-  }
+  font-size: var(--app-font-size-sm);
+  color: var(--el-text-color-primary);
 }
 
 </style>
@@ -1052,7 +885,7 @@ const handleFileAction = async (file: SvnStatus) => {
   min-width: 0;
   padding: 48px;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-xl);
+  border-radius: var(--app-radius-xs);
   background: var(--md-sys-color-surface-container-low);
   text-align: left;
 }
@@ -1063,7 +896,7 @@ const handleFileAction = async (file: SvnStatus) => {
   width: 60px;
   height: 60px;
   margin-bottom: 28px;
-  border-radius: 18px;
+  border-radius: var(--app-radius-md);
   color: var(--md-sys-color-on-primary-container);
   background: var(--md-sys-color-primary-container);
   font-size: var(--app-font-size-display);
@@ -1164,84 +997,15 @@ const handleFileAction = async (file: SvnStatus) => {
   background: var(--app-color-diff-surface);
 }
 
-.panel-header {
-  height: var(--app-size-panel-header);
-  padding: 0 18px;
-  background: var(--md-sys-color-surface-container-lowest);
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
-}
-
 .panel-title {
   color: var(--md-sys-color-on-surface);
   font-size: var(--app-font-size-body);
   font-weight: var(--app-font-weight-bold);
 }
 
-.status-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 12px 16px;
-  background: var(--md-sys-color-surface-container-lowest);
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
-}
-
-.status-badge {
-  justify-content: center;
-  width: auto;
-  min-width: 0;
-  gap: 6px;
-  min-height: var(--app-size-control-sm);
-  padding: 3px 10px;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-sm);
-  background: var(--md-sys-color-surface-container-low);
-  font-size: var(--app-font-size-sm);
-}
-
-.status-badge.active {
-  border-color: var(--md-sys-color-primary);
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-}
-
-.file-item {
-  min-height: var(--app-size-list-row);
-  gap: 10px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
-}
-
 .file-item.selected {
   color: var(--md-sys-color-on-primary-container);
   background: var(--md-sys-color-primary-container);
-}
-
-.file-status {
-  min-width: 20px;
-  height: 21px;
-  padding: 0 6px;
-  font-size: var(--app-font-size-2xs);
-}
-
-.file-path {
-  font-size: var(--app-font-size-label);
-}
-
-.file-actions {
-  opacity: .7;
-}
-
-.file-actions :deep(.el-button) {
-  width: 32px;
-  height: 32px;
-  background: transparent;
-}
-
-.diff-header {
-  min-height: 40px;
-  padding: 5px 10px;
-  background: var(--md-sys-color-surface-container-low);
 }
 
 :global(.theme-dark .workspace-layout),
@@ -1262,9 +1026,7 @@ const handleFileAction = async (file: SvnStatus) => {
 }
 
 :global(.theme-dark .panel-header),
-:global(.theme-dark .diff-header),
-:global(.dark .panel-header),
-:global(.dark .diff-header) {
+:global(.dark .panel-header) {
   background: var(--md-sys-color-surface-container) !important;
   border-color: rgba(115, 115, 115, .16) !important;
 }
@@ -1272,37 +1034,6 @@ const handleFileAction = async (file: SvnStatus) => {
 :global(.theme-dark .panel-title),
 :global(.dark .panel-title) {
   color: var(--md-sys-color-on-surface) !important;
-}
-
-:global(.theme-dark .status-summary),
-:global(.dark .status-summary) {
-  background: var(--md-sys-color-surface-container-lowest) !important;
-  border-color: rgba(115, 115, 115, .14) !important;
-}
-
-:global(.theme-dark .status-badge),
-:global(.dark .status-badge) {
-  color: var(--md-sys-color-on-surface-variant);
-  border-color: var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface-container-low) !important;
-}
-
-:global(.theme-dark .status-badge:hover),
-:global(.dark .status-badge:hover) {
-  color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container-high) !important;
-}
-
-:global(.theme-dark .status-badge.active),
-:global(.dark .status-badge.active) {
-  color: var(--md-sys-color-on-primary-container) !important;
-  border-color: var(--md-sys-color-primary) !important;
-  background: var(--md-sys-color-primary-container) !important;
-}
-
-:global(.theme-dark .status-badge.active .badge-label),
-:global(.dark .status-badge.active .badge-label) {
-  color: var(--md-sys-color-on-primary-container) !important;
 }
 
 :global(.theme-dark .file-list),
@@ -1314,7 +1045,7 @@ const handleFileAction = async (file: SvnStatus) => {
 :global(.dark .file-item) {
   color: var(--md-sys-color-on-surface-variant) !important;
   background: var(--md-sys-color-surface-container-lowest) !important;
-  border-bottom-color: rgba(115, 115, 115, .12) !important;
+  border-bottom-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent) !important;
 }
 
 :global(.theme-dark .file-item:hover),
@@ -1329,20 +1060,6 @@ const handleFileAction = async (file: SvnStatus) => {
   background: var(--md-sys-color-primary-container) !important;
 }
 
-:global(.theme-dark .file-actions .el-button),
-:global(.dark .file-actions .el-button) {
-  color: var(--md-sys-color-on-surface-variant);
-  background: var(--md-sys-color-surface-container);
-  border-color: rgba(115, 115, 115, .16);
-}
-
-:global(.theme-dark .file-actions .el-button:hover),
-:global(.dark .file-actions .el-button:hover) {
-  color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container-highest);
-  border-color: rgba(143, 160, 174, .28);
-}
-
 :global(.theme-dark .empty-diff),
 :global(.theme-dark .empty-files),
 :global(.dark .empty-diff),
@@ -1355,24 +1072,6 @@ const handleFileAction = async (file: SvnStatus) => {
 :global(.dark .empty-diff .el-icon),
 :global(.dark .empty-files .el-icon) {
   color: var(--md-sys-color-outline);
-}
-
-:global(.theme-dark .file-context-menu),
-:global(.dark .file-context-menu) {
-  border-color: rgba(115, 115, 115, .2);
-  background: var(--md-sys-color-surface-container);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .34);
-}
-
-:global(.theme-dark .context-menu-item),
-:global(.dark .context-menu-item) {
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-:global(.theme-dark .context-menu-item:hover),
-:global(.dark .context-menu-item:hover) {
-  color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container-high);
 }
 
 @media (max-width: 860px) {

@@ -31,6 +31,7 @@ function harness(status = 'modified', path = 'file.ts') {
     },
     'element-plus/es/components/message/index': {},
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm: (...args) => { dialogs.push(args); return confirmation.promise } } },
+    '@/composables/useRowMenu': { useRowMenu: () => ({ clear() {} }) },
     '@/composables/useSvnStatus': statusContext.exports,
     '@/composables/useWorkspace': { useWorkspace: () => ({ refreshStatusAfterMutation: async () => { refreshes++; return true } }) },
     '@/components/VirtualViewport.vue': {},

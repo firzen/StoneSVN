@@ -1271,8 +1271,12 @@ async fn svn_apply_patch(
 }
 
 #[tauri::command]
-async fn svn_blame(workspace_path: String, file: String) -> Result<Vec<svn::BlameLine>, String> {
-    svn::blame(&workspace_path, &file)
+async fn svn_blame(
+    workspace_path: String,
+    file: String,
+    revision: Option<u64>,
+) -> Result<Vec<svn::BlameLine>, String> {
+    svn::blame(&workspace_path, &file, revision)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1448,14 +1452,26 @@ async fn svn_cleanup(path: String) -> Result<CommandResult, String> {
 }
 
 #[tauri::command]
-async fn svn_switch(path: String, url: String) -> Result<CommandResult, String> {
-    svn::switch_cmd(&path, &url)
+async fn svn_switch(
+    path: String,
+    source: String,
+    target: String,
+) -> Result<svn::UpdateResult, String> {
+    svn::switch_branch(&path, &source, &target)
         .await
-        .map(|output| CommandResult {
-            success: true,
-            output,
-            error: None,
-        })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn svn_create_branch(
+    path: String,
+    source: String,
+    target: String,
+    revision: Option<u64>,
+    message: String,
+) -> Result<String, String> {
+    svn::create_branch(&path, &source, &target, revision, &message)
+        .await
         .map_err(|e| e.to_string())
 }
 
@@ -1849,6 +1865,7 @@ fn main() {
             external_diff::choose_diff_tool,
             external_diff::diff_tool_path,
             external_diff::open_external_diff,
+            external_diff::open_svn_binary_diff,
             git_repository_settings,
             git_save_repository_settings,
             git_workspace_command,
@@ -1922,6 +1939,7 @@ fn main() {
             svn_relocate,
             svn_cleanup,
             svn_switch,
+            svn_create_branch,
             svn_merge_directories,
             svn_merge_plan,
             svn_merged_history,

@@ -4,13 +4,13 @@ English | [简体中文](performance-optimization.zh-CN.md)
 
 This technical record describes the implementation and measurements at the time of the changes. Historical ignore-rule behavior is not the current Settings filter contract; see the [user guide](user-guide.md#settings-and-display).
 
-## Log pagination
+## Timeline loading
 
-Log uses revision cursors and explicit Previous/Next navigation with 20 entries per page. Scrolling/container height no longer triggers requests. Ordinary, author, keyword, and date queries request at most 21 matches; the extra entry detects a next page. Next starts at the last displayed revision minus one, retaining the extra match.
+Timeline appends up to 20 entries when the list does not fill the viewport or a downward scroll reaches the last 100 pixels. Each query requests one extra match to detect more history. SVN continues at the last displayed revision minus one. Git uses the full commit ID as its cursor.
 
-Navigation replaces rather than accumulates records. Visited pages use a 50-entry, five-minute cache. Filter/workspace changes and manual queries reset to page one; request generations prevent stale responses overwriting a new page.
+The timeline preserves scroll position and selection while loading. Project queries cache up to 50 batches for five minutes. New queries and filter changes reset the list. Late replies cannot overwrite a newer query. After a failed append, use Load more to retry.
 
-Author width is 180px and message minimum width 220px. Long text stays on one line with native full-text hover hints; row data/details retain complete values.
+In narrow windows the author appears below the commit message. Full text remains available in revision details.
 
 Rust still filters author/keyword in batches rather than `svn log --search` to retain existing semantics. Page size is bounded, but sparse/no matches may scan substantial history; pagination does not bound query time.
 
@@ -52,7 +52,7 @@ Run `npm run check` for frontend build/tests and Rust formatting/tests.
 
 Regressions cover pagination cursors, navigation/filtering, empty/boundary pages, stale replies, ignore order/cache, shared refresh, retry, switching, post-mutation scans, large output, and timeout child termination. Virtualization covers large ranges, shrinking data, and resizing. Diff tests cover complete statistics, visible extraction, CRLF, empty/wide lines, and cyclic search.
 
-Browser interaction uses mocked Tauri IPC to check actual worker filtering, row counts, no requests on scroll, previous-page cache, filtered pagination, and Update polling lifecycle. Measure real repositories/network separately in the desktop app.
+Browser interaction uses mocked Tauri IPC to check actual worker filtering, row counts, automatic loading on scroll and resize, and Update polling lifecycle. Measure real repositories/network separately in the desktop app.
 
 Stress checks use 50,000 fictional files and 100,000 diff lines: mounted rows stay in the tens, end scrolling, offscreen search/full copy, long-line horizontal scrolling, keyboard/context actions, shrinking filters, resizing, dark theme, file navigation, and scroll reset. Production workers are also checked under desktop CSP.
 

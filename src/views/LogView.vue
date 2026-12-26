@@ -14,8 +14,8 @@
         </el-empty>
       </div>
 
-      <div v-else class="log-content" :class="{ 'branch-log': branch }">
-        <div class="timeline-scope">
+      <div v-else ref="timeline" class="log-content" :class="{ 'branch-log': branch, stacked }">
+        <div class="timeline-scope" :class="{ 'has-target': logTarget && !branch }">
           <TimelineMerge v-if="workspaceStore.repositoryKind === 'svn' && workspaceStore.svnInfo"
             :key="JSON.stringify([workspaceStore.currentPath, branch])" ref="mergeBar"
             :workspace="workspaceStore.currentPath" :rows="logs" :source="branch" :info="workspaceStore.svnInfo" />
@@ -29,10 +29,13 @@
                 </button>
               </template>
             </el-input>
+            <BlameButton v-if="fileTimeline && logTarget && workspaceStore.repositoryKind === 'svn'" :file="logTarget" />
             <el-button v-if="logTarget" size="small" @click="clearTarget">{{ $t('log.wholeProject') }}</el-button>
           </template>
           <el-button size="small" :loading="comparing" :disabled="selection.size !== 2 || loading || workspaceStore.operationBusy"
-            @click="compareSelected">{{ t('log.compareSelected') }}</el-button>
+            :aria-label="t('log.compareSelected')" :title="t('log.compareSelected')" @click="compareSelected">
+            {{ stacked ? t('common.diff') : t('log.compareSelected') }}
+          </el-button>
         </div>
         <div class="log-filters">
           <el-select
@@ -55,35 +58,38 @@
           </el-select>
           <el-input
             v-model="filters.keyword"
+            @keyup.enter="queryLogs"
             :placeholder="$t('log.searchKeyword')"
             clearable
             size="small"
           />
-          <el-date-picker
-            v-model="dateRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            format="YYYY/MM/DD"
-            :start-placeholder="$t('log.dateFrom')"
-            :end-placeholder="$t('log.dateTo')"
-            range-separator="-"
-            popper-class="log-date-range-dropdown"
-            placement="bottom-end"
-            :fallback-placements="['top-end', 'bottom-start', 'top-start']"
-            class="log-date-range"
-            clearable
-            unlink-panels
-            :editable="false"
-            size="small"
-          />
-          <el-button type="primary" size="small" :loading="loading" @click="queryLogs">
-            <el-icon><Search /></el-icon>
-            {{ $t('log.query') }}
-          </el-button>
-          <el-button size="small" @click="resetFilters">
-            <el-icon><RefreshLeft /></el-icon>
-            {{ $t('common.reset') }}
-          </el-button>
+          <div class="date-field">
+            <el-date-picker
+              v-model="dateRange"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              format="YYYY/MM/DD"
+              :start-placeholder="$t('log.dateFrom')"
+              :end-placeholder="$t('log.dateTo')"
+              range-separator="-"
+              popper-class="log-date-range-dropdown"
+              placement="bottom-end"
+              :fallback-placements="['top-end', 'bottom-start', 'top-start']"
+              class="log-date-range"
+              clearable
+              unlink-panels
+              :editable="false"
+              size="small"
+            />
+          </div>
+          <div class="filter-actions">
+            <el-button type="primary" size="small" :loading="loading" @click="queryLogs">
+              <el-icon v-if="!loading"><Search /></el-icon><span>{{ $t('log.query') }}</span>
+            </el-button>
+            <el-button size="small" @click="resetFilters">
+              <el-icon><RefreshLeft /></el-icon><span>{{ $t('common.reset') }}</span>
+            </el-button>
+          </div>
         </div>
 
         <el-table
@@ -91,7 +97,7 @@
           height="100%"
           @scroll="recordScroll"
           :data="logs"
-          v-loading="loading"
+          v-loading="loading && !logs.length"
           :element-loading-text="$t('log.querying')"
           style="width: 100%"
           @row-dblclick="showDetails"
@@ -100,7 +106,7 @@
           highlight-current-row
           class="log-table"
         >
-          <el-table-column width="46" align="center">
+          <el-table-column width="36" align="center">
             <template #header>
               <el-checkbox :class="{ 'selection-placeholder': !selection.size }" indeterminate
                 :aria-label="t('log.clearSelection')" :title="t('log.clearSelection')"
@@ -112,7 +118,7 @@
                 @click.stop="toggleRevision(row, $event.shiftKey)" @dblclick.stop />
             </template>
           </el-table-column>
-          <el-table-column v-if="branch" width="94" align="center" :label="t('merge.status')">
+          <el-table-column v-if="branch && !stacked" width="104" align="center" :label="t('merge.status')">
             <template #default="{ row }">
               <span class="merge-state">
                 <el-tag v-if="mergeBar?.merged.has(row.revision)" type="success" size="small">{{ t('merge.merged') }}</el-tag>
@@ -122,58 +128,50 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column prop="revision" :label="$t('log.revision')" :width="branch ? 102 : 120" sortable align="center" label-class-name="revision-header">
+          <el-table-column prop="revision" :label="$t('log.revision')" :width="stacked ? 96 : spacious ? 116 : 102" sortable align="center" label-class-name="revision-header">
             <template #default="{ row }">
-              <button class="detail-link" type="button" @click.stop="showDetails(row)" @dblclick.stop>
-                <span v-if="branch" class="branch-revision">{{ revisionText(row.revision) }}</span>
-                <el-tag v-else type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag>
+              <button class="detail-link revision-link" type="button" :title="String(row.revision)" @click.stop="showDetails(row)" @dblclick.stop>
+                {{ !spacious && typeof row.revision === 'string' ? row.revision.slice(0, 8) : revisionText(row.revision) }}
               </button>
+              <div v-if="branch && stacked" class="merge-label">
+                <span v-if="mergeBar?.merged.has(row.revision)">{{ t('merge.merged') }}</span>
+                <span v-else-if="mergeBar?.eligible.has(row.revision)" :title="t('merge.eligible')">✓</span>
+                <span v-else>{{ mergeBar?.checking ? '…' : '—' }}</span>
+              </div>
             </template>
           </el-table-column>
-          <el-table-column prop="author" :label="$t('log.author')" :width="branch ? 80 : 180">
+          <el-table-column v-if="!stacked" prop="author" :label="$t('log.author')" :width="spacious ? 160 : 108">
             <template #default="{ row }">
               <div class="author-cell">
-                <el-icon v-if="!branch"><User /></el-icon>
+                <el-icon v-if="spacious"><User /></el-icon>
                 <span :title="row.author">{{ row.author }}</span>
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="date" :label="$t('log.date')" :width="branch ? 134 : 240" sortable>
+          <el-table-column prop="date" :label="$t('log.date')" :width="stacked ? 100 : spacious ? 204 : 144" sortable>
             <template #default="{ row }">
               <div class="date-cell">
-                <el-icon v-if="!branch"><Calendar /></el-icon>
-                <span :title="formatDate(row.date)">{{ branch ? compactDate(row.date) : formatDate(row.date) }}</span>
+                <el-icon v-if="spacious"><Calendar /></el-icon>
+                <time :datetime="row.date" :title="formatDate(row.date)">{{ spacious ? formatDate(row.date) : compactDate(row.date) }}</time>
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="message" :label="$t('log.commitMessage')" :min-width="branch ? 128 : 220">
-            <template v-if="branch" #header>
-              <div class="message-line">
-                <span class="message-text" :title="t('log.commitMessage')">{{ t('log.commitMessage') }}</span>
-                <span class="path-count" :title="t('log.changedFiles')">
-                  <span class="count-label">{{ t('log.changedFiles') }}</span>
-                  <el-icon class="count-icon" :aria-label="t('log.changedFiles')"><Document /></el-icon>
-                </span>
-              </div>
-            </template>
+          <el-table-column prop="message" :label="$t('log.commitMessage')" min-width="100">
             <template #default="{ row }">
-              <div class="message-line">
-                <button type="button" class="message-text detail-link" :title="row.message"
-                  @click.stop="showDetails(row)" @dblclick.stop>{{ row.message || '—' }}</button>
-                <span v-if="branch" class="path-count" :title="t('log.changedFiles')">{{ row.changed_paths?.length || 0 }}</span>
-              </div>
+              <button type="button" class="message-text detail-link" :title="row.message"
+                @click.stop="showDetails(row)" @dblclick.stop>{{ row.message || '—' }}</button>
+              <div v-if="stacked" class="row-author" :title="row.author">{{ row.author || '—' }}</div>
             </template>
           </el-table-column>
-          <el-table-column v-if="!branch"
-            :label="fileTimeline ? $t('common.diff') : $t('log.changedFiles')"
-            width="150"
-            align="center"
-            class-name="changed-files-column"
-            label-class-name="changed-files-header"
-          >
+          <el-table-column :width="fileTimeline ? 76 : spacious ? 120 : 56" align="center" class-name="changed-files-column">
+            <template #header>
+              <span v-if="fileTimeline">{{ t('common.diff') }}</span>
+              <span v-else-if="spacious">{{ t('log.changedFiles') }}</span>
+              <el-icon v-else :title="t('log.changedFiles')" :aria-label="t('log.changedFiles')"><Document /></el-icon>
+            </template>
             <template #default="{ row }">
               <el-button v-if="fileTimeline" size="small" text @click.stop="openFileDiff(row)" @dblclick.stop>{{ $t('common.diff') }}</el-button>
-              <el-tag v-else size="small" effect="plain">{{ row.changed_paths?.length || 0 }}</el-tag>
+              <span v-else class="path-count" :title="t('log.changedFiles')">{{ row.changed_paths?.length || 0 }}</span>
             </template>
           </el-table-column>
           <template #empty>
@@ -206,21 +204,15 @@
               {{ $t('log.filtered') }}
             </el-tag>
           </div>
-          <div class="log-page-controls">
-            <el-button size="small" :disabled="loading || pageIndex === 0" @click="changePage(pageIndex - 1)">
-              {{ $t('log.previousPage') }}
-            </el-button>
-            <span>{{ $t('log.pageNumber', { page: pageIndex + 1 }) }}</span>
-            <el-button size="small" :disabled="loading || !hasMore" @click="changePage(pageIndex + 1)">
-              {{ $t('log.nextPage') }}
-            </el-button>
-          </div>
+          <el-button v-if="hasMore" text size="small" class="load-more" :disabled="loading" @click="loadMore">
+            {{ $t('log.loadMore') }}
+          </el-button>
         </div>
       </div>
 
       <el-dialog
         v-model="dialogVisible"
-        width="min(800px, calc(100vw - 32px))"
+        width="clamp(600px, 74vw, 1040px)"
         align-center
         class="log-dialog"
         destroy-on-close
@@ -235,6 +227,7 @@
             <span :title="String(selectedLog?.revision ?? '')">{{ revisionText(selectedLog?.revision) }}</span>
           </h2>
           <div v-if="selectedLog" class="detail-meta">
+            <BlameButton v-if="fileTimeline && logTarget && workspaceStore.repositoryKind === 'svn'" :file="logTarget" :revision="selectedLog.revision" @inspect="dialogVisible = false" />
             <span>{{ selectedLog.author || '—' }}</span>
             <time :datetime="selectedLog.date">{{ formatDate(selectedLog.date) }}</time>
           </div>
@@ -293,6 +286,7 @@
 </template>
 
 <script setup lang="ts">
+import BlameButton from '@/components/BlameButton.vue'
 import { saveDiffSession, clearDiffSession } from '@/utils/diffSession'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { operationCancelled, useSvnOperation } from '@/composables/useSvnOperation'
@@ -375,11 +369,27 @@ async function applyPath() {
 }
 const logs = ref<SvnLogEntry[]>([])
 const loading = ref(false)
-const hasMore = ref(true)
+const hasMore = ref(false)
+let appendFailed = false
 const logTable = ref<TableInstance>()
+// The resizable project sidebar changes the available width independently of the window.
+const timeline = ref<HTMLElement>()
+const timelineWidth = ref(0)
+const stacked = computed(() => timelineWidth.value < (branch.value ? 760 : 680))
+const spacious = computed(() => timelineWidth.value >= (branch.value ? 1040 : 960))
+watch(timeline, (element, _, cleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width > 0) timelineWidth.value = entry.contentRect.width
+  })
+  observer.observe(element)
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 let scrollTop = 0
 const recordScroll = (position: { scrollTop: number }) => {
+  const down = position.scrollTop > scrollTop
   scrollTop = position.scrollTop
+  if (down) checkViewport(100)
 }
 const restoreScroll = (top: number) => {
   scrollTop = top
@@ -387,8 +397,20 @@ const restoreScroll = (top: number) => {
 }
 let requestGeneration = 0
 let authorRequestGeneration = 0
-const pageIndex = ref(0)
-const pageCursors = ref<(Revision | undefined)[]>([undefined])
+// Measure the actual scroll area, excluding the table header and filters.
+const scrollArea = () => logTable.value?.$el?.querySelector('.el-table__body-wrapper .el-scrollbar__wrap') as HTMLElement | undefined
+function checkViewport(threshold = 1) {
+  const area = scrollArea()
+  if (!area?.clientHeight || appendFailed || route.name !== 'log') return
+  if (area.scrollHeight - area.clientHeight - area.scrollTop <= threshold) void loadMore()
+}
+watch(logTable, (_, __, cleanup) => {
+  const area = scrollArea()
+  if (!area) return
+  const observer = new ResizeObserver(() => checkViewport())
+  observer.observe(area)
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 const FILTER_RELOAD_DELAY_MS = 250
 let filterReloadTimer: number | undefined
 const dialogVisible = ref(false)
@@ -594,11 +616,11 @@ const openWorkspace = async () => {
   }
 }
 
-const fetchLogPage = async (index: number, refreshCache = false) => {
+const fetchLogPage = async (startRev?: Revision, refreshCache = false) => {
   const requestedPath = workspaceStore.currentPath
   if (!requestedPath) return
   const generation = ++requestGeneration
-  const startRev = pageCursors.value[index]
+  const append = startRev !== undefined
   const endRev = startRev === undefined ? undefined : 1
   // One extra match determines whether there is another page, including filters.
   const limit = DEFAULT_LOG_PAGE_SIZE + 1
@@ -613,32 +635,39 @@ const fetchLogPage = async (index: number, refreshCache = false) => {
     const batch = cached || normalizeLogEntries(await (target ? svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt, target) : svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt)))
     if (generation !== requestGeneration || requestedPath !== workspaceStore.currentPath || target !== logTarget.value) return
     if (!cached && !target) setCachedLogPage(requestedPath, limit, batch, startRev, endRev, kw, author, df, dt)
-    logs.value = batch.slice(0, DEFAULT_LOG_PAGE_SIZE)
-    hasMore.value = batch.length > DEFAULT_LOG_PAGE_SIZE
-    pageIndex.value = index
-    if (hasMore.value) pageCursors.value[index + 1] = previousCursor(logs.value[logs.value.length - 1].revision)
+    const rows = batch.slice(0, DEFAULT_LOG_PAGE_SIZE)
+    const existing = new Set(logs.value.map(row => row.revision))
+    const fresh = rows.filter(row => !existing.has(row.revision))
+    hasMore.value = batch.length > DEFAULT_LOG_PAGE_SIZE && fresh.length > 0
+    logs.value.push(...fresh)
+    appendFailed = false
     await nextTick()
-    restoreScroll(0)
+    if (!append && generation === requestGeneration) restoreScroll(0)
   } catch (err) {
-    if (generation === requestGeneration) workspaceStore.setError(String(err))
+    if (generation === requestGeneration) {
+      appendFailed = append
+      workspaceStore.setError(String(err))
+    }
   } finally {
-    if (generation === requestGeneration) loading.value = false
+    if (generation === requestGeneration) {
+      loading.value = false
+      void nextTick(() => checkViewport())
+    }
   }
 }
 
 const reloadLogs = async (refreshCache = false, restart = false) => {
   if (!restart && !refreshCache && loading.value) return
   if (refreshCache && workspaceStore.currentPath) clearLogCacheForPath(workspaceStore.currentPath)
-  pageIndex.value = 0
-  pageCursors.value = [undefined]
+  appendFailed = false
   logs.value = []
   hasMore.value = false
-  await fetchLogPage(0, refreshCache)
+  await fetchLogPage(undefined, refreshCache)
 }
 
-const changePage = (index: number) => {
-  if (loading.value || filterReloadTimer !== undefined || index < 0 || index >= pageCursors.value.length) return
-  void fetchLogPage(index)
+function loadMore() {
+  if (loading.value || !hasMore.value || filterReloadTimer !== undefined || !logs.value.length) return
+  return fetchLogPage(previousCursor(logs.value[logs.value.length - 1].revision))
 }
 
 const scheduleFilterReload = () => {
@@ -855,14 +884,14 @@ const formatDate = (dateStr: string): string => {
   return date.toLocaleString(locale.value)
 }
 
-const projectLogStates = new Map<string, { filters: ReturnType<typeof getDefaultFilters>; logs: SvnLogEntry[]; page: number; cursors: (Revision | undefined)[]; more: boolean; scroll: number }>()
+const projectLogStates = new Map<string, { filters: ReturnType<typeof getDefaultFilters>; logs: SvnLogEntry[]; more: boolean; scroll: number }>()
 let restoringProjectFilters = false
 watch(
   [computed<string | null | undefined>(previous => route.name === 'log' ? workspaceStore.currentPath : previous), logTarget],
   ([path, target], [oldPath, oldTarget]) => {
     checked.value.clear()
     pathInput.value = target || ''
-    if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], page: pageIndex.value, cursors: [...pageCursors.value], more: hasMore.value, scroll: scrollTop })
+    if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], more: hasMore.value, scroll: scrollTop })
     requestGeneration += 1
     authorRequestGeneration += 1
     if (filterReloadTimer !== undefined) window.clearTimeout(filterReloadTimer)
@@ -875,12 +904,14 @@ watch(
     restoringProjectFilters = true
     Object.assign(filters, saved?.filters || getDefaultFilters())
     logs.value = saved?.logs || []
-    pageIndex.value = saved?.page || 0
-    pageCursors.value = saved?.cursors || [undefined]
-    hasMore.value = saved?.more ?? true
+    appendFailed = false
+    hasMore.value = saved?.more ?? false
     void nextTick(() => {
       restoringProjectFilters = false
-      if (workspaceStore.currentPath === path && logTarget.value === target) restoreScroll(saved?.scroll || 0)
+      if (workspaceStore.currentPath === path && logTarget.value === target) {
+        restoreScroll(saved?.scroll || 0)
+        checkViewport()
+      }
     })
     if (path) {
       loadCurrentAuthor(path)
@@ -896,6 +927,7 @@ watch(
 )
 
 onActivated(() => {
+  void nextTick(() => checkViewport())
   const saved = sessionStorage.getItem('orca_log_selection')
   if (saved && !dialogVisible.value) {
     const revision = workspaceStore.repositoryKind === 'git' ? saved : Number(saved)
@@ -912,6 +944,7 @@ onActivated(() => {
 })
 
 onUnmounted(() => {
+  requestGeneration++
   comparison?.abort()
   sessionStorage.removeItem('orca_log_selection')
   if (filterReloadTimer !== undefined) {
@@ -938,30 +971,6 @@ onUnmounted(() => {
   min-height: 0;
 }
 
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-spacing-sm);
-  font-weight: 700;
-}
-
-.header-actions {
-  align-items: center;
-  display: flex;
-  gap: var(--app-spacing-sm);
-}
-
-.loaded-count {
-  color: var(--el-text-color-secondary);
-  font-size: var(--app-font-size-xs);
-}
-
 .no-workspace {
   flex: 1;
   display: flex;
@@ -984,46 +993,59 @@ onUnmounted(() => {
   container-type: inline-size;
 }
 
-.timeline-scope {
+.timeline-scope, .log-filters {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px 0;
+  gap: 6px;
+  padding: 6px 12px;
   background: var(--workbench-toolbar);
 }
-.branch-log .timeline-scope { padding:8px 14px; background:var(--el-bg-color); border-bottom:1px solid var(--workbench-border); }
-.branch-log .log-table { font-variant-numeric:tabular-nums; }
-.branch-log .log-table :deep(.cell) { padding-inline:6px; }
-.branch-log .message-line {
-  /* Element Plus overlays its vertical scrollbar on the last cell. */
-  display:grid;
-  grid-template-columns:minmax(0, 1fr) 92px;
-  align-items:center;
-  gap:8px;
-  padding-inline-end:12px;
+.timeline-scope { flex-wrap: wrap; padding-bottom: 0; }
+.timeline-scope > .el-input { flex: 1 1 160px; min-width: 0; width: auto; }
+.timeline-scope > .el-button { flex: none; margin-left: 0; }
+.log-filters {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(130px, 2fr) minmax(236px, 1.4fr) auto;
+  border-bottom: 1px solid var(--workbench-border);
 }
-.path-count { text-align:center; font-variant-numeric:tabular-nums; }
-.branch-log :deep(td) .path-count { color:var(--commit-muted); }
-.path-count .count-icon { display:none; }
-@container (max-width: 700px) {
-  .branch-log .message-line { grid-template-columns:minmax(0, 1fr) 40px; gap:4px; }
-  .count-label { display:none; }
-  .path-count .count-icon { display:inline-flex; vertical-align:middle; }
-}
-.branch-log .log-table :deep(.el-table__row:has(.revision-check:checked) > td) { background:var(--workbench-selected); }
-.branch-revision { color:var(--commit-accent); font-weight:600; }
-.merge-state { display:inline-flex; vertical-align:middle; align-items:center; }
-/* Reserve the clear-selection control's height even when no revisions are checked. */
+.log-filters > * { min-width: 0; }
+.date-field :deep(.el-date-editor.el-range-editor) { width: 100%; min-width: 0; box-sizing: border-box; }
+.date-field :deep(.el-range-input) { min-width: 0; }
+.branch-log .timeline-scope { align-items: flex-end; }
+.log-table :deep(.el-table__header .el-checkbox) { height: 22px; }
+.log-table :deep(th.el-table__cell) { padding-block: 3px; }
+.filter-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.filter-actions .el-button { margin-left: 0; }
+.log-table { font-variant-numeric: tabular-nums; border-radius: 0; overflow: hidden; }
+.log-table :deep(.cell) { padding-inline: 8px; white-space: nowrap; }
+.log-table :deep(.el-table__row:has(.revision-check:checked) > td) { background: var(--workbench-selected); }
+.log-table :deep(.changed-files-column .cell) { padding-inline: 4px 10px; }
+.log-table :deep(.changed-files-column .el-icon) { vertical-align: middle; font-size: 15px; }
+.log-table :deep(.changed-files-column .el-button) { padding: 0 4px; height: 23px; min-height: 23px; }
+.path-count, .row-author, .merge-label { color: var(--commit-muted); }
+.merge-state { display: inline-flex; vertical-align: middle; align-items: center; }
 .selection-placeholder { visibility: hidden; }
 .revision-check { width:14px; height:14px; vertical-align:middle; cursor:pointer; accent-color:var(--el-color-primary); }
 .selection-count { color:var(--el-color-primary); white-space:nowrap; }
 .detail-link { max-width:100%; min-width:0; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
 .detail-link:hover, .detail-link:hover :deep(.el-tag__content) { text-decoration:underline; }
 .checking { color:var(--commit-muted); }
-.branch-log .date-cell { color:var(--commit-muted); }
-.log-content:not(.branch-log) .timeline-scope { flex-wrap: wrap; }
-.timeline-scope > .el-input { flex: 1 1 150px; min-width: 0; width: auto; }
-.timeline-scope > .el-button { flex: none; margin-left: 0; }
+.log-table .revision-link {
+  display: block;
+  margin: auto;
+  color: var(--commit-accent);
+  font: 600 12px/20px var(--app-font-family-mono);
+}
+.revision-link, .row-author, .merge-label, .date-cell time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stacked .log-table :deep(.cell) { padding-inline: 5px; line-height: 18px; }
+.stacked .date-cell time { white-space: normal; }
+.stacked .date-cell { line-height: 18px; }
+.stacked .row-author, .merge-label { font-size: 11px; line-height: 17px; }
+.stacked .message-text { font-weight: 500; }
 .browse-file {
   display: inline-grid;
   place-items: center;
@@ -1044,11 +1066,6 @@ onUnmounted(() => {
   color: var(--commit-accent);
 }
 .browse-file .el-icon { margin: 0; }
-.log-filters {
-  display: grid;
-  gap: var(--app-spacing-sm);
-}
-
 .author-select {
   width: 100%;
 }
@@ -1071,22 +1088,23 @@ onUnmounted(() => {
   box-shadow: none;
 }
 
-.log-date-range :deep(.el-range-input) {
+.date-field :deep(.el-range-input) {
   color: var(--el-text-color-primary);
 }
 
-.log-date-range :deep(.el-range-input::placeholder) {
+.date-field :deep(.el-range-input::placeholder) {
   color: var(--el-text-color-placeholder);
 }
 
-.log-date-range :deep(.el-range-separator),
-.log-date-range :deep(.el-range__icon),
-.log-date-range :deep(.el-range__close-icon) {
+.date-field :deep(.el-range-separator),
+.date-field :deep(.el-range__icon),
+.date-field :deep(.el-range__close-icon) {
   color: var(--el-text-color-secondary);
 }
 
 .log-query-state {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   min-width: 0;
   flex-wrap: wrap;
@@ -1097,7 +1115,7 @@ onUnmounted(() => {
 }
 
 .log-target {
-  max-width: 100%;
+  max-width: min(20cqw, 360px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1111,18 +1129,10 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.log-table {
-  border-radius: var(--app-radius-md);
-  overflow: hidden;
-}
-
-.log-table :deep(.revision-header .cell),
-.log-table :deep(.changed-files-column .cell),
-.log-table :deep(.changed-files-header .cell) {
-  white-space: nowrap;
-}
-
 .log-pagination {
+  padding: 5px 12px;
+  border-top: 1px solid var(--workbench-border);
+  font-variant-numeric: tabular-nums;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1130,16 +1140,7 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.log-page-controls {
-  display: flex;
-  margin-left: auto;
-  white-space: nowrap;
-  align-items: center;
-  gap: 12px;
-  color: var(--el-text-color-secondary);
-  font-size: var(--app-font-size-xs);
-  text-align: center;
-}
+.load-more { margin-left: auto; }
 
 .empty-log-result {
   padding: 8px 0;
@@ -1200,6 +1201,7 @@ onUnmounted(() => {
 }
 
 .message-text {
+  width: 100%;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1207,21 +1209,20 @@ onUnmounted(() => {
 }
 
 :global(.el-dialog.log-dialog:not(.is-fullscreen)) {
-  max-height: 80vh;
-  border-radius: var(--app-radius-md);
+  max-height: min(80vh, calc(100vh - var(--el-dialog-margin-top, 15vh) - 16px));
 }
 
 :global(.log-dialog .el-dialog__header.show-close),
 :global(.log-dialog .el-dialog__header) {
-  padding: 14px 52px 12px 20px;
+  padding: 10px 48px 10px 16px;
 }
 
 :global(.log-dialog .el-dialog__body) {
-  padding: 0 20px 12px;
+  padding: 12px 16px;
 }
 
 :global(.log-dialog .el-dialog__footer) {
-  padding: 10px 20px;
+  padding: 10px 16px;
 }
 
 .log-detail-actions,
@@ -1268,7 +1269,7 @@ onUnmounted(() => {
 }
 
 .detail-message {
-  margin: 14px 0 18px;
+  margin: 0 0 14px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--el-text-color-primary);
@@ -1339,15 +1340,28 @@ onUnmounted(() => {
   max-width: 100%;
 }
 
-@media (max-width: 860px) {
-  .card-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--app-spacing-sm);
-  }
-  
-  .header-actions {
-    width: 100%;
-  }
+@container (max-width: 760px) {
+  .timeline-scope, .log-filters, .log-pagination { padding-inline: 8px; }
+  .log-filters { grid-template-columns: minmax(110px, 1fr) minmax(0, 1.1fr) auto; }
+  .log-filters > .el-input { grid-column: 2 / -1; }
+  .date-field { grid-column: 1 / 3; }
+  .log-target { display: none; }
+  .log-query-state { gap: 2px 6px; }
+}
+@container (max-width: 490px) {
+  .timeline-scope.has-target > .el-input { flex-basis: 100%; order: -1; }
+  .timeline-scope > .el-button:last-child { margin-left: auto; }
+  .filter-actions .el-button { padding-inline: 7px; }
+  .log-pagination { gap: 4px; }
+  .timeline-scope > .el-button { padding-inline: 7px; }
+  .log-table :deep(.el-table__header .cell) { font-size: 11px; }
+  .log-table :deep(.el-table__header .caret-wrapper) { margin-left: 1px; }
+  .log-table :deep(.changed-files-column .cell) { padding-inline: 2px 6px; }
+}
+@media (max-height: 680px) {
+  .timeline-scope, .log-filters { row-gap: 4px; padding-top: 4px; }
+  .log-filters, .log-pagination { padding-bottom: 4px; }
+  .log-pagination { padding-top: 4px; }
+  .detail-message { margin-bottom: 8px; }
 }
 </style>

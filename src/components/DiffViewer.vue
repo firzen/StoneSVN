@@ -202,10 +202,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.diff-viewer { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--app-radius-md); background: var(--app-color-diff-canvas); }
+.diff-viewer { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--app-radius-xs); background: var(--app-color-diff-canvas); }
 .diff-tools { display: flex; align-items: center; flex-shrink: 0; gap: 4px; padding: 5px 8px; border-bottom: 1px solid var(--md-sys-color-outline-variant); background: var(--md-sys-color-surface-container-low); }
 .diff-search { flex: 1; width: 0; min-width: 60px; height: 28px; padding: 0 8px; font-size: var(--app-font-size-sm); border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--app-radius-sm); background: var(--md-sys-color-surface-container-lowest); }
-.diff-tools button { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border: 0; border-radius: var(--app-radius-sm); background: transparent; cursor: pointer; }
+.diff-tools button { display: grid; place-items: center; flex-shrink: 0; width: var(--app-size-action); height: var(--app-size-action); border: 0; border-radius: var(--app-radius-xs); background: transparent; cursor: pointer; }
 .diff-tools button:hover:enabled { background: var(--md-sys-state-hover); }
 .diff-tools button:disabled { opacity: .4; cursor: default; }
 .search-status { font-size: var(--app-font-size-xs); color: var(--md-sys-color-on-surface-variant); }

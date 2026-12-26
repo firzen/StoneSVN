@@ -41,12 +41,13 @@
       </template>
     </VirtualViewport>
     <el-dropdown v-if="contextRow" ref="contextMenu" virtual-triggering :virtual-ref="anchor"
+      popper-class="app-context-menu" :popper-options="{ strategy: 'fixed' }" max-height="calc(100vh - 32px)"
       trigger="contextmenu" placement="bottom-start" :show-arrow="false"
       @visible-change="closeContext" @command="contextCommand">
       <template #dropdown><el-dropdown-menu>
-        <el-dropdown-item command="reveal">{{ t('workspace.openInExplorer') }}</el-dropdown-item>
-        <el-dropdown-item command="copy">{{ t('workspace.copyAbsolutePath') }}</el-dropdown-item>
-        <el-dropdown-item command="timeline">{{ t('menu.log') }}</el-dropdown-item>
+        <el-dropdown-item :icon="FolderOpened" command="reveal">{{ t('workspace.openInExplorer') }}</el-dropdown-item>
+        <el-dropdown-item :icon="CopyDocument" command="copy">{{ t('workspace.copyAbsolutePath') }}</el-dropdown-item>
+        <el-dropdown-item divided :icon="GitBranch" command="timeline">{{ t('menu.log') }}</el-dropdown-item>
       </el-dropdown-menu></template>
     </el-dropdown>
     <p v-if="!rows.length && !searchActive" class="tree-note empty-projects">{{ t('workspace.noWorkspace') }}</p>
@@ -68,7 +69,7 @@ import { gitRepositorySettingsDrafts } from '@/utils/gitRepositorySettingsDrafts
 import { propertyDrafts, propertyDraftKey } from '@/utils/propertyDrafts'
 import VirtualViewport from '@/components/VirtualViewport.vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
-import { ArrowDown, ArrowRight, Refresh, Search } from '@/components/icons/materialIcons'
+import { ArrowDown, ArrowRight, CopyDocument, FolderOpened, GitBranch, Refresh, Search } from '@/components/icons/materialIcons'
 import { workspaceSearch, workspaceIgnored, revealWorkspaceFile } from '@/api/svn'
 import type { WorkspaceChild } from '@/types'
 
@@ -243,10 +244,11 @@ defineExpose({ refresh })
 .tree-row:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
 .project-root { font-weight: 600; }
 .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-button { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 3px; padding: 3px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--app-radius-row); padding: 3px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.tree-toolbar > button { width: var(--app-size-action); height: var(--app-size-action); flex-shrink: 0; }
 button:hover { background: var(--el-fill-color); } button:disabled { opacity: .5; cursor: default; }
 .toggle, .toggle-spacer { width: 16px; flex: 0 0 16px; }
-.status-badge { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 20px; height: 19px; padding: 0 4px; border-radius: 3px; font-size: 11px; font-weight: 700; }
+.status-badge { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 20px; height: 19px; padding: 0 4px; border-radius: var(--app-radius-row); font-size: 11px; font-weight: 700; }
 .pending-dot { color: var(--el-color-warning); font-size: 9px; }
 .tree-error { color: var(--el-color-danger); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .tree-note { color: var(--el-text-color-secondary); font-size: 11px; }.empty-projects { padding: 12px; }

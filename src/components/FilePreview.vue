@@ -2,7 +2,7 @@
   <section v-if="result.preview_kind === 'text'" class="text-preview">
     <div v-if="view === 'split' && contentsLoading" class="compare-message" role="status">{{ t('diff.preparing') }}</div>
     <div v-else-if="view === 'split' && contentsError" class="compare-message" role="alert">{{ contentsError }} <el-button size="small" @click="loadContents">{{ t('diff.compare') }}</el-button></div>
-    <DiffViewer :split="view === 'split' && !!contents" :text="result.diff" @stats="$emit('stats', $event)" :original="contents?.original ?? ''" :modified="contents?.modified ?? ''" :file="result.path" :original-label="result.compare_old !== undefined ? revisionLabel(result.old_revision) : 'BASE'" :modified-label="result.compare_old !== undefined ? revisionLabel(result.new_revision) : t('diff.workingCopyLabel')"><template #view-controls>    <div class="view-controls" role="group" :aria-label="t('diff.title')">
+    <DiffViewer :split="view === 'split' && !!contents" :text="result.diff" @stats="$emit('stats', $event)" :original="contents?.original ?? ''" :modified="contents?.modified ?? ''" :file="result.path" :original-label="result.compare_old !== undefined ? revisionLabel(result.old_revision) : 'BASE'" :modified-label="result.compare_old !== undefined ? revisionLabel(result.new_revision) : t('diff.workingCopyLabel')"><template #view-controls>    <div class="view-controls segments" role="group" :aria-label="t('diff.title')">
       <button v-for="mode in (['unified', 'split'] as const)" :key="mode" :aria-pressed="view === mode" :class="{ active: view === mode }" @click="view = mode">{{ t(`diff.${mode}View`) }}</button>
 
     </div>
@@ -78,10 +78,8 @@ async function openFile() {
 </script>
 
 <style scoped>
+.view-controls { flex-shrink: 0; }
 .text-preview { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
-.view-controls { display:flex; align-items:center; gap:2px; padding:2px; border:1px solid var(--md-sys-color-outline-variant); border-radius:6px; flex-shrink:0; background:var(--md-sys-color-surface-container-low); }
-.view-controls button { border:0; padding:5px 10px; cursor:pointer; border-radius:var(--app-radius-sm); color:var(--md-sys-color-on-surface-variant); background:transparent; }
-.view-controls button.active { color:var(--md-sys-color-primary); background:var(--md-sys-color-surface); }
 .compare-message { padding:16px; overflow-wrap:anywhere; }
 
 .image-preview { display: flex; flex: 1; min-height: 0; overflow: auto; align-items: flex-start; justify-content: center; padding: 16px; }

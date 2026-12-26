@@ -105,7 +105,7 @@ pub struct MergeResult {
     source_log: Vec<crate::SvnLogEntry>,
 }
 
-async fn check_working_copy(path: &str) -> Result<(), SvnError> {
+pub(super) async fn check_working_copy(path: &str) -> Result<(), SvnError> {
     let xml = execute_svn(&["status", "--xml", "--ignore-externals"], Some(path)).await?;
     if parse_status_xml(&xml)?.iter().any(|s| {
         s.switched

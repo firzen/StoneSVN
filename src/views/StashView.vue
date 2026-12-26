@@ -73,12 +73,12 @@
             </div>
           </article>
           <el-dropdown v-if="target" ref="menu" virtual-triggering :virtual-ref="anchor" trigger="click"
-            placement="bottom-end" @visible-change="visibility" @command="command">
+            placement="bottom-end" :show-arrow="false" popper-class="app-context-menu" @visible-change="visibility" @command="command">
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item command="copy" :disabled="!target.patch"><el-icon><CopyDocument /></el-icon>{{ $t('stash.copy') }}</el-dropdown-item>
                 <el-dropdown-item command="export" :disabled="!target.patch"><el-icon><Download /></el-icon>{{ $t('stash.export') }}</el-dropdown-item>
-                <el-dropdown-item divided command="delete"><el-icon><Delete /></el-icon>{{ $t('common.delete') }}</el-dropdown-item>
+                <el-dropdown-item divided class="menu-danger" command="delete"><el-icon><Delete /></el-icon>{{ $t('common.delete') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -570,7 +570,7 @@ watch(() => workspaceStore.currentPath, () => {
   align-items: center;
   padding: 15px 16px;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-md);
+  border-radius: var(--app-radius-xs);
   background: var(--el-fill-color-blank);
 }
 
@@ -672,7 +672,7 @@ watch(() => workspaceStore.currentPath, () => {
 .unversioned-section {
   overflow: hidden;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-md);
+  border-radius: var(--app-radius-xs);
 }
 
 .unversioned-file {
@@ -728,7 +728,7 @@ watch(() => workspaceStore.currentPath, () => {
 .diff-file {
   overflow: hidden;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-md);
+  border-radius: var(--app-radius-xs);
 }
 
 .diff-file-header {

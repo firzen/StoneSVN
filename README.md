@@ -26,7 +26,7 @@ Show ignored files and directories in Properties without adding them to the comm
 - **Multiple working copies:** Switch projects from a persistent, reorderable, resizable sidebar. Commit drafts, selections, and filters are retained per project during the current session.
 - **Explicit commit scope:** Select files or directories independently, include descendants, or use Shift to select a range. Selected items hidden by search remain counted; returning from a diff preserves the selection and commit message.
 - **Stash selected text hunks:** Save whole files or selected text changes locally and restore them to the original working copy. Keep the stash after applying, or remove it after a successful restore. Text patches can be copied or exported.
-- **Review changes and history:** Group changed, unversioned, conflicted, and missing files; preview text diffs and images; browse the commit timeline, paginated file history, historical diffs, and adjacent revisions.
+- **Review changes and history:** Group changed, unversioned, conflicted, and missing files; preview text diffs and images; browse the commit timeline, file history with automatic loading, historical diffs, and adjacent revisions.
 - **Properties and file actions:** Find files through a project tree and recursive search, edit common SVN and custom text properties, export working-copy content without `.svn`, or restore a clean versioned file to a specified revision. Property edits and restored content require a separate commit.
 - **Global ignore rules:** Configure file filtering in Settings and enable it for all working copies. Use `*`, `?`, and `**` wildcards to hide matching entries, with scope checks when adding and committing to help prevent accidental inclusion of temporary files.
 
@@ -40,16 +40,16 @@ StoneSVN focuses on working-copy review, selective commits, and saving unfinishe
 | --- | --- | --- |
 | Platforms | Windows, macOS, Linux | macOS |
 | Working copies and commits | Project sidebar, status groups, file/directory selection | Working-copy browser, commit diff review |
-| Text and images | Text diffs, image previews | Text and image comparison |
-| History | Commit timeline, file history, revision diffs | Log, Timeline, line annotations |
+| Text and images | Text diffs, image previews, external binary comparison | Text and image comparison |
+| History | Commit timeline, file history, revision diffs, line blame | Log, Timeline, line annotations |
 | Save unfinished changes | Local stashes by file or text hunk | Shelving, Checkpointing |
 | Branch merging | Preview and merge eligible or selected revisions in Timeline | Multiple merge strategies and change previews |
 
 Sources: [Cornerstone features](https://cornerstone.assembla.com/) and its [Shelving / Checkpointing guide](https://cornerstone.assembla.com/cornerstone/helpbook/pages/working/shelving.html), checked on 2026-10-17. This compares official documentation with the current StoneSVN source; it is not a performance benchmark between the two clients.
 
-StoneSVN's history view does not provide line-by-line Blame, and image previews do not compare image revisions. Local stashes store patches and unversioned file content in the application; they do not interoperate with native SVN shelves or provide Cornerstone-style versioned checkpoints.
+Image revision comparison requires a compatible external tool. Local stashes store patches and unversioned file content in the application; they do not interoperate with native SVN shelves or provide Cornerstone-style versioned checkpoints.
 
-Switch and reverse merges still require another SVN client or the command line. Conflicts have a read-only workspace preview and a side-by-side editor for reviewing text blocks and property values. File edit/delete tree conflicts offer keep/delete choices; other tree conflicts and unreadable content require manual handling. Properties supports rename/move with history, recursive revert with an affected-file preview, restoring clean files or directories to a revision, and adding or cancelling plain additions while retaining local files. Rename, move, property edits and restored content need a separate commit. Repository relocation supports address changes within the same repository.
+Right-click an SVN project to create branches or tags and switch branches. Reverse merges still require another SVN client or the command line. Conflicts have a read-only workspace preview and a side-by-side editor for reviewing text blocks and property values. File edit/delete tree conflicts offer keep/delete choices; other tree conflicts and unreadable content require manual handling. Properties supports rename/move with history, recursive revert with an affected-file preview, restoring clean files or directories to a revision, and adding or cancelling plain additions while retaining local files. Rename, move, property edits and restored content need a separate commit. Repository relocation supports address changes within the same repository.
 
 ## Installation
 

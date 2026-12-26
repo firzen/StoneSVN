@@ -809,6 +809,85 @@ mod tests {
         assert_eq!(revision(&copied).unwrap(), 1);
     }
 
+    #[test]
+    fn real_svn_branch_switch_annotations_and_binary_snapshots() {
+        use crate::svn::{blame, compare_bytes, create_branch, info, switch_branch};
+        let Some(fixture) = Fixture::new() else {
+            return;
+        };
+        fixture.init();
+        let path = fixture.wc.to_str().unwrap();
+        let file = fixture.wc.join("data.bin");
+        fs::write(&file, [0, 255, 17, 128]).unwrap();
+        fixture.svn(&["add", "data.bin"]);
+        fixture.svn(&[
+            "ci",
+            "-m",
+            "binary",
+            "--username",
+            "developer_longname",
+            "data.bin",
+        ]);
+        fs::write(&file, [0, 254, 18]).unwrap();
+        runtime().block_on(async {
+            let (old, new) = compare_bytes(path, "data.bin", None, None).await.unwrap();
+            assert_eq!(old, [0, 255, 17, 128]);
+            assert_eq!(new, [0, 254, 18]);
+            fixture.svn(&["ci", "-m", "changed", "data.bin"]);
+            let pair = compare_bytes(path, "data.bin", Some(2), Some(3))
+                .await
+                .unwrap();
+            assert_eq!(pair, (old, new));
+            let src = fixture.wc.join("src");
+            let wc = src.to_str().unwrap();
+            let origin = info(wc).await.unwrap().url;
+            let target = "^/branches/测试@feature";
+            create_branch(wc, &origin, target, Some(1), "branch")
+                .await
+                .unwrap();
+            assert!(create_branch(wc, &origin, target, None, "duplicate")
+                .await
+                .is_err());
+            assert!(create_branch(wc, &origin, "^/../bad", None, "invalid")
+                .await
+                .is_err());
+            create_branch(wc, &origin, "^/tags/v1", None, "tag")
+                .await
+                .unwrap();
+            assert_eq!(info(wc).await.unwrap().url, origin);
+            let text = src.join("file@name.txt");
+            fs::write(&text, "new line\n").unwrap();
+            assert!(switch_branch(wc, &origin, target).await.is_err());
+            fixture.svn(&[
+                "ci",
+                "-m",
+                "new line",
+                "--username",
+                "developer_longname",
+                "src/file@name.txt@",
+            ]);
+            let lines = blame(wc, "file@name.txt", None).await.unwrap();
+            assert_eq!(lines[0].author, "developer_longname");
+            assert_eq!(
+                blame(wc, "file@name.txt", Some(1)).await.unwrap()[0].line,
+                "base"
+            );
+            let rev = Some(lines[0].revision);
+            let log = crate::svn::log(wc, Some("^/"), Some(1), rev, rev, None, None, None, None)
+                .await
+                .unwrap();
+            assert_eq!(log[0].message, "new line");
+            let result = switch_branch(wc, &origin, target).await.unwrap();
+            assert!(
+                result.files.iter().any(|f| f.path == "file@name.txt"),
+                "{}",
+                result.output
+            );
+            assert_eq!(fs::read_to_string(text).unwrap(), "base\n");
+            assert_ne!(info(wc).await.unwrap().url, origin);
+        });
+    }
+
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()

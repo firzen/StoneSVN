@@ -101,6 +101,27 @@ pub(super) async fn execute_svn_with_progress(
     deadline: Duration,
     progress: Option<&super::progress::Progress>,
 ) -> Result<String, SvnError> {
+    execute_bytes(args, path, deadline, progress)
+        .await
+        .map(decode_output)
+}
+
+fn decode_output(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+}
+
+pub(super) async fn cat_bytes(args: &[&str], workspace: &str) -> Result<Vec<u8>, SvnError> {
+    debug_assert_eq!(args.first(), Some(&"cat"));
+    execute_bytes(args, Some(workspace), SVN_TIMEOUT, None).await
+}
+
+async fn execute_bytes(
+    args: &[&str],
+    path: Option<&str>,
+    deadline: Duration,
+    progress: Option<&super::progress::Progress>,
+) -> Result<Vec<u8>, SvnError> {
     let executable = current_svn_executable()?;
     let credentials = CREDENTIALS
         .get_or_init(Default::default)
@@ -136,6 +157,7 @@ async fn execute_svn_with_configuration(
         None,
     )
     .await
+    .map(decode_output)
 }
 
 async fn execute_svn_with_configurations(
@@ -146,7 +168,7 @@ async fn execute_svn_with_configurations(
     credentials: Vec<Credentials>,
     deadline: Duration,
     progress: Option<&super::progress::Progress>,
-) -> Result<String, SvnError> {
+) -> Result<Vec<u8>, SvnError> {
     // Remote status (-u) connects to the server and needs the same scoped TLS
     // settings as info/log. Only purely local scans skip the metadata query.
     let remote_status = args.first() == Some(&"status")
@@ -418,6 +440,7 @@ async fn execute_svn_with_compatibility(
         None,
     )
     .await
+    .map(decode_output)
 }
 
 async fn execute_svn_with_credentials(
@@ -428,7 +451,7 @@ async fn execute_svn_with_credentials(
     credentials: Option<Credentials>,
     deadline: Duration,
     progress: Option<&super::progress::Progress>,
-) -> Result<String, SvnError> {
+) -> Result<Vec<u8>, SvnError> {
     let args_vec: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let mut cmd = Command::new(&executable);
     if let Some(config) = compatibility {
@@ -483,10 +506,10 @@ async fn execute_svn_with_credentials(
     Ok(output)
 }
 
-fn validate_output(args: &[&str], output: &str) -> Result<(), SvnError> {
+fn validate_output(args: &[&str], output: impl AsRef<[u8]>) -> Result<(), SvnError> {
     let options = args.split(|arg| *arg == "--").next().unwrap_or_default();
     if (options.contains(&"--xml") || options.first() == Some(&"--version"))
-        && output.trim().is_empty()
+        && output.as_ref().trim_ascii().is_empty()
     {
         return Err(SvnError::CommandFailed(format!(
             "svn {} returned no output despite a successful exit",
@@ -498,7 +521,9 @@ fn validate_output(args: &[&str], output: &str) -> Result<(), SvnError> {
 
 #[cfg(test)]
 async fn collect_command_output(cmd: &mut Command, deadline: Duration) -> Result<String, SvnError> {
-    collect_command_output_with_password(cmd, deadline, None, false, None).await
+    collect_command_output_with_password(cmd, deadline, None, false, None)
+        .await
+        .map(decode_output)
 }
 
 async fn collect_command_output_with_password(
@@ -507,7 +532,7 @@ async fn collect_command_output_with_password(
     password: Option<&str>,
     checkout: bool,
     progress: Option<&super::progress::Progress>,
-) -> Result<String, SvnError> {
+) -> Result<Vec<u8>, SvnError> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     if password.is_none() {
         cmd.stdin(Stdio::null());
@@ -573,10 +598,10 @@ async fn collect_command_output_with_password(
             SvnError::CommandFailed(error.to_string())
         }
     })?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if output.status.success() {
-        Ok(stdout)
+        Ok(output.stdout)
     } else {
+        let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let message = if stdout.trim_start().starts_with("<?xml") && !stderr.trim().is_empty() {
             stderr.trim().to_string()
@@ -688,6 +713,7 @@ done
                 )
                 .await
                 .unwrap();
+                let output = super::decode_output(output);
                 assert!(output.contains("authenticated"));
                 assert!(output.contains("--no-auth-cache"));
                 assert!(output.contains("--trust-server-cert-failures"));
@@ -709,7 +735,7 @@ done
                     )
                     .await
                     .unwrap();
-                    assert!(!output.contains("--password-from-stdin"));
+                    assert!(!super::decode_output(output).contains("--password-from-stdin"));
                 }
             });
         std::fs::remove_dir_all(root).unwrap();
@@ -742,7 +768,7 @@ done
                     )
                     .await
                     .unwrap(),
-                    "authenticated"
+                    b"authenticated"
                 );
             });
     }
@@ -1178,7 +1204,7 @@ done
                     )
                     .await;
                     if checkout {
-                        assert_eq!(result.unwrap(), "completed");
+                        assert_eq!(result.unwrap(), b"completed");
                     } else {
                         assert!(matches!(result, Err(SvnError::Timeout)));
                     }

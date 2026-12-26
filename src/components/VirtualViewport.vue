@@ -1,7 +1,7 @@
 <template>
   <div ref="element" class="virtual-viewport" tabindex="0" @scroll="updateScroll">
     <div class="virtual-spacer" :style="{ height: `${windowRange.height}px`, width: `max(100%, ${contentWidth}px)` }">
-      <div class="virtual-window" :style="{ top: `${windowRange.start * rowHeight}px` }">
+      <div class="virtual-window" :style="{ '--virtual-row-height': `${rowHeight}px`, top: `${windowRange.start * rowHeight}px` }">
         <slot :start="windowRange.start" :end="windowRange.end" />
       </div>
     </div>

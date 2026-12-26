@@ -27,7 +27,7 @@ pub struct CompareContents {
 
 // Repository URLs from history already carry a peg revision. Keep that peg
 // (including when reading an older operative revision across a rename).
-fn comparison_target(file: &str, peg: &str) -> String {
+pub(super) fn comparison_target(file: &str, peg: &str) -> String {
     if file.contains("://") {
         if let Some((path, revision)) = file.rsplit_once('@') {
             if path
@@ -46,16 +46,14 @@ fn comparison_target(file: &str, peg: &str) -> String {
 
 // Only missing-node errors represent an empty side. Authentication and I/O
 // failures must remain visible rather than being presented as file deletions.
-async fn revision_text(
+async fn revision_bytes(
     workspace: &str,
     file: &str,
     revision: &str,
     peg: &str,
-) -> Result<String, SvnError> {
+) -> Result<Vec<u8>, SvnError> {
     let target = comparison_target(file, peg);
-    match super::executor::execute_svn(&["cat", "-r", revision, "--", &target], Some(workspace))
-        .await
-    {
+    match super::executor::cat_bytes(&["cat", "-r", revision, "--", &target], workspace).await {
         Ok(text) => Ok(text),
         Err(error)
             if [
@@ -64,7 +62,7 @@ async fn revision_text(
             .iter()
             .any(|code| error.to_string().contains(code)) =>
         {
-            Ok(String::new())
+            Ok(Vec::new())
         }
         Err(error) if revision == "BASE" && error.to_string().contains("E200009") => {
             let xml = super::executor::execute_svn(
@@ -77,7 +75,7 @@ async fn revision_text(
                 .iter()
                 .any(|entry| entry.status_code == "added" || entry.status_code == "unversioned")
             {
-                Ok(String::new())
+                Ok(Vec::new())
             } else {
                 Err(error)
             }
@@ -92,6 +90,20 @@ pub async fn compare_contents(
     old_rev: Option<u64>,
     new_rev: Option<u64>,
 ) -> Result<CompareContents, SvnError> {
+    let (original, modified) = compare_bytes(workspace, file, old_rev, new_rev).await?;
+    let decode = |bytes| String::from_utf8(bytes).map_err(|e| SvnError::ParseError(e.to_string()));
+    Ok(CompareContents {
+        original: decode(original)?,
+        modified: decode(modified)?,
+    })
+}
+
+pub async fn compare_bytes(
+    workspace: &str,
+    file: &str,
+    old_rev: Option<u64>,
+    new_rev: Option<u64>,
+) -> Result<(Vec<u8>, Vec<u8>), SvnError> {
     let file = normalize_workspace_diff_file(workspace, file)?;
     if old_rev.is_none() && new_rev.is_some() {
         return Err(SvnError::InvalidArguments(
@@ -101,33 +113,30 @@ pub async fn compare_contents(
     if let Some(old) = old_rev {
         let (old, new) = new_rev.map_or((old.saturating_sub(1), old), |new| (old, new));
         if let Some(pair) = local_pair(workspace, &file, old, new) {
-            if let (Ok(original), Ok(modified)) = (
-                fs::read_to_string(pair.original),
-                fs::read_to_string(pair.modified),
-            ) {
-                return Ok(CompareContents { original, modified });
+            if let (Ok(original), Ok(modified)) = (fs::read(pair.original), fs::read(pair.modified))
+            {
+                return Ok((original, modified));
             }
         }
         let (old, new) = (old.to_string(), new.to_string());
         let (original, modified) = tokio::join!(
-            revision_text(workspace, &file, &old, &old),
-            revision_text(workspace, &file, &new, &new)
+            revision_bytes(workspace, &file, &old, &old),
+            revision_bytes(workspace, &file, &new, &new)
         );
         let (original, modified) = (original?, modified?);
-        return Ok(CompareContents { original, modified });
+        return Ok((original, modified));
     }
     let local = Path::new(workspace).join(&file);
     let modified = match fs::metadata(&local) {
         Ok(_) => {
             let target = resolve_workspace_file_path(workspace, &file)?;
-            fs::read_to_string(target)
-                .map_err(|error| SvnError::CommandFailed(error.to_string()))?
+            fs::read(target).map_err(|error| SvnError::CommandFailed(error.to_string()))?
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => return Err(SvnError::CommandFailed(error.to_string())),
     };
-    let original = revision_text(workspace, &file, "BASE", "").await?;
-    Ok(CompareContents { original, modified })
+    let original = revision_bytes(workspace, &file, "BASE", "").await?;
+    Ok((original, modified))
 }
 
 fn image_mime(file: &str) -> Option<&'static str> {
@@ -355,13 +364,11 @@ pub async fn file_preview(
     {
         // The working copy may be a different branch. Inspect both historical
         // sides at the original peg before overriding SVN's MIME classification.
-        // The executor decodes stdout lossily, so reject replacement characters.
         if historical {
-            let pair = compare_contents(workspace, &file, old_rev, new_rev).await?;
-            let text = |s: &str| !s.contains(char::REPLACEMENT_CHARACTER) && is_text(s.as_bytes());
-            if text(&pair.original)
-                && text(&pair.modified)
-                && !(pair.original.is_empty() && pair.modified.is_empty())
+            let (original, modified) = compare_bytes(workspace, &file, old_rev, new_rev).await?;
+            if is_text(&original)
+                && is_text(&modified)
+                && !(original.is_empty() && modified.is_empty())
             {
                 preview.result =
                     diff_with_text_override(workspace, &file, old_rev, new_rev, true).await?;
