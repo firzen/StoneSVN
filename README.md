@@ -16,7 +16,7 @@ Built with Tauri, Rust, and Vue 3, it uses the local SVN CLI and preserves SVN's
 
 StoneSVN v1.12.0 development UI, captured on 2026-12-25 with fictional projects, paths, and diffs. No real repository or personal data is shown. [Dark theme](docs/images/screenshots/en-workspace-dark.png).
 
-Current stable version: **1.12.0**. See the [release notes](docs/releases/v1.12.0.md), [release workflow](docs/releasing.md), and [performance comparison with v0.6.2](docs/workspace-startup-benchmark.md).
+Current stable version: **1.13.0**. See the [release notes](docs/releases/v1.13.0.md), [release workflow](docs/releasing.md), and [performance comparison with v0.6.2](docs/workspace-startup-benchmark.md).
 
 Git workspaces support selected-file commit-and-upload, fetch/merge updates, conflict recovery and an on-demand Git runtime. See [Git workspaces and current limits](docs/git-support.md).
 
@@ -89,7 +89,7 @@ These are application-level filters; they do not change SVN's `svn:ignore` or `s
 
 ## Properties and File History
 
-The Properties page provides a project tree, recursive file search, and SVN property editing. Export a versioned file or directory, including local edits and excluding `.svn` metadata, to a new destination directory. Schedule deletion or restore a clean versioned file to a specified revision, then review and commit the local changes separately. Open Timeline for a file or folder. Double-click a file revision to inspect its diff.
+The Properties page provides a project tree, recursive file search, and SVN property editing. Export a versioned file or directory, including local edits and excluding `.svn` metadata, to a new destination directory. Schedule deletion or restore a clean versioned file to a specified revision, then review and commit the local changes separately. Open Timeline for a file or folder. Click a revision or message, or double-click a row, to open commit details. Check two revisions and choose **Compare selected** to see their differences. In file history, choose **Diff** for a single change.
 
 ![Properties and file actions with fictional data](docs/images/screenshots/en-properties.png)
 

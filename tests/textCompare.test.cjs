@@ -80,3 +80,21 @@ test('patch syntax tracks each side independently and resets across omitted line
   assert.equal(next('return', 9)[0].kind, 'keyword')
   assert.equal(old('return', 30)[0].kind, 'keyword')
 })
+
+test('worker index reconstructs identical split and unified windows with CRLF, comments and empty lines', () => {
+  const worker = { exports: {}, require: () => context.exports }
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/rowIndex.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText, worker)
+  const { buildRowIndex, indexedRows } = worker.exports
+  const original = '/*\r\nold\r\n*/\r\n\r\nend'
+  const modified = '/*\r\nnew\r\nextra\r\n*/\r\n\r\nend'
+  const diff = 'Index: file.ts\r\n@@ -1,5 +1,6 @@\r\n /*\r\n-old\r\n+new\r\n+extra\r\n */\r\n \r\n end'
+  for (const split of [true, false]) {
+    const { rows, index } = buildRowIndex({ original, modified, diff, file: 'file.ts', split })
+    const view = indexedRows(index, original, modified, diff)
+    assert.deepEqual(plain(view.slice(0, view.length)), plain(rows))
+    assert.equal(view.slice(1, 2)[0], view.slice(1, 2)[0])
+    assert.equal(syntaxReader('', 'file.ts', 'left', index.left)('old', 2)[0].kind, 'comment')
+  }
+})

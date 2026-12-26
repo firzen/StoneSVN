@@ -48,12 +48,13 @@ export interface SyntaxToken { text: string; kind: string; start: number }
 // Tokens remain text nodes, never HTML. Carry block-comment state across lines.
 // A sparse index of comment transitions lets a jump to any line preserve
 // multiline syntax without retaining tokens for the entire file.
-export function syntaxReader(text: string | CompareRow[], file: string, side: 'left' | 'right' = 'right') {
+export function syntaxReader(text: string | CompareRow[], file: string, side: 'left' | 'right' = 'right', transitions: number[] = []) {
   const extension = file.replace(/@(?:\d+|HEAD)$/, '').split('.').pop()?.toLowerCase()
   const supported = /^(js|jsx|ts|tsx|php|py|rs|html|vue|css|scss|json|c|cpp|h|java|sh|sql)$/.test(extension || '')
   const pattern = /(\/\/.*|\/\*[\s\S]*?\*\/|\/\*.*|(?:#|--).*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:if|else|return|function|const|let|var|class|public|private|static|async|await|new|import|from|export|true|false|null|undefined|def|fn|use|for|while|match|SELECT|FROM|WHERE)\b|\b\d+(?:\.\d+)?\b)/g
   function scan(line: string, comment: boolean, tokens?: SyntaxToken[]) {
     let offset = 0
+    const last = tokens ? -1 : line.lastIndexOf('/*')
     while (offset < line.length) {
       if (comment) {
         const close = line.indexOf('*/', offset)
@@ -63,6 +64,11 @@ export function syntaxReader(text: string | CompareRow[], file: string, side: 'l
         comment = false
         offset = end
         continue
+      }
+      // Indexing only needs to know whether a comment crosses the newline.
+      // Closed comments cannot change that state, even in a quoted string.
+      if (!tokens) {
+        if (last < offset || line.indexOf('*/', last + 2) >= 0) return false
       }
       pattern.lastIndex = offset
       const match = pattern.exec(line)
@@ -81,7 +87,6 @@ export function syntaxReader(text: string | CompareRow[], file: string, side: 'l
     }
     return comment
   }
-  const transitions: number[] = []
   if (supported && Array.isArray(text)) {
     // Omitted lines between hunks cannot establish comment state.
     let inside = false, previous = -1
@@ -207,4 +212,26 @@ export function matchIndex(rows: CompareRow[], query: string) {
     const index = (target + hits.length) % hits.length
     return { index, row: hits[index] }
   }
+}
+
+function columnsIn(line: string | undefined) {
+  if (!line) return 0
+  let width = line.length
+  for (let i = line.indexOf('\t'); i !== -1; i = line.indexOf('\t', i + 1)) width += 7
+  return width
+}
+export function measureRows(rows: CompareRow[]) {
+  let left = 0, right = 0
+  const result: CompareBlock[] = []
+  rows.forEach((row, i) => {
+    const width = columnsIn(row.left)
+    left = Math.max(left, width)
+    right = Math.max(right, row.left === row.right ? width : columnsIn(row.right))
+    if (row.block === undefined) return
+    let block = result[result.length - 1]
+    if (!block || block.index !== row.block) { block = { index: row.block, start: i, end: i, oldCount: 0, newCount: 0, kind: row.kind }; result.push(block) }
+    if (block.kind !== row.kind) block.kind = 'changed'
+    block.end = i + 1; block.oldCount += Number(row.left !== undefined); block.newCount += Number(row.right !== undefined)
+  })
+  return { blocks: result, left, right }
 }

@@ -56,7 +56,7 @@ function timeline(source, options = {}) {
   const code = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const props = vue.reactive({ workspace: '/wc', source, rows: [], info: { repository_root: 'repo' } })
   const ui = new Function('require', 'exports', 'defineProps', 'defineExpose', 'localStorage', code +
-    '\nreturn { plan, input, failure, preview, previewSelected, previewMenuAction, allRevisions, revisionCount, affectedCount, needsConfirmation, confirmed, execute, sourceLog, loadPlan, eligible, merged, toggle, selected }')(name => mocks[name], {}, () => props, () => {}, { getItem() {}, setItem() {} })
+    '\nreturn { plan, input, failure, preview, previewSelected, previewMenuAction, allRevisions, revisionCount, affectedCount, needsConfirmation, confirmed, execute, sourceLog, loadPlan, eligible, merged, selectRevisions, selected }')(name => mocks[name], {}, () => props, () => {}, { getItem() {}, setItem() {} })
   return { ui, props, calls, update(plan) { fresh = plan } }
 }
 
@@ -73,7 +73,7 @@ test('eligible rows are selectable before lazy history resolves and old history 
   props.rows.push({ revision: 101 })
   await nextTick()
   assert.equal(history.length, 1)
-  ui.toggle(8193)
+  ui.selectRevisions([8193], true)
   assert.ok(ui.selected.value.has(8193))
   assert.ok(timeline('^/fast').ui.eligible.value.has(8193))
   assert.equal(timeline('^/another').ui.plan.value, undefined)
@@ -114,11 +114,12 @@ test('preview retains pasted revisions and writes only against the reviewed plan
 test('clearing the final selection cannot trigger a full merge, even with an invalid range', async () => {
   const { ui, calls } = timeline('^/selected-only')
   await ui.loadPlan()
-  ui.toggle(8193)
+  ui.selectRevisions([8193], true)
   await ui.previewSelected()
-  ui.toggle(8193)
+  ui.selectRevisions([8193], false)
   await ui.previewSelected()
   ui.input.value = '8242,42'
+  assert.deepEqual([...ui.selected.value], [42, 8242])
   await ui.previewSelected()
   await ui.previewMenuAction('unknown')
   assert.deepEqual(calls, [[2, [8193], true]])
@@ -127,7 +128,7 @@ test('clearing the final selection cannot trigger a full merge, even with an inv
 test('explicit merge-all uses the refreshed scope and counts distinct paths', async () => {
   const { ui, calls, update } = timeline('^/all', { output: 'U    file\n U   file\n U   .' })
   await ui.loadPlan()
-  ui.toggle(8193)
+  ui.selectRevisions([8193], true)
   update({ head: 5, eligible: [8193, 8242, 8250] })
   await ui.previewMenuAction('all')
   assert.equal(ui.allRevisions.value, true)

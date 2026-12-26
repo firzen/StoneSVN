@@ -18,6 +18,10 @@ export interface AppSettings {
   filterRules: string
   diffView: 'unified' | 'split'
   diffFontSize: number
+  diffTool: 'builtin' | 'vscode' | 'custom'
+  diffArguments: string
+  diffSidebarWidth: number
+  diffSidebarHidden: boolean
 }
 
 const STORAGE_KEY = 'orcasvn-settings'
@@ -34,6 +38,10 @@ const defaults: AppSettings = {
   filterRules: '.gitignore',
   diffView: 'unified',
   diffFontSize: 13,
+  diffTool: 'builtin',
+  diffArguments: '{left} {right}',
+  diffSidebarWidth: 240,
+  diffSidebarHidden: false,
 }
 
 function httpsOrigin(value: string): string | null {
@@ -67,6 +75,10 @@ function loadSettings(): AppSettings {
       return { ...defaults, ...saved, finderIntegration: saved.finderIntegration === true, filterRules: typeof saved.filterRules === 'string' ? saved.filterRules : defaults.filterRules,
         diffFontSize: Number.isInteger(saved.diffFontSize) && saved.diffFontSize >= 10 && saved.diffFontSize <= 28 ? saved.diffFontSize : defaults.diffFontSize,
         diffView: saved.diffView === 'split' ? 'split' : 'unified',
+        diffTool: ['vscode', 'custom'].includes(saved.diffTool) ? saved.diffTool : 'builtin',
+        diffArguments: typeof saved.diffArguments === 'string' ? saved.diffArguments : defaults.diffArguments,
+        diffSidebarWidth: Number.isInteger(saved.diffSidebarWidth) ? Math.min(480, Math.max(160, saved.diffSidebarWidth)) : defaults.diffSidebarWidth,
+        diffSidebarHidden: saved.diffSidebarHidden === true,
         svnServerSecurity: servers }
     }
   } catch {

@@ -22,7 +22,7 @@
       <div class="merge-actions">
         <el-input v-model="input" clearable size="small" :disabled="busy" :placeholder="t('merge.revisions')"
           :aria-label="t('merge.revisions')" :aria-invalid="!!problem" />
-        <el-button size="small" type="primary" :disabled="busy || !selected.size || !!problem" @click="previewSelected">
+        <el-button size="small" type="primary" :disabled="busy || !plan || reading || !selected.size || !!problem" @click="previewSelected">
           {{ t('merge.selected', { count: selected.size }) }}
         </el-button>
         <el-dropdown trigger="click" :disabled="busy || !eligible.size" @command="previewMenuAction">
@@ -59,13 +59,6 @@
         <el-button type="primary" :disabled="!normalized || normalized === '^/' || listing" @click="changeBranch(normalized)">{{ t('menu.log') }}</el-button>
       </template>
     </el-dialog>
-    <Teleport to="body">
-      <div v-if="menu" class="menu-layer" @click="menu = null" @contextmenu.prevent="menu = null" @keydown.esc="menu = null">
-        <button ref="menuButton" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click="preview([menu.revision])">
-          {{ t('merge.run') }} r{{ menu.revision }} → {{ target }}…
-        </button>
-      </div>
-    </Teleport>
     <el-dialog v-model="dialog" append-to-body :title="t(done ? 'merge.result' : 'merge.preview')" width="min(680px, 94vw)"
       :close-on-click-modal="false" :close-on-press-escape="!running" :show-close="!running">
       <b>{{ source }} → {{ target }}</b>
@@ -125,7 +118,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, nextTick, watch, shallowRef } from 'vue'
+import { computed, ref, onMounted, watch, shallowRef } from 'vue'
 import { GitBranch, MoreFilled } from '@/components/icons/materialIcons'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -213,25 +206,23 @@ function branchName(path: string) {
 }
 const input = ref('')
 const parsed = computed(() => parseRevisions(input.value))
-const selected = computed(() => new Set(parsed.value?.filter(r => eligible.value.has(r))))
+const selected = computed(() => new Set(parsed.value ?? []))
 const problem = computed(() => !plan.value ? '' : !parsed.value ? t('merge.range')
   : parsed.value.filter(r => !eligible.value.has(r)).length
     ? t('merge.unavailable', { revisions: formatRevisions(parsed.value.filter(r => !eligible.value.has(r))) }) : '')
-function toggle(revision: number) {
+function selectRevisions(revisions: number[], select: boolean) {
   const next = new Set(parsed.value ?? [])
-  if (!next.delete(revision)) next.add(revision)
+  for (const revision of revisions) {
+    if (select) next.add(revision)
+    else next.delete(revision)
+  }
   input.value = formatRevisions([...next].sort((a, b) => a - b))
 }
-const menu = ref<{ revision: number; x: number; y: number } | null>(null)
-const menuButton = ref<HTMLButtonElement>()
-function openMenu(revision: number, event: MouseEvent) {
-  if (!eligible.value.has(revision) || busy.value) return
-  event.preventDefault()
-  menu.value = { revision, x: Math.min(event.clientX, window.innerWidth - 260), y: Math.min(event.clientY, window.innerHeight - 48) }
-  void nextTick(() => menuButton.value?.focus())
-}
 const checking = computed(() => reading.value || historyLoading.value)
-defineExpose({ eligible, merged, selected, toggle, openMenu, checking })
+function clearSelection() {
+  input.value = ''
+}
+defineExpose({ clearSelection, eligible, merged, selected, selectRevisions, checking })
 function reason(e: unknown) {
   const key = String(e).match(/MERGE_(DIRTY|STALE|SOURCE|RANGE)/)?.[1]
   return key ? t('merge.' + key.toLowerCase()) : String(e)
@@ -277,7 +268,7 @@ function previewMenuAction(command: string) {
   if (command === 'all' && eligible.value.size) return preview(null)
 }
 function previewSelected() {
-  if (problem.value || !selected.value.size) return
+  if (!plan.value || reading.value || problem.value || !selected.value.size) return
   return preview([...selected.value])
 }
 async function preview(revisions: number[] | null) {
@@ -353,8 +344,6 @@ function go(name: string) {
 
 <style scoped>
 .recent { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding-top:10px; overflow:auto }
-.menu-layer { position:fixed; inset:0; z-index:3000 }
-.menu-layer button { position:absolute; width:250px; padding:10px; color:var(--el-text-color-primary); background:var(--el-bg-color-overlay); border:1px solid var(--el-border-color); border-radius:6px; box-shadow:var(--el-box-shadow-light); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer }
 .merge-tools, .location, .direction, .merge-actions {
   display:flex;
   align-items:center;

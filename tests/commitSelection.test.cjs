@@ -16,6 +16,7 @@ function harness(entries, options = {}) {
   const store = vue.reactive({ currentPath: '/wc', repositoryKind: options.kind || 'svn', gitState: options.gitState || null, statusList: entries, commitDrafts: {}, statusIsStale: false,
     operationBusy: false, setOperationBusy(value) { this.operationBusy = value } })
   const mocks = {
+    '@/utils/diffSession': { saveDiffSession() {}, clearDiffSession() {} },
     '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, getCurrentInstance() {}, onMounted(fn) { options.onMount?.(fn) }, onBeforeUnmount() {} },
     'vue-router': { useRouter: () => ({ push(route) { routes.push(route) }, replace() {} }), useRoute: () => ({ query: {} }), onBeforeRouteLeave() {} },

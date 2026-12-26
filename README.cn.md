@@ -91,7 +91,7 @@ macOS 版本采用免费的 Ad-hoc 签名，未经过苹果公证。将 StoneSVN
 
 「属性」页提供项目文件树和递归搜索，右侧显示文件信息、仓库地址与 SVN 属性。可导出选中的受控文件或目录，保留本地修改且不包含 `.svn` 元数据；目标必须为尚不存在的新目录。
 
-选中文件或文件夹后可进入「时间线」查看分页历史，双击文件的提交记录查看差异。属性页还支持将没有本地修改的受控文件恢复到指定版本；恢复结果是本地修改，检查后再提交。编辑属性与安排删除同样需要另行提交。
+选中文件或文件夹后可进入「时间线」查看分页历史。单击版本号或提交说明，或双击记录，打开提交详情。勾选两个版本后，点击「比较所选版本」查看差异。在文件历史中，点击「对比」查看单次提交的差异。属性页还支持将没有本地修改的受控文件恢复到指定版本；恢复结果是本地修改，检查后再提交。编辑属性与安排删除同样需要另行提交。
 
 ![StoneSVN 属性浏览与文件操作](docs/images/screenshots/zh-CN-properties.png)
 
@@ -129,7 +129,7 @@ npm run check
 
 详细环境配置和常见问题见 [SETUP.md](SETUP.zh-CN.md)，贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.zh-CN.md)。
 
-当前正式版本为 **1.12.0**，更新内容见 [发布说明](docs/releases/v1.12.0.zh-CN.md)。正式发布步骤见 [发布流程](docs/releasing.zh-CN.md)，候选版本见 [预发布说明](docs/prerelease.zh-CN.md)，与 v0.6.2 的性能对照及测量边界见 [性能基准](docs/workspace-startup-benchmark.zh-CN.md)。
+当前正式版本为 **1.13.0**，更新内容见 [发布说明](docs/releases/v1.13.0.zh-CN.md)。正式发布步骤见 [发布流程](docs/releasing.zh-CN.md)，候选版本见 [预发布说明](docs/prerelease.zh-CN.md)，与 v0.6.2 的性能对照及测量边界见 [性能基准](docs/workspace-startup-benchmark.zh-CN.md)。
 
 ## 项目结构
 

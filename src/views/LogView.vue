@@ -31,6 +31,8 @@
             </el-input>
             <el-button v-if="logTarget" size="small" @click="clearTarget">{{ $t('log.wholeProject') }}</el-button>
           </template>
+          <el-button size="small" :loading="comparing" :disabled="selection.size !== 2 || loading || workspaceStore.operationBusy"
+            @click="compareSelected">{{ t('log.compareSelected') }}</el-button>
         </div>
         <div class="log-filters">
           <el-select
@@ -92,21 +94,29 @@
           v-loading="loading"
           :element-loading-text="$t('log.querying')"
           style="width: 100%"
-          @row-click="handleRowClick"
-          @row-contextmenu="openMergeMenu"
-          @row-dblclick="openFileDiff"
+          @row-dblclick="showDetails"
           row-key="revision"
           :stripe="!branch"
           highlight-current-row
           class="log-table"
         >
+          <el-table-column width="46" align="center">
+            <template #header>
+              <el-checkbox :class="{ 'selection-placeholder': !selection.size }" indeterminate
+                :aria-label="t('log.clearSelection')" :title="t('log.clearSelection')"
+                :disabled="!selection.size || workspaceStore.operationBusy" @change="clearSelection" />
+            </template>
+            <template #default="{ row }">
+              <input type="checkbox" class="revision-check" :checked="selection.has(row.revision)"
+                :aria-label="revisionText(row.revision)" :disabled="workspaceStore.operationBusy"
+                @click.stop="toggleRevision(row, $event.shiftKey)" @dblclick.stop />
+            </template>
+          </el-table-column>
           <el-table-column v-if="branch" width="94" align="center" :label="t('merge.status')">
             <template #default="{ row }">
-              <span class="merge-state" @click.stop>
-                <el-checkbox v-if="mergeBar?.eligible.has(row.revision)" :model-value="mergeBar.selected.has(row.revision)"
-                  :aria-label="t('merge.eligible') + ' ' + revisionText(row.revision)" :title="t('merge.eligible')"
-                  :disabled="workspaceStore.operationBusy" @change="mergeBar.toggle(row.revision)" />
-                <el-tag v-else-if="mergeBar?.merged.has(row.revision)" type="success" size="small">{{ t('merge.merged') }}</el-tag>
+              <span class="merge-state">
+                <el-tag v-if="mergeBar?.merged.has(row.revision)" type="success" size="small">{{ t('merge.merged') }}</el-tag>
+                <span v-else-if="mergeBar?.eligible.has(row.revision)" :title="t('merge.eligible')">✓</span>
                 <span v-else-if="mergeBar?.checking" class="checking" :aria-label="t('common.loading')">…</span>
                 <span v-else>—</span>
               </span>
@@ -114,8 +124,10 @@
           </el-table-column>
           <el-table-column prop="revision" :label="$t('log.revision')" :width="branch ? 102 : 120" sortable align="center" label-class-name="revision-header">
             <template #default="{ row }">
-              <span v-if="branch" class="branch-revision">{{ revisionText(row.revision) }}</span>
-              <el-tag v-else type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag>
+              <button class="detail-link" type="button" @click.stop="showDetails(row)" @dblclick.stop>
+                <span v-if="branch" class="branch-revision">{{ revisionText(row.revision) }}</span>
+                <el-tag v-else type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag>
+              </button>
             </template>
           </el-table-column>
           <el-table-column prop="author" :label="$t('log.author')" :width="branch ? 80 : 180">
@@ -146,20 +158,21 @@
             </template>
             <template #default="{ row }">
               <div class="message-line">
-                <span class="message-text" :title="row.message">{{ row.message }}</span>
+                <button type="button" class="message-text detail-link" :title="row.message"
+                  @click.stop="showDetails(row)" @dblclick.stop>{{ row.message || '—' }}</button>
                 <span v-if="branch" class="path-count" :title="t('log.changedFiles')">{{ row.changed_paths?.length || 0 }}</span>
               </div>
             </template>
           </el-table-column>
           <el-table-column v-if="!branch"
-            :label="fileTimeline ? $t('log.commitDetails') : $t('log.changedFiles')"
+            :label="fileTimeline ? $t('common.diff') : $t('log.changedFiles')"
             width="150"
             align="center"
             class-name="changed-files-column"
             label-class-name="changed-files-header"
           >
             <template #default="{ row }">
-              <el-button v-if="fileTimeline" size="small" text @click.stop="showDetails(row)">{{ $t('log.commitDetails') }}</el-button>
+              <el-button v-if="fileTimeline" size="small" text @click.stop="openFileDiff(row)" @dblclick.stop>{{ $t('common.diff') }}</el-button>
               <el-tag v-else size="small" effect="plain">{{ row.changed_paths?.length || 0 }}</el-tag>
             </template>
           </el-table-column>
@@ -185,6 +198,10 @@
               {{ $t('log.querying') }}
             </span>
             <span v-else>{{ logResultSummary }}</span>
+            <span v-if="selection.size" class="selection-count">
+              {{ t('commit.selectedCount', { count: selection.size }) }}
+              <template v-if="offPage"> · {{ t('log.offPage', { count: offPage }) }}</template>
+            </span>
             <el-tag v-if="hasActiveFilters" size="small" effect="plain" type="info">
               {{ $t('log.filtered') }}
             </el-tag>
@@ -276,13 +293,14 @@
 </template>
 
 <script setup lang="ts">
+import { saveDiffSession, clearDiffSession } from '@/utils/diffSession'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { operationCancelled, useSvnOperation } from '@/composables/useSvnOperation'
 import TimelineMerge from '@/components/TimelineMerge.vue'
 import { revisionText, previousCursor } from '@/utils/revision'
 import { computed, nextTick, onActivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { svnCurrentUser, svnExportRevision, svnLog, svnPropertyDetails } from '@/api/svn'
+import { svnComparisonPaths, svnCurrentUser, svnExportRevision, svnLog, svnPropertyDetails } from '@/api/svn'
 import type { Revision, SvnLogEntry, SvnLogPath } from '@/types'
 import { useI18n } from 'vue-i18n'
 import { useWorkspace } from '@/composables/useWorkspace'
@@ -295,9 +313,12 @@ const { t, locale } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const mergeBar = ref<InstanceType<typeof TimelineMerge>>()
-const branch = computed(() => route.name === 'log' && workspaceStore.repositoryKind === 'svn'
-  && route.query.workspace === workspaceStore.currentPath && typeof route.query.branch === 'string'
-  && route.query.branch.startsWith('^/') ? route.query.branch : '')
+const branch = computed<string>(previous => {
+  if (route.name !== 'log') return previous || ''
+  const source = route.query.branch
+  return workspaceStore.repositoryKind === 'svn' && route.query.workspace === workspaceStore.currentPath
+    && typeof source === 'string' && source.startsWith('^/') ? source : ''
+})
 // A cached timeline must not load project history when leaving a file or branch.
 const logTarget = computed<string | undefined>(previous => {
   if (route.name !== 'log') return previous
@@ -644,15 +665,77 @@ const queryLogs = () => {
 
 function openFileDiff(row: SvnLogEntry) {
   if (!fileTimeline.value || loading.value || exporting.value) return
-  sessionStorage.removeItem('orca_diff_files')
+  clearDiffSession()
   void router.push({ name: 'diff', query: { path: logTarget.value, revision: String(row.revision) } })
 }
-function openMergeMenu(row: SvnLogEntry, _column: unknown, event: MouseEvent) {
-  if (typeof row.revision === 'number') mergeBar.value?.openMenu(row.revision, event)
+const checked = ref(new Map<Revision, string>())
+const selection = computed(() => {
+  if (branch.value && mergeBar.value) return new Set<Revision>(mergeBar.value.selected)
+  return new Set(checked.value.keys())
+})
+const comparing = ref(false)
+let comparison: AbortController | undefined
+watch([selection, logTarget, () => workspaceStore.currentPath, () => route.name], () => comparison?.abort())
+const anchor = ref<Revision>()
+const offPage = computed(() => selection.value.size - logs.value.filter(row => selection.value.has(row.revision)).length)
+watch(logs, () => { anchor.value = undefined })
+
+function clearSelection() {
+  anchor.value = undefined
+  checked.value.clear()
+  mergeBar.value?.clearSelection()
 }
-function handleRowClick(row: SvnLogEntry) {
-  if (!fileTimeline.value) showDetails(row)
+
+function toggleRevision(row: SvnLogEntry, range: boolean) {
+  const rows: SvnLogEntry[] = logTable.value?.store.states.data.value ?? logs.value
+  const start = rows.findIndex(item => item.revision === anchor.value)
+  const end = rows.findIndex(item => item.revision === row.revision)
+  const select = !selection.value.has(row.revision)
+  let targets = [row]
+  if (range && start >= 0 && end >= 0) {
+    targets = rows.slice(Math.min(start, end), Math.max(start, end) + 1)
+  } else {
+    anchor.value = row.revision
+  }
+  if (branch.value) {
+    mergeBar.value?.selectRevisions(targets.map(item => Number(item.revision)), select)
+    return
+  }
+  for (const item of targets) {
+    if (select) checked.value.set(item.revision, item.date)
+    else checked.value.delete(item.revision)
+  }
 }
+
+async function compareSelected() {
+  const workspace = workspaceStore.currentPath
+  const scope = logTarget.value
+  if (!workspace || selection.value.size !== 2 || comparing.value) return
+  const pair = [...selection.value]
+  pair.sort((a, b) => {
+    if (typeof a === 'number' && typeof b === 'number') return a - b
+    return Date.parse(checked.value.get(a) || '') - Date.parse(checked.value.get(b) || '')
+  })
+  const [oldRev, newRev] = pair
+  comparing.value = true
+  comparison = new AbortController()
+  try {
+    const entries = await svnComparisonPaths(workspace, scope || '.', oldRev, newRev, comparison.signal)
+    if (comparison.signal.aborted) return
+    if (route.name !== 'log' || workspace !== workspaceStore.currentPath || scope !== logTarget.value
+      || selection.value.size !== 2 || !pair.every(revision => selection.value.has(revision))) return
+    if (!entries.length) return ElMessage.info(t('diff.noDiff'))
+    const files = entries.map(entry => entry.target)
+    saveDiffSession({ source: 'log', files, entries, scope: scope || '.' })
+    await router.push({ name: 'diff', query: { path: files[0], oldRev: String(oldRev), newRev: String(newRev) } })
+  } catch (error) {
+    if (!comparison.signal.aborted) ElMessage.error(String(error))
+  } finally {
+    comparison = undefined
+    comparing.value = false
+  }
+}
+
 const showDetails = (row: SvnLogEntry) => {
   selectedLog.value = row
   dialogVisible.value = true
@@ -692,7 +775,7 @@ const openChangedPathDiff = (row: SvnLogPath) => {
 
   if (workspaceStore.repositoryKind === 'git') {
     const files = selectedLog.value.changed_paths.map(file => file.path)
-    sessionStorage.setItem('orca_diff_files', JSON.stringify({ source: 'log', files, displayNames: files, current: row.path, index: files.indexOf(row.path) }))
+    saveDiffSession({ source: 'log', files })
     dialogVisible.value = false
     router.push({ name: 'diff', query: { path: row.path, revision: String(selectedLog.value.revision) } })
     return
@@ -711,15 +794,12 @@ const openChangedPathDiff = (row: SvnLogPath) => {
     }
   })
 
-  const currentIndex = allFiles.findIndex(f => f.query === `${repositoryRoot}${currentRepoPath}@${currentPegRev}`)
 
-  sessionStorage.setItem('orca_diff_files', JSON.stringify({
+  saveDiffSession({
     source: 'log',
     files: allFiles.map(f => f.query),
     displayNames: allFiles.map(f => f.display),
-    current: `${repositoryRoot}${currentRepoPath}@${currentPegRev}`,
-    index: Math.max(0, currentIndex),
-  }))
+  })
 
   dialogVisible.value = false
   router.push({
@@ -780,6 +860,7 @@ let restoringProjectFilters = false
 watch(
   [computed<string | null | undefined>(previous => route.name === 'log' ? workspaceStore.currentPath : previous), logTarget],
   ([path, target], [oldPath, oldTarget]) => {
+    checked.value.clear()
     pathInput.value = target || ''
     if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], page: pageIndex.value, cursors: [...pageCursors.value], more: hasMore.value, scroll: scrollTop })
     requestGeneration += 1
@@ -831,6 +912,7 @@ onActivated(() => {
 })
 
 onUnmounted(() => {
+  comparison?.abort()
   sessionStorage.removeItem('orca_log_selection')
   if (filterReloadTimer !== undefined) {
     window.clearTimeout(filterReloadTimer)
@@ -928,10 +1010,15 @@ onUnmounted(() => {
   .count-label { display:none; }
   .path-count .count-icon { display:inline-flex; vertical-align:middle; }
 }
-.branch-log .log-table :deep(.el-table__row:has(.el-checkbox.is-checked) > td) { background:var(--workbench-selected); }
+.branch-log .log-table :deep(.el-table__row:has(.revision-check:checked) > td) { background:var(--workbench-selected); }
 .branch-revision { color:var(--commit-accent); font-weight:600; }
 .merge-state { display:inline-flex; vertical-align:middle; align-items:center; }
-.merge-state .el-checkbox { height:24px; padding:0 10px; }
+/* Reserve the clear-selection control's height even when no revisions are checked. */
+.selection-placeholder { visibility: hidden; }
+.revision-check { width:14px; height:14px; vertical-align:middle; cursor:pointer; accent-color:var(--el-color-primary); }
+.selection-count { color:var(--el-color-primary); white-space:nowrap; }
+.detail-link { max-width:100%; min-width:0; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.detail-link:hover, .detail-link:hover :deep(.el-tag__content) { text-decoration:underline; }
 .checking { color:var(--commit-muted); }
 .branch-log .date-cell { color:var(--commit-muted); }
 .log-content:not(.branch-log) .timeline-scope { flex-wrap: wrap; }

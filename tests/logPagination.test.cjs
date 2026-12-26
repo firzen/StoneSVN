@@ -16,6 +16,7 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
     setOperationBusy(busy) { this.operationBusy = busy },
   })
   const mocks = {
+    '@/utils/diffSession': { saveDiffSession() {}, clearDiffSession() {} },
     '@/components/TimelineMerge.vue': {},
     '@/components/SvnOperationProgress.vue': {},
     '@/composables/useSvnOperation': {
@@ -39,7 +40,7 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, sessionStorage: { removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, fetchLogPage, logs, pageIndex, pageCursors, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, fetchLogPage, logs, pageIndex, pageCursors, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   vm.runInNewContext(code, context)
   return { ...context.exports.state, calls, store, routes, route }
 }
@@ -272,4 +273,18 @@ test('timeline file picker restores the active scope on invalid selections and i
   assert.equal(h.pathInput.value, 'new')
   assert.deepEqual(messages, ['diff.fileOutsideWorkspace', 'diff.fileOutsideWorkspace', 'not found'])
   assert.equal(h.routes.length, 0)
+})
+
+test('shift selection follows displayed order and preserves off-page revisions', async () => {
+  const h = harness(query)
+  await h.reloadLogs()
+  const rows = [h.logs.value[2], h.logs.value[0], h.logs.value[3], h.logs.value[1]]
+  h.logTable.value = { store: { states: { data: { value: rows } } }, setScrollTop() {} }
+  h.toggleRevision(rows[0], false)
+  h.toggleRevision(rows[2], true)
+  assert.deepEqual([...h.selection.value], rows.slice(0, 3).map(row => row.revision))
+  await h.fetchLogPage(1)
+  assert.equal(h.offPage.value, 3)
+  h.clearSelection()
+  assert.equal(h.selection.value.size, 0)
 })

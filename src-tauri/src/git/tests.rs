@@ -383,6 +383,14 @@ async fn real_repositories_cover_submission_retry_and_recovery() {
         .await
         .unwrap();
     assert_eq!(older[0]["revision"], info["revision"]);
+    let paths = shared(
+        "svn_comparison_paths",
+        json!({"scope":".","oldRev":info["revision"],"newRev":current}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(paths[0]["target"], "新文件.txt");
+    assert_eq!(paths[0]["status"], "added");
     let preview = shared(
         "svn_file_preview",
         json!({"file":"新文件.txt","oldRev":current}),

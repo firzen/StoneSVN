@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod external_diff;
 #[cfg(target_os = "macos")]
 mod finder;
 mod git;
@@ -1164,16 +1165,32 @@ async fn svn_apply_conflict(
         .map_err(|e| e.to_string())
 }
 
+async fn comparison_read<T>(
+    id: Option<String>,
+    read: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    operation::step(id, async {
+        let _permit = READS.acquire().await.map_err(|e| e.to_string())?;
+        read.await
+    })
+    .await
+}
+
 #[tauri::command]
 async fn svn_compare_contents(
     workspace_path: String,
     file: String,
     old_rev: Option<u64>,
     new_rev: Option<u64>,
+    operation_id: Option<String>,
 ) -> Result<svn::CompareContents, String> {
-    svn::compare_contents(&workspace_path, &file, old_rev, new_rev)
-        .await
-        .map_err(|error| error.to_string())
+    comparison_read(operation_id, async {
+        svn::compare_contents(&workspace_path, &file, old_rev, new_rev)
+            .await
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1182,10 +1199,46 @@ async fn svn_file_preview(
     file: String,
     old_rev: Option<u64>,
     new_rev: Option<u64>,
+    operation_id: Option<String>,
 ) -> Result<svn::FilePreviewResult, String> {
-    svn::file_preview(&workspace_path, &file, old_rev, new_rev)
-        .await
-        .map_err(|e| e.to_string())
+    comparison_read(operation_id, async {
+        svn::file_preview(&workspace_path, &file, old_rev, new_rev)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn svn_comparison_properties(
+    workspace_path: String,
+    file: String,
+    old_rev: u64,
+    new_rev: u64,
+    operation_id: Option<String>,
+) -> Result<String, String> {
+    comparison_read(operation_id, async {
+        svn::comparison_properties(&workspace_path, &file, old_rev, new_rev)
+            .await
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn svn_comparison_paths(
+    workspace_path: String,
+    scope: String,
+    old_rev: u64,
+    new_rev: u64,
+    operation_id: Option<String>,
+) -> Result<Vec<svn::ComparisonPath>, String> {
+    comparison_read(operation_id, async {
+        svn::comparison_paths(&workspace_path, &scope, old_rev, new_rev)
+            .await
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1761,6 +1814,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            external_diff::cleanup(app.handle());
+            Ok(())
+        })
         .on_window_event(|_window, _event| {
             // Keep the macOS application and its workspace state alive when
             // closing the window. Explicit Quit still follows Tauri's exit path.
@@ -1788,6 +1845,9 @@ fn main() {
             finder::set_finder_workspaces,
             #[cfg(target_os = "macos")]
             finder::take_finder_action,
+            external_diff::choose_diff_tool,
+            external_diff::diff_tool_path,
+            external_diff::open_external_diff,
             git_repository_settings,
             git_save_repository_settings,
             git_workspace_command,
@@ -1839,6 +1899,8 @@ fn main() {
             svn_remote_info,
             svn_incoming_logs,
             svn_incoming_state,
+            svn_comparison_properties,
+            svn_comparison_paths,
             svn_diff,
             svn_file_preview,
             svn_compare_contents,

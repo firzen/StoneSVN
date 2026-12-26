@@ -238,7 +238,7 @@ Open a commit to inspect its full message and changed paths, then select a file 
 
 ### File and folder history
 
-Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Double-click a file revision to compare it, or open Commit Details to inspect the full commit. Choose Entire project to clear the path. For line annotations, use `svn blame`.
+Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Click a revision or message, or double-click a row, to open commit details. Check two revisions and choose **Compare selected** to see their differences. In file history, choose **Diff** for a single change. Choose Entire project to clear the path. For line annotations, use `svn blame`.
 
 ![Dark theme with the same status meanings and operations](docs/images/screenshots/en-workspace-dark.png)
 

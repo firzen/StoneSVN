@@ -430,6 +430,42 @@ pub async fn invoke(command: &str, args: Value) -> Result<Value, String> {
             }
             Ok(json!({"success":true,"output":output,"error":null,"warning":null,"files":changes}))
         }
+        "svn_comparison_paths" => {
+            let old = oid(path, &args["oldRev"]).await?;
+            let new = oid(path, &args["newRev"]).await?;
+            let scope = string(&args, "scope");
+            if scope != "." {
+                valid_files(&[scope.into()])?;
+            }
+            let output = run(
+                path,
+                &[
+                    "--literal-pathspecs",
+                    "diff",
+                    "--name-status",
+                    "--no-renames",
+                    "-z",
+                    &old,
+                    &new,
+                    "--",
+                    scope,
+                ],
+            )
+            .await?;
+            let mut fields = output.split_terminator('\0');
+            let mut changes = Vec::new();
+            while let Some(action) = fields.next() {
+                let target = fields.next().ok_or("Invalid comparison change list")?;
+                let status = match action {
+                    "A" => "added",
+                    "D" => "deleted",
+                    "T" => "replaced",
+                    _ => "modified",
+                };
+                changes.push(json!({"target":target,"status":status,"directory":false,"properties_only":false}));
+            }
+            Ok(json!(changes))
+        }
         "svn_diff" | "svn_file_preview" => preview(path, &args).await,
         "svn_property_details" => {
             let file = string(&args, "file");

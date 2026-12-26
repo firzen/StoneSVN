@@ -1,0 +1,37 @@
+{
+  "en": {
+    "title": "Compare revisions from Timeline",
+    "items": [
+      "Select two revisions to compare them directly. The selection control keeps the table header steady.",
+      "Open comparisons in VS Code or a custom tool. The built-in Diff view gives code more room and keeps large comparisons responsive."
+    ]
+  },
+  "zh-CN": {
+    "title": "在时间线中比较版本",
+    "items": [
+      "勾选两个版本即可直接比较，勾选时表头高度保持一致。",
+      "支持使用 VS Code 或自定义工具对比。内置 Diff 为代码留出更多空间，并改善大量文件和大文件的比较性能。"
+    ]
+  },
+  "zh-TW": {
+    "title": "在時間線中比較版本",
+    "items": [
+      "勾選兩個版本即可直接比較，勾選時表頭高度保持一致。",
+      "支援使用 VS Code 或自訂工具比較。內建 Diff 為程式碼保留更多空間，並改善大量檔案和大型檔案的比較效能。"
+    ]
+  },
+  "ja": {
+    "title": "タイムラインでリビジョンを比較",
+    "items": [
+      "2 つのリビジョンを選択して直接比較できます。選択しても表のヘッダーの高さは変わりません。",
+      "VS Code や任意の外部ツールで比較できます。内蔵の差分表示はコードの表示領域を広げ、多数のファイルや大きなファイルの比較を改善しました。"
+    ]
+  },
+  "ko": {
+    "title": "타임라인에서 리비전 비교",
+    "items": [
+      "리비전 두 개를 선택해 바로 비교할 수 있습니다. 선택해도 표 머리글 높이가 유지됩니다.",
+      "VS Code 또는 사용자 지정 도구로 비교할 수 있습니다. 내장 비교 화면의 코드 영역을 넓히고 많은 파일과 큰 파일의 비교 성능을 개선했습니다."
+    ]
+  }
+}

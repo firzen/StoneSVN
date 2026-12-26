@@ -210,6 +210,14 @@ Conflicted files appear first in the workspace, including property-only conflict
 
 If content cannot be read safely, review the original conflict information and resolve it externally. If the conflict changes after it was loaded, reload and review again before applying. Check the resulting changes and commit separately.
 
+### Choose a comparison tool
+
+In **Settings → Default diff tool**, choose StoneSVN, VS Code, or a custom application. For a custom application, browse to the executable and include both `{left}` and `{right}` in its arguments. For example, use `--diff {left} {right}` with the VS Code CLI. **Test tool** opens two sample files.
+
+Opening a text comparison launches the selected external tool. With the built-in default, use **VS Code** on the comparison page for a single comparison. The external comparison button is also available beside a Workspace text preview and in each eligible Commit file row. StoneSVN supplies two temporary copies. Edits to those copies stay separate from the working copy. StoneSVN removes comparisons older than 24 hours at startup. Resolve conflicts in the built-in editor.
+
+Use the file list button to show or hide the list. Drag its edge to resize it. The list starts collapsed for a single file or a narrow view. **Focus mode** hides navigation and the file list. Press Esc to restore the layout, then Esc again to return.
+
 ### Adjust diff text size
 
 Use the − / + buttons beside diff search to adjust text from 10 to 28 pixels. The size is shared by workspace previews and the comparison page, saved automatically, and retained after restarting.
@@ -217,6 +225,10 @@ Use the − / + buttons beside diff search to adjust text from 10 to 28 pixels. 
 ## Browse commit history
 
 Timeline shows 20 commits per page. Use Previous/Next, combine author/keyword/date conditions, then Query; Reset clears them.
+
+Check a revision, then Shift-click another checkbox to select the intervening rows in the displayed order. The footer counts all selected revisions and those outside the current page. Use the header checkbox to clear the selection. In branch history, a previously merged revision can be compared. **Merge selected** requires every selected revision to be eligible.
+
+Choose **Compare selected** with two revisions checked. Changing the range and applying it refreshes the list of changed paths. The list includes empty directories and property changes. Switching files keeps the applied range. Choose the working copy mode to review local changes against the base.
 
 Records show revision, author, date, and message. Hover over truncated fields for full text. Open a record for its full message and changed paths, then choose a file for the commit diff.
 
@@ -253,7 +265,7 @@ If saving succeeds but removing local edits fails, the record is retained: refre
 
 ## File and folder history
 
-Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Double-click a file revision to compare it, or open Commit Details to inspect the full commit. Choose Entire project to clear the path. For line annotations, use `svn blame`.
+Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Click a revision or message, or double-click a row, to open commit details. Check two revisions and choose **Compare selected** to see their differences. In file history, choose **Diff** for a single change. Choose Entire project to clear the path. For line annotations, use `svn blame`.
 
 ## Settings and display
 

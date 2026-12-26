@@ -6,6 +6,7 @@ mod file_filter;
 mod incoming;
 mod operations;
 mod parser;
+pub use parser::ComparisonPath;
 mod preview;
 pub mod progress;
 mod properties;

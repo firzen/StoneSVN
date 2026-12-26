@@ -129,6 +129,9 @@
                       @click.stop="viewTimeline(row.node)">{{ $t('menu.log') }}</button>
                     <button type="button" class="diff-link" :disabled="loading || workspaceStore.operationBusy"
                       @click.stop="viewDiff(row.node.entry.path)">{{ $t('common.diff') }}</button>
+                    <ExternalDiffButton v-if="!isDirectoryChange(row.node) && !row.node.entry.tree_conflicted"
+                      :workspace="workspaceStore.currentPath || ''" :path="row.node.entry.path"
+                      :disabled="loading || workspaceStore.operationBusy || workspaceStore.statusIsStale" />
                   </template>
                 </span>
               </div>
@@ -167,6 +170,8 @@
 </template>
 
 <script setup lang="ts">
+import { saveDiffSession } from '@/utils/diffSession'
+import ExternalDiffButton from '@/components/ExternalDiffButton.vue'
 import { previousCursor } from '@/utils/revision'
 import type { Revision } from '@/types'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
@@ -627,7 +632,6 @@ const doCommit = async () => {
 const viewDiff = (path: string) => {
   if (loading.value || workspaceStore.operationBusy) return
   const allFiles = allChangedFiles.value.map(f => f.path)
-  const index = allFiles.indexOf(path)
 
   sessionStorage.setItem('orca_commit_form', JSON.stringify({
     workspace: workspaceStore.currentPath,
@@ -635,12 +639,10 @@ const viewDiff = (path: string) => {
     selectedFiles: selectedFiles.value,
     commitMessage: commitMessage.value,
   }))
-  sessionStorage.setItem('orca_diff_files', JSON.stringify({
+  saveDiffSession({
     source: 'commit',
     files: allFiles,
-    current: path,
-    index: Math.max(0, index),
-  }))
+  })
 
   router.push({ name: 'diff', query: { path } })
 }
@@ -742,8 +744,8 @@ const useRecentMessage = (message: string) => {
 .scope-bar .el-button { margin-left: auto; }
 .file-table-container { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; font-size: 12px; }
 .file-table-heading { flex-shrink: 0; overflow: hidden; border-bottom: 1px solid var(--commit-border); background: var(--commit-heading); color: var(--commit-text); font-weight: 600; }
-.commit-columns { display: grid; grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 88px 180px; align-items: center; min-width: 848px; }
-.without-size .commit-columns { grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 180px; min-width: 760px; }
+.commit-columns { display: grid; grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 88px 214px; align-items: center; min-width: 848px; }
+.without-size .commit-columns { grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 214px; min-width: 760px; }
 .file-table-heading .commit-columns { height: 30px; }
 .commit-columns > [role="columnheader"], .commit-columns > [role="gridcell"] { min-width: 0; padding: 0 8px; }
 .commit-files { background: var(--el-bg-color); }

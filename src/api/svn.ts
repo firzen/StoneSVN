@@ -143,6 +143,37 @@ export async function svnRemoteInfo(path: string): Promise<SvnInfo> {
   return invokeWithConnectionPrompt<SvnInfo>('svn_remote_info', { path })
 }
 
+// Keep cancellation scoped to one navigation, including connection retries.
+async function comparisonRead<T>(command: string, args: Record<string, unknown>, signal?: AbortSignal, interactive = true) {
+  if (!signal) return invokeRepository<T>(command, args, interactive)
+  const operationId = crypto.randomUUID()
+  const cancel = () => { void invokeNative('svn_cancel_operation', { operationId }).catch(() => {}) }
+  await invokeNative('svn_begin_operation', { operationId })
+  try {
+    if (signal.aborted) throw new Error('STONE_SVN_OPERATION_CANCELLED')
+    signal.addEventListener('abort', cancel, { once: true })
+    return await invokeRepository<T>(command, { ...args, operationId }, interactive)
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    await invokeNative('svn_finish_operation', { operationId }).catch(() => {})
+  }
+}
+
+export function svnComparisonProperties(workspacePath: string, file: string, oldRev: Revision, newRev: Revision, signal?: AbortSignal) {
+  return comparisonRead<string>('svn_comparison_properties', { workspacePath, file, oldRev, newRev }, signal)
+}
+
+export interface ComparisonPath {
+  target: string
+  status: 'added' | 'deleted' | 'modified' | 'replaced'
+  directory: boolean
+  properties_only: boolean
+}
+
+export function svnComparisonPaths(workspacePath: string, scope: string, oldRev: Revision, newRev: Revision, signal?: AbortSignal) {
+  return comparisonRead<ComparisonPath[]>('svn_comparison_paths', { workspacePath, scope, oldRev, newRev }, signal)
+}
+
 export async function svnDiff(
   workspacePath: string,
   file: string,
@@ -170,10 +201,11 @@ export async function svnFilePreview(
   oldRev?: Revision,
   newRev?: Revision,
   silent = false,
+  signal?: AbortSignal,
 ): Promise<FilePreviewResult> {
   const args = { workspacePath, file, oldRev, newRev }
   const read = async () => {
-    const result = await invokeRepository<FilePreviewResult>('svn_file_preview', args, !silent)
+    const result = await comparisonRead<FilePreviewResult>('svn_file_preview', args, signal, !silent)
     return { ...result, compare_old: oldRev, compare_new: newRev }
   }
   if (isGitRepository(workspacePath) || typeof oldRev !== 'number' ||
@@ -185,6 +217,15 @@ export async function svnFilePreview(
     // A failed background read must still allow the normal connection prompt.
     if (cached.silent && !silent) return cached.request.catch(() => svnFilePreview(workspacePath, file, oldRev, newRev))
     return cached.request
+  }
+  // Never lend a cancellable request to another navigation.
+  if (signal) {
+    const value = await read()
+    if (value.diff.length <= 1_000_000) {
+      if (historicalPreviews.size >= 8) historicalPreviews.delete(historicalPreviews.keys().next().value!)
+      historicalPreviews.set(key, { request: Promise.resolve(value), silent })
+    }
+    return value
   }
   const request = read()
   if (historicalPreviews.size >= 8) historicalPreviews.delete(historicalPreviews.keys().next().value!)
@@ -363,6 +404,29 @@ export async function workspaceIgnored(path: string): Promise<string[]> {
   return invoke('workspace_ignored', { path })
 }
 
-export function svnCompareContents(workspacePath: string, file: string, oldRev?: Revision, newRev?: Revision) {
-  return invokeWithConnectionPrompt<{ original: string; modified: string }>('svn_compare_contents', { workspacePath, file, oldRev, newRev })
+type CompareContents = { original: string; modified: string }
+const historicalContents = new Map<string, CompareContents>()
+const pendingComparisons = new WeakMap<AbortSignal, Map<string, Promise<CompareContents>>>()
+const sharedReads = new Map<string, Promise<CompareContents>>()
+export function svnCompareContents(workspacePath: string, file: string, oldRev?: Revision, newRev?: Revision, signal?: AbortSignal) {
+  const args = { workspacePath, file, oldRev, newRev }
+  const key = JSON.stringify(args)
+  const cached = historicalContents.get(key)
+  if (cached) return Promise.resolve(cached)
+  // Only share pending work within the same cancellation scope.
+  const reads = signal ? pendingComparisons.get(signal) ?? new Map<string, Promise<CompareContents>>() : sharedReads
+  if (signal) pendingComparisons.set(signal, reads)
+  const pending = reads.get(key)
+  if (pending) return pending
+  const request = comparisonRead<CompareContents>('svn_compare_contents', args, signal)
+    .then(pair => {
+      if (!isGitRepository(workspacePath) && typeof oldRev === 'number' && file.includes('://') && /@\d+$/.test(file)
+          && (newRev === undefined || typeof newRev === 'number') && pair.original.length + pair.modified.length <= 2_000_000) {
+        if (historicalContents.size >= 4) historicalContents.delete(historicalContents.keys().next().value!)
+        historicalContents.set(key, pair)
+      }
+      return pair
+    }).finally(() => reads.delete(key))
+  reads.set(key, request)
+  return request
 }

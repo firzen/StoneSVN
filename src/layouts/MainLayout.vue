@@ -1113,4 +1113,9 @@ onUnmounted(() => {
   .route-content :deep(.empty-state) { padding: var(--app-spacing-xl) var(--app-spacing-lg); }
   .route-content :deep(.empty-actions) { flex-wrap: wrap; }
 }
+
+.fork-shell:has(.diff-focused) { grid-template-rows: minmax(0, 1fr); }
+.fork-shell:has(.diff-focused) :is(.fork-toolbar, .shell-sidebar, .route-header, .fork-status) { display: none; }
+.fork-shell:has(.diff-focused) .fork-content { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.fork-shell:has(.diff-focused) .route-workbench { grid-template-rows: auto minmax(0, 1fr); margin: 0; }
 </style>

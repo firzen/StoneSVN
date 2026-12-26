@@ -157,7 +157,10 @@ async fn execute_svn_with_configurations(
                 || arg.starts_with("-r")
                 || arg.starts_with("--revision=")
         })
-        && ssl_compat::explicit_urls(args).is_empty();
+        && ssl_compat::explicit_urls(args).is_empty()
+        // Repository-relative targets contact the working copy's server even
+        // without -r. Let the normal origin lookup apply its connection policy.
+        && !args.iter().skip_while(|arg| **arg != "--").any(|arg| arg.starts_with("^/"));
     let local_status = args.first() == Some(&"status") && !remote_status;
     let local_working_diff = matches!(args, ["diff", "--", target] if !target.contains("://"));
     let local_only = local_working_diff
@@ -748,6 +751,7 @@ done
             for args in [
                 vec!["checkout", "https://legacy.example:8443/svn/repo", "wc"],
                 vec!["log", "--xml"],
+                vec!["info", "--xml", "--", "^/branches/feature"],
                 vec!["status", "--xml", "--show-updates", "--", "."],
                 vec!["status", "-u", "--", "."],
             ] {

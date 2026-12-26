@@ -18,7 +18,7 @@ test('unified preview skips full reads and switching files discards late split r
     '@/composables/useSettings': { useSettings: () => ({ settings: { diffView: 'unified' } }) },
     '@/api/svn': { svnCompareContents: (...args) => new Promise(resolve => calls.push({ args, resolve })) },
   }
-  const context = { exports: {}, defineProps: () => props, defineEmits: () => () => {}, require: name => mocks[name] }
+  const context = { exports: {}, defineExpose() {}, defineProps: () => props, defineEmits: () => () => {}, require: name => mocks[name] }
   const script = fs.readFileSync('src/components/FilePreview.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const code = ts.transpileModule(script + '\nexports.state = { view, contents }', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -29,7 +29,7 @@ test('unified preview skips full reads and switching files discards late split r
   assert.equal(calls.length, 0)
   view.value = 'split'
   await vue.nextTick()
-  assert.deepEqual(calls[0].args, ['/wc', props.result.source_path, 6, 7])
+  assert.deepEqual(calls[0].args, ['/wc', props.result.source_path, 6, 7, undefined])
   props.result = { preview_kind: 'text', path: 'b.php' }
   await vue.nextTick()
   calls[1].resolve({ original: 'b', modified: 'B' })

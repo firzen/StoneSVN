@@ -9,6 +9,7 @@
       <button class="copy-button" :title="t('diff.copyAll')" :aria-label="t('diff.copyAll')" @click="copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h2"/></svg></button>
     </div>
     <div class="version-headings" :style="split ? { gridTemplateColumns: `minmax(0, ${ratio}%) 44px minmax(0, 1fr) 10px` } : undefined"><span>{{ t('diff.oldRevision') }} <b>{{ originalLabel }}</b></span><i v-if="split"></i><span>{{ t('diff.newRevision') }} <b>{{ modifiedLabel }}</b></span></div>
+    <div v-if="preparing" role="status">{{ t('diff.preparing') }}</div>
     <div class="panes" :class="{ split }" :style="{ '--ratio': `${ratio}%` }">
       <template v-for="side in sides" :key="side">
         <VirtualViewport :ref="value => setViewport(side, value)" :window-step="12" :item-count="displayRows.length" :row-height="rowHeight" :content-width="widths[side]" class="text-lines" :style="{ fontSize: `${settings.diffFontSize}px` }" @scroll="sync(side)">
@@ -30,12 +31,13 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, shallowRef, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import DiffConnectors from './DiffConnectors.vue'
 import VirtualViewport from './VirtualViewport.vue'
-import { compareRows, unifiedRows, changedRange, syntaxReader, highlightParts, matchIndex, type CompareRow, type CompareBlock } from '@/utils/textCompare'
+import { indexedRows, type RowIndex } from '@/utils/rowIndex'
+import { measureRows, compareRows, unifiedRows, changedRange, syntaxReader, highlightParts, matchIndex, type CompareRow, type CompareBlock } from '@/utils/textCompare'
 import { diffStats } from '@/utils/diffDocument'
 import { writeClipboardText } from '@/utils/clipboard'
 import { useSettings } from '@/composables/useSettings'
@@ -45,35 +47,59 @@ const { t } = useI18n(), { settings, updateSettings } = useSettings()
 type Side = 'left' | 'right' | 'unified'
 const viewports: Partial<Record<Side, InstanceType<typeof VirtualViewport>>> = {}
 function setViewport(side: Side, value: Element | ComponentPublicInstance | null) { viewports[side] = value as InstanceType<typeof VirtualViewport> | undefined }
-const rows = computed(() => compareRows(props.original, props.modified, props.diff))
+const indexed = shallowRef<RowIndex>()
+const preparing = ref(false)
+let worker: Worker | undefined
+function stopWorker() {
+  worker?.terminate()
+  worker = undefined
+}
+function startWorker(type: 'index' | 'search') {
+  const { split, original, modified, diff, file } = props
+  const task = new Worker(new URL('../workers/compare.worker.ts', import.meta.url), { type: 'module' })
+  worker = task
+  task.onerror = () => {
+    if (worker === task) fallback()
+  }
+  task.onmessage = ({ data }) => {
+    if (worker !== task) return
+    if (data.type === 'match') {
+      if (data.id === searchId) showMatch(data.match)
+    } else {
+      indexed.value = data.index
+      preparing.value = false
+      // Release full strings and row objects. Only keep search state while searching.
+      stopWorker()
+    }
+  }
+  task.postMessage({ type, input: { split, original: split ? original : '', modified: split ? modified : '', diff, file } })
+}
+function fallback() {
+  stopWorker()
+  indexed.value = undefined
+  preparing.value = false
+}
+watch(() => [props.split, props.original, props.modified, props.diff, props.file], (_, __, cleanup) => {
+  indexed.value = undefined
+  preparing.value = false
+  if ((props.split ? props.original.length + props.modified.length : 0) + props.diff.length < 512_000) return
+  cleanup(stopWorker)
+  preparing.value = true
+  try { startWorker('index') } catch { fallback() }
+}, { immediate: true })
+const rows = computed(() => {
+  if (preparing.value || indexed.value) return []
+  return props.split ? compareRows(props.original, props.modified, props.diff) : unifiedRows(props.diff)
+})
 const rowHeight = computed(() => Math.ceil(settings.diffFontSize * 1.5) + 6)
 const sides = computed<Side[]>(() => props.split ? ['left', 'right'] : ['unified'])
 const ratio = ref(50), top = ref(0), query = ref(''), noMatch = ref(false), searchInput = ref<HTMLInputElement>()
 let activeBlock = -1, activeMatch = -1
-const unified = computed(() => unifiedRows(props.diff))
-const displayRows = computed(() => props.split ? rows.value : unified.value)
+const displayRows = computed(() => indexed.value
+  ? indexedRows(indexed.value, props.original, props.modified, props.diff)
+  : rows.value)
 
-function columnsIn(line: string | undefined) {
-  if (!line) return 0
-  let width = line.length
-  for (let i = line.indexOf('\t'); i !== -1; i = line.indexOf('\t', i + 1)) width += 7
-  return width
-}
-const layout = computed(() => {
-  let left = 0, right = 0
-  const result: CompareBlock[] = []
-  displayRows.value.forEach((row, i) => {
-    const width = columnsIn(row.left)
-    left = Math.max(left, width)
-    right = Math.max(right, row.left === row.right ? width : columnsIn(row.right))
-    if (row.block === undefined) return
-    let block = result[result.length - 1]
-    if (!block || block.index !== row.block) { block = { index: row.block, start: i, end: i, oldCount: 0, newCount: 0, kind: row.kind }; result.push(block) }
-    if (block.kind !== row.kind) block.kind = 'changed'
-    block.end = i + 1; block.oldCount += Number(row.left !== undefined); block.newCount += Number(row.right !== undefined)
-  })
-  return { blocks: result, left, right }
-})
+const layout = computed(() => indexed.value?.layout ?? measureRows(rows.value))
 const blocks = computed(() => layout.value.blocks)
 // Limit overlapping overview buttons. Keyboard navigation still visits every block.
 const overviewBlocks = computed(() => {
@@ -90,7 +116,11 @@ const overviewBlocks = computed(() => {
 })
 // Read inside the connector component so scrolling never invalidates the whole reader.
 const readScrollTop = () => top.value
-const oldSyntax = computed(() => syntaxReader(props.split ? props.original : unified.value, props.file, 'left')), newSyntax = computed(() => syntaxReader(props.split ? props.modified : unified.value, props.file))
+function reader(side: 'left' | 'right') {
+  if (indexed.value) return syntaxReader('', props.file, side, indexed.value[side])
+  return syntaxReader(props.split ? (side === 'left' ? props.original : props.modified) : rows.value, props.file, side)
+}
+const oldSyntax = computed(() => reader('left')), newSyntax = computed(() => reader('right'))
 const widths = computed(() => {
   const { left, right } = layout.value
   const unit = settings.diffFontSize
@@ -135,10 +165,22 @@ function reveal(index: number) {
   if (row !== undefined) scroll(row)
 }
 function navigate(direction: number) { if (blocks.value.length) reveal(activeBlock < 0 ? (direction > 0 ? 0 : blocks.value.length - 1) : (activeBlock + direction + blocks.value.length) % blocks.value.length) }
-const matchingRows = computed(() => matchIndex(displayRows.value, query.value))
+let searchId = 0
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+const matchingRows = computed(() => matchIndex(rows.value, query.value))
 function find(direction: number) {
-  if (!query.value) return
-  const match = matchingRows.value(activeMatch, direction)
+  clearTimeout(searchTimer)
+  if (!query.value || preparing.value) return
+  if (indexed.value && !worker) {
+    try { startWorker('search') } catch { fallback() }
+  }
+  if (worker) {
+    worker.postMessage({ type: 'find', id: ++searchId, query: query.value, active: activeMatch, direction })
+    return
+  }
+  showMatch(matchingRows.value(activeMatch, direction))
+}
+function showMatch(match?: { index: number; row: number }) {
   noMatch.value = !match
   if (!match) return
   activeMatch = match.index
@@ -183,13 +225,33 @@ function startResize(event: PointerEvent) {
   handle.addEventListener('pointermove', move)
   handle.addEventListener('lostpointercapture', stopResize)
 }
-watch(query, () => { activeMatch = -1; noMatch.value = false; find(1) })
+watch([query, displayRows], () => {
+  searchId++
+  clearTimeout(searchTimer)
+  activeMatch = -1
+  noMatch.value = false
+  if (!query.value && indexed.value) stopWorker()
+  if (query.value && !preparing.value) searchTimer = setTimeout(() => find(1), 150)
+})
 watch(() => props.diff, () => { emit('stats', diffStats(props.diff)); activeBlock = -1 }, { immediate: true })
-watch(displayRows, async (current, previous) => { const row = previous?.[Math.floor(top.value / rowHeight.value)]; await nextTick(); if (row?.block !== undefined) reveal(row.block); else if (row) { const index = current.findIndex(r => r.old === row.old && r.new === row.new); if (index >= 0) scroll(index) } })
-onBeforeUnmount(() => { stopResize?.() })
+let anchor: CompareRow | undefined
+watch(displayRows, async (current, previous) => {
+  const offset = Math.floor(top.value / rowHeight.value)
+  anchor = previous?.slice(offset, offset + 1)[0] ?? anchor
+  if (preparing.value || !anchor) return
+  const row = anchor
+  anchor = undefined
+  await nextTick()
+  if (row.block !== undefined) reveal(row.block)
+  else {
+    const index = Array.isArray(current) ? current.findIndex(r => r.old === row.old && r.new === row.new) : current.locate(row)
+    if (index >= 0) scroll(index)
+  }
+})
+onBeforeUnmount(() => { clearTimeout(searchTimer); stopResize?.() })
 </script>
 <style scoped>
-.text-compare { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; background:var(--app-color-diff-canvas); }
+.text-compare { container-type:inline-size; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; background:var(--app-color-diff-canvas); }
 .versions { display:flex; justify-content:space-between; padding:8px 12px; background:var(--md-sys-color-surface-container-low); font-size:12px; }
 .reader-tools { display:flex; flex-wrap:wrap; flex-shrink:0; align-items:center; gap:5px; padding:5px 8px; border-block:1px solid var(--md-sys-color-outline-variant); }
 .reader-tools input { flex:1; max-width:320px; min-width:50px; padding:5px 8px; background:var(--md-sys-color-surface-container-lowest); border:1px solid var(--md-sys-color-outline-variant); border-radius:var(--app-radius-sm); color:var(--md-sys-color-on-surface); }
@@ -231,5 +293,12 @@ code { padding-inline:8px; font:inherit; tab-size:8; color:var(--md-sys-color-on
 .version-headings { display:grid; grid-template-columns:1fr 1fr; flex-shrink:0; border-bottom:1px solid var(--md-sys-color-outline-variant); background:var(--md-sys-color-surface-container-low); }
 .version-headings span { padding:7px 12px; font-size:11px; color:var(--md-sys-color-on-surface-variant); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .version-headings b { margin-left:6px; font-weight:500; color:var(--md-sys-color-on-surface); }
-@media (max-width:600px) { .toolbar-space { display:none; } .search-group { flex:1; min-width:120px; } .search-group input { width:60px; min-width:30px; } }
+@container (max-width: 660px) {
+  .reader-tools { gap:4px; padding:4px 6px; min-height:38px; }
+  .toolbar-space { display:none; }
+  .search-group { flex:1; min-width:110px; }
+  .search-group input { width:0; min-width:28px; }
+  .font-controls { padding:0 2px; }
+  .no-match { max-width:60px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+}
 </style>

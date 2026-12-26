@@ -4,6 +4,73 @@ use quick_xml::Reader;
 
 use super::executor::SvnError;
 
+#[derive(Debug, serde::Serialize)]
+pub struct ComparisonPath {
+    pub target: String,
+    pub status: &'static str,
+    pub directory: bool,
+    pub properties_only: bool,
+}
+
+pub(super) fn comparison_paths(
+    xml: &str,
+    old: u64,
+    new: u64,
+) -> Result<Vec<ComparisonPath>, SvnError> {
+    let mut reader = Reader::from_str(xml);
+    let mut paths = Vec::new();
+    let mut directories = Vec::new();
+    loop {
+        match reader
+            .read_event()
+            .map_err(|e| SvnError::ParseError(e.to_string()))?
+        {
+            Event::Start(tag) if tag.name().as_ref() == b"path" => {
+                let mut status = "modified";
+                let mut directory = false;
+                let mut properties = false;
+                for attr in tag.attributes() {
+                    let attr = attr.map_err(|e| SvnError::ParseError(e.to_string()))?;
+                    match attr.key.as_ref() {
+                        b"item" => {
+                            status = match attr.value.as_ref() {
+                                b"added" => "added",
+                                b"deleted" => "deleted",
+                                b"none" => "none",
+                                _ => "modified",
+                            }
+                        }
+                        b"kind" => directory = attr.value.as_ref() == b"dir",
+                        b"props" => properties = attr.value.as_ref() == b"modified",
+                        _ => {}
+                    }
+                }
+                let text = reader
+                    .read_text(tag.name())
+                    .map_err(|e| SvnError::ParseError(e.to_string()))?;
+                let url = quick_xml::escape::unescape(&text)
+                    .map_err(|e| SvnError::ParseError(e.to_string()))?;
+                let peg = if status == "deleted" { old } else { new };
+                let entry = ComparisonPath {
+                    target: format!("{url}@{peg}"),
+                    status: if status == "none" { "modified" } else { status },
+                    directory,
+                    properties_only: properties && status == "none",
+                };
+                if directory {
+                    directories.push(entry);
+                } else {
+                    paths.push(entry);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    paths.extend(directories);
+    Ok(paths)
+}
+
 pub fn parse_status_xml(xml: &str) -> Result<Vec<SvnStatus>, SvnError> {
     let mut statuses = Vec::new();
     let mut reader = Reader::from_str(xml);

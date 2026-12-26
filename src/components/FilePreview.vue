@@ -28,7 +28,7 @@ const DiffViewer = defineAsyncComponent(() => import('./DiffViewer.vue'))
 import { openWorkspaceFile, svnCompareContents } from '@/api/svn'
 import type { FilePreviewResult } from '@/types'
 
-const props = defineProps<{ result: FilePreviewResult; workspacePath: string; compact?: boolean }>()
+const props = defineProps<{ result: FilePreviewResult; workspacePath: string; compact?: boolean; signal?: AbortSignal }>()
 const emit = defineEmits<{ stats: [stats: { added: number; removed: number }] }>()
 const { t } = useI18n()
 const { settings } = useSettings()
@@ -37,6 +37,7 @@ const view = ref(settings.diffView)
 watch(() => settings.diffView, value => { view.value = value })
 const contents = ref<{ original: string; modified: string } | null>(null)
 const contentsLoading = ref(false), contentsError = ref('')
+defineExpose({ contents })
 let generation = 0
 async function loadContents() {
   const id = ++generation
@@ -44,7 +45,7 @@ async function loadContents() {
   const result = props.result
   try {
     const value = await svnCompareContents(props.workspacePath, result.source_path || result.path,
-      result.compare_old, result.compare_new)
+      result.compare_old, result.compare_new, props.signal)
     if (id === generation) contents.value = value
   } catch (error) { if (id === generation) contentsError.value = String(error) }
   finally { if (id === generation) contentsLoading.value = false }

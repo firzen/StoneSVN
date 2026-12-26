@@ -182,6 +182,8 @@
                   :directory="diffResult.preview_kind === 'directory'" />
               </el-tag>
               <div v-if="diffResult?.preview_kind === 'text'" class="diff-stats">
+                <ExternalDiffButton :workspace="workspaceStore.currentPath || ''" :path="diffResult.path" text-preview
+                  :disabled="workspaceStore.operationBusy" />
                 <el-tag type="success" size="small">+{{ diffStats.added }}</el-tag>
                 <el-tag type="danger" size="small">-{{ diffStats.removed }}</el-tag>
               </div>
@@ -199,6 +201,7 @@
 </template>
 
 <script setup lang="ts">
+import ExternalDiffButton from '@/components/ExternalDiffButton.vue'
 import ConflictPreview from '@/components/ConflictPreview.vue'
 import RevertImpactTree from '@/components/RevertImpactTree.vue'
 import SvnConflictActions from '@/components/SvnConflictActions.vue'

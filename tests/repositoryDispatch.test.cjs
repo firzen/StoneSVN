@@ -3,9 +3,9 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), ts = require('typescript'), vm = require('node:vm')
 function harness(preview = () => ({ diff: "patch" })) {
   const calls = []
-  const native = async (command, args) => { calls.push({ command, args }); if (command === 'svn_file_preview') return preview(args); return command === 'git_configure' ? '/git/bin/git' : { success: true } }
+  const native = async (command, args) => { calls.push({ command, args }); if (command === 'svn_file_preview' || command === 'svn_compare_contents') return preview(args); return command === 'git_configure' ? '/git/bin/git' : { success: true } }
   const mocks = { '@tauri-apps/api/core': { invoke: native }, './connection': { invokeWithConnectionPrompt: native } }
-  const context = { exports: {}, localStorage: { getItem: () => '' }, require: name => mocks[name] }
+  const context = { crypto: require("node:crypto"), exports: {}, localStorage: { getItem: () => '' }, require: name => mocks[name] }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/api/svn.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, context)
   return { api: context.exports, calls }
 }
@@ -58,4 +58,31 @@ test('failed silent previews retry on open and oversized patches are released', 
   assert.equal((await opened).compare_new, 7)
   await api.svnFilePreview('/wc', file, 6, 7)
   assert.equal(attempts, 3)
+})
+
+test('historical contents are bounded and working files are read again', async () => {
+  const { api, calls } = harness(() => ({ original: 'one', modified: 'two' }))
+  const read = i => api.svnCompareContents('/wc', 'https://example.org/file@' + i, 1, i)
+  await read(2)
+  await read(2)
+  assert.equal(calls.length, 1)
+  for (let i = 3; i <= 6; i++) await read(i)
+  await read(2)
+  assert.equal(calls.length, 6)
+  await api.svnCompareContents('/wc', 'file')
+  await api.svnCompareContents('/wc', 'file')
+  assert.equal(calls.length, 8)
+})
+
+test('cancellation and cleanup use the same operation as the pending preview', async () => {
+  let finish
+  const { api, calls } = harness(() => new Promise(resolve => { finish = resolve }))
+  const controller = new AbortController()
+  const pending = api.svnFilePreview('/wc', 'file', undefined, undefined, false, controller.signal)
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort()
+  finish({ diff: '' })
+  await pending
+  assert.deepEqual(calls.map(c => c.command), ['svn_begin_operation', 'svn_file_preview', 'svn_cancel_operation', 'svn_finish_operation'])
+  assert.equal(new Set(calls.map(c => c.args.operationId)).size, 1)
 })

@@ -811,6 +811,97 @@ pub async fn blame(workspace: &str, file: &str) -> Result<Vec<BlameLine>, SvnErr
     parse_blame_text(&output)
 }
 
+pub async fn comparison_properties(
+    workspace: &str,
+    file: &str,
+    old: u64,
+    new: u64,
+) -> Result<String, SvnError> {
+    let target = normalize_workspace_diff_file(workspace, file)?;
+    let range = format!("{old}:{new}");
+    execute_svn(
+        &[
+            "diff",
+            "--properties-only",
+            "--depth",
+            "empty",
+            "-r",
+            &range,
+            "--",
+            &normalize_svn_target(&target),
+        ],
+        Some(workspace),
+    )
+    .await
+}
+
+// A switch or relocation changes the working copy database. Cache only when
+// we can identify that database, and bound both the lifetime and entry count.
+async fn comparison_url(workspace: &str, scope: &str) -> Result<String, SvnError> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant, SystemTime};
+    struct Entry {
+        workspace: String,
+        scope: String,
+        modified: SystemTime,
+        created: Instant,
+        url: String,
+    }
+    static URLS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+    let modified = Path::new(workspace)
+        .ancestors()
+        .find_map(|dir| fs::metadata(dir.join(".svn/wc.db")).ok()?.modified().ok());
+    if let (Some(stamp), Ok(mut cache)) = (modified, URLS.lock()) {
+        cache.retain(|entry| entry.created.elapsed() < Duration::from_secs(60));
+        if let Some(entry) = cache
+            .iter()
+            .find(|e| e.workspace == workspace && e.scope == scope && e.modified == stamp)
+        {
+            return Ok(entry.url.clone());
+        }
+    }
+    let target = normalize_svn_target(scope);
+    let xml = execute_svn(&["info", "--xml", "--", &target], Some(workspace)).await?;
+    let url = parse_info_xml(&xml)?.url;
+    if let (Some(modified), Ok(mut cache)) = (modified, URLS.lock()) {
+        if cache.len() >= 32 {
+            cache.remove(0);
+        }
+        cache.push(Entry {
+            workspace: workspace.into(),
+            scope: scope.into(),
+            modified,
+            created: Instant::now(),
+            url: url.clone(),
+        });
+    }
+    Ok(url)
+}
+
+pub async fn comparison_paths(
+    workspace: &str,
+    scope: &str,
+    old: u64,
+    new: u64,
+) -> Result<Vec<super::ComparisonPath>, SvnError> {
+    if scope.starts_with("^/") {
+        super::merge::validate_source(scope)?;
+    } else if scope != "." {
+        validate_scoped_target(workspace, scope)?;
+    }
+    // Resolve the scope once so the summary contains repository URLs even for
+    // paths deleted from the working copy or located on another branch.
+    let url = comparison_url(workspace, scope).await?;
+    let range = format!("{old}:{new}");
+    let target = format!("{url}@{new}");
+    let xml = execute_svn(
+        &["diff", "--summarize", "--xml", "-r", &range, "--", &target],
+        Some(workspace),
+    )
+    .await?;
+    super::parser::comparison_paths(&xml, old, new)
+}
+
 pub async fn diff(
     workspace: &str,
     file: &str,

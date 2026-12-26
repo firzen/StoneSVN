@@ -1,35 +1,33 @@
 <template>
-  <div class="diff-view compact-workbench">
+  <div ref="workbench" class="diff-view compact-workbench" :class="{ 'diff-focused': focused }">
     <el-card class="diff-card">
       <template #header>
         <div class="card-header">
-          <span class="view-title">
+          <div v-if="fileList.length && !currentHasConflict" class="file-title" :title="currentPath">
+            <FileTypeIcon :path="currentPath" :directory="activeEntry?.directory || diffResult?.preview_kind === 'directory'" />
+            <span v-if="fileTitle.directory" class="file-directory">{{ fileTitle.directory }}</span>
+            <strong>{{ fileTitle.name }}</strong>
+            <span v-if="activeEntry" class="change-label" :class="activeEntry.status">{{ t('status.' + activeEntry.status) }}</span>
+            <OpenWorkspaceFileButton v-if="diffResult?.can_open" :workspace-path="workspaceStore.currentPath || ''"
+              :file="diffResult.path" :directory="diffResult.preview_kind === 'directory'" />
+          </div>
+          <span v-else class="view-title">
             <el-icon><Connection /></el-icon>
             {{ $t(currentHasConflict ? 'conflicts.title' : 'diff.title') }}
           </span>
-          <div class="header-actions">
+          <div class="header-actions" :class="{ navigating: fileList.length }">
+            <el-button v-if="fileList.length > 1 && !focused" size="small" :aria-expanded="showFiles"
+              :title="t('diff.fileList')" :aria-label="t('diff.fileList')" @click="toggleFiles">
+              <span class="material-symbols-rounded app-material-icon" aria-hidden="true">left_panel_open</span>
+            </el-button>
             <template v-if="fileList.length > 0">
-              <el-button-group class="nav-group">
-                <el-button
-                  size="small"
-                  @click="goToPrevFile"
-                  :disabled="currentFileIndex <= 0"
-                >
-                  <el-icon><ArrowLeft /></el-icon>
-                  {{ $t('diff.previous') }}
-                </el-button>
-                <el-button
-                  size="small"
-                  @click="goToNextFile"
-                  :disabled="currentFileIndex >= fileList.length - 1"
-                >
-                  {{ $t('diff.next') }}
-                  <el-icon><ArrowRight /></el-icon>
-                </el-button>
-              </el-button-group>
-              <el-tag type="info" effect="plain" size="small">
-                {{ currentFileIndex + 1 }} / {{ fileList.length }}
-              </el-tag>
+              <div v-if="fileList.length > 1" class="nav-group">
+                <el-button size="small" text :title="t('diff.previous')" :aria-label="t('diff.previous')"
+                  :disabled="currentFileIndex <= 0" @click="goToPrevFile"><el-icon><ArrowLeft /></el-icon></el-button>
+                <span>{{ currentFileIndex + 1 }} / {{ fileList.length }}</span>
+                <el-button size="small" text :title="t('diff.next')" :aria-label="t('diff.next')"
+                  :disabled="currentFileIndex >= fileList.length - 1" @click="goToNextFile"><el-icon><ArrowRight /></el-icon></el-button>
+              </div>
               <el-button size="small" @click="goBack">
                 <el-icon><Back /></el-icon>
                 {{ $t(diffSource === 'commit' ? 'diff.backToCommit' : 'common.back') }}
@@ -45,17 +43,20 @@
                 <template #prefix><FileTypeIcon :path="currentPath" :directory="!!fileStatusMap.get(currentPath)?.directory || (diffResult?.path === currentPath && diffResult?.preview_kind === 'directory')" /></template>
               </el-input>
               <el-button size="small" @click="browseFile">{{ $t('common.browse') }}</el-button>
-              <el-button size="small" @click="loadDiff" :loading="loading" type="primary">
+              <el-button size="small" @click="applyComparison" :loading="loading" type="primary">
                 <el-icon><Connection /></el-icon>
                 {{ $t('diff.compare') }}
               </el-button>
             </template>
+            <el-button size="small" :aria-pressed="focused" :title="focusLabel" :aria-label="focusLabel" @click="focused = !focused">
+              <span class="material-symbols-rounded app-material-icon" aria-hidden="true">{{ focused ? 'fullscreen_exit' : 'fullscreen' }}</span>
+            </el-button>
           </div>
         </div>
       </template>
 
       <div class="diff-body">
-        <div v-if="fileList.length > 0" class="file-sidebar">
+        <div v-if="showFiles" class="file-sidebar" :style="{ flexBasis: sidebarWidth + 'px' }">
           <div class="sidebar-header">
             <span class="sidebar-title">{{ $t('diff.fileList') }}</span>
             <span class="sidebar-count">{{ fileList.length }}</span>
@@ -73,32 +74,51 @@
                 @click="switchToFile(start + idx)"
               >
                 <span
+                  v-if="!entries[start + idx] || diffType === 'working'"
                   class="file-status-dot"
-                  :class="'dot-' + (fileStatusMap.get(file)?.status_code || 'modified')"
+                  :class="'dot-' + (fileStatusMap.get(workingPath(file))?.status_code || 'modified')"
                 ></span>
+                <span v-else class="change-label" :class="entries[start + idx].status">
+                  {{ t('status.' + entries[start + idx].status) }}
+                </span>
                 <span class="file-name" :title="file">{{ fileDisplayNames[start + idx] || file }}</span>
               </button>
             </template>
           </VirtualViewport>
+          <div class="file-resizer" role="separator" aria-orientation="vertical" tabindex="0"
+            :aria-label="t('diff.fileList')" :aria-valuemin="160" :aria-valuemax="maxWidth" :aria-valuenow="sidebarWidth"
+            @pointerdown="startResize" @keydown.left.prevent="resizeSidebar(sidebarWidth - 8)"
+            @keydown.right.prevent="resizeSidebar(sidebarWidth + 8)" />
         </div>
 
         <div class="diff-main">
           <div v-if="!currentHasConflict" class="diff-options">
             <el-radio-group size="small" v-model="diffType" class="mode-switch" @change="handleDiffTypeChange">
-              <el-radio-button label="working">{{ $t('diff.workingCopy') }}</el-radio-button>
-              <el-radio-button label="revision">{{ $t('diff.betweenRevisions') }}</el-radio-button>
-              <el-radio-button v-if="changeRev" label="change">
-                {{ workspaceStore.repositoryKind === 'git' ? `${$t('git.commitId')} ${String(changeRev).slice(0, 12)}` : $t('diff.changeRevision', { revision: changeRev }) }}
-              </el-radio-button>
+              <el-radio-button v-for="mode in modes" :key="mode.value" :label="mode.value">{{ mode.label }}</el-radio-button>
             </el-radio-group>
+            <el-select v-model="diffType" class="mode-select" size="small" :aria-label="t('diff.title')" @change="handleDiffTypeChange">
+              <el-option v-for="mode in modes" :key="mode.value" :value="mode.value" :label="mode.label" />
+            </el-select>
 
+            <div v-if="diffResult && !loading" class="diff-stats">
+              <OpenWorkspaceFileButton v-if="!fileList.length && diffResult.can_open"
+                :workspace-path="workspaceStore.currentPath || ''" :file="diffResult.path"
+                :directory="diffResult.preview_kind === 'directory'" />
+              <template v-if="diffResult.preview_kind === 'text'">
+                <span class="added">+{{ diffStats.added }}</span>
+                <span class="removed">−{{ diffStats.removed }}</span>
+                <el-button size="small" :loading="openingExternal" :title="t('diff.snapshotHint')" @click="openExternal">
+                  {{ settings.diffTool === 'custom' ? t('diff.openExternal') : t('openIn.vscode') }}
+                </el-button>
+              </template>
+            </div>
             <div v-if="diffType === 'revision'" class="revision-inputs">
               <el-input
                 v-model="oldRev"
                 :type="workspaceStore.repositoryKind === 'git' ? 'text' : 'number'"
                 :min="0"
                 :placeholder="$t('diff.oldRevision')"
-                class="rev-input"
+                size="small" class="rev-input"
               />
               <span class="rev-separator">→</span>
               <el-input
@@ -106,12 +126,17 @@
                 :type="workspaceStore.repositoryKind === 'git' ? 'text' : 'number'"
                 :min="0"
                 :placeholder="$t('diff.newRevision')"
-                class="rev-input"
+                size="small" class="rev-input"
               />
+              <el-button v-if="fileList.length" size="small" :loading="loading" @click="applyComparison">{{ t('diff.compare') }}</el-button>
             </div>
           </div>
 
-          <ConflictInspector v-if="currentHasConflict" :repository-kind="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" :workspace="workspaceStore.currentPath!" :file="currentPath" :diff="diffResult?.diff || ''" @mutated="loadDiff" />
+          <ConflictInspector v-if="currentHasConflict" :repository-kind="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" :workspace="workspaceStore.currentPath!" :file="workingPath(currentPath)" :diff="diffResult?.diff || ''" @mutated="loadDiff" />
+          <div v-else-if="metadata && !loading" class="metadata-diff">
+            <strong>{{ metadata.label }}</strong>
+            <pre v-if="metadata.patch">{{ metadata.patch }}</pre>
+          </div>
           <div v-else-if="!diffResult && !loading" class="empty-diff">
             <el-empty :description="$t('diff.selectFileAndCompare')">
               <template #image>
@@ -125,32 +150,7 @@
           </div>
 
           <div v-else class="diff-content">
-            <div class="diff-header">
-              <div class="diff-tags">
-                <el-tag class="path-tag" type="primary">
-                  <FileTypeIcon :path="diffResult?.path || currentPath" :directory="diffResult?.preview_kind === 'directory'" />
-                  <span class="path-label" :title="diffResult?.path">{{ $t('diff.file') }}：{{ diffResult?.path }}</span>
-                  <OpenWorkspaceFileButton v-if="diffResult?.can_open"
-                    :workspace-path="workspaceStore.currentPath || ''" :file="diffResult.path"
-                    :directory="diffResult.preview_kind === 'directory'" />
-                </el-tag>
-                <el-tag v-if="diffResult?.old_revision && diffResult?.new_revision" type="info">
-                  {{ $t('common.version') }}：{{ diffResult?.old_revision }} → {{ diffResult?.new_revision }}
-                </el-tag>
-              </div>
-              <div v-if="diffResult?.preview_kind === 'text'" class="diff-stats">
-                <el-tag type="success" effect="plain" class="stat-tag">
-                  <el-icon><Plus /></el-icon>
-                  {{ diffStats.added }}
-                </el-tag>
-                <el-tag type="danger" effect="plain" class="stat-tag">
-                  <el-icon><Minus /></el-icon>
-                  {{ diffStats.removed }}
-                </el-tag>
-              </div>
-            </div>
-
-            <FilePreview v-if="diffResult" :result="diffResult" :workspace-path="workspaceStore.currentPath || ''" @stats="diffStats = $event" />
+            <FilePreview ref="preview" :signal="navigation.signal" v-if="diffResult" :result="diffResult" :workspace-path="workspaceStore.currentPath || ''" @stats="diffStats = $event" />
           </div>
         </div>
       </div>
@@ -159,13 +159,16 @@
 </template>
 
 <script setup lang="ts">
+import { saveDiffSession, clearDiffSession, readDiffSession } from '@/utils/diffSession'
 import { parseRevision } from '@/utils/revision'
 import type { Revision } from '@/types'
-import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, shallowRef, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { open } from '@tauri-apps/plugin-dialog'
 import { ElMessage } from 'element-plus/es/components/message/index'
-import { svnFilePreview } from '@/api/svn'
+import { useSettings } from '@/composables/useSettings'
+import { externalDiffError, openExternalDiff } from '@/api/externalDiff'
+import { svnCompareContents, svnFilePreview, svnComparisonPaths, svnComparisonProperties, type ComparisonPath } from '@/api/svn'
 import OpenWorkspaceFileButton from '@/components/OpenWorkspaceFileButton.vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useI18n } from 'vue-i18n'
@@ -181,6 +184,85 @@ const route = useRoute()
 const router = useRouter()
 const workspaceStore = useWorkspaceStore()
 
+const { settings } = useSettings()
+const fileList = shallowRef<string[]>([])
+const fileIndices = computed(() => new Map(fileList.value.map((path, index) => [path, index])))
+const fileDisplayNames = shallowRef<string[]>([])
+const currentFileIndex = ref(0)
+const diffSource = ref<'commit' | 'log' | null>(null)
+
+const entries = shallowRef<ComparisonPath[]>([])
+const scope = ref<string>()
+const metadata = ref<{ label: string; patch: string }>()
+const activeEntry = computed(() => diffType.value === 'revision' ? entries.value[currentFileIndex.value] : undefined)
+
+function displayPath(target: string) {
+  const root = workspaceStore.svnInfo?.repository_root
+  if (!root || !target.startsWith(root + '/')) return target
+  const path = target.slice(root.length).replace(/@\d+$/, '')
+  try { return decodeURIComponent(path) } catch { return path }
+}
+
+function workingPath(file: string) {
+  if (!file.includes('://')) return file
+  const info = workspaceStore.svnInfo
+  if (!info) return ''
+  const base = scope.value?.startsWith('^/') ? info.repository_root + scope.value.slice(1) : info.url
+  try {
+    const source = new URL(file)
+    const root = new URL(base)
+    const path = decodeURIComponent(source.pathname.replace(/@\d+$/, ''))
+    const prefix = decodeURIComponent(root.pathname).replace(/\/$/, '') + '/'
+    if (source.origin !== root.origin || !path.startsWith(prefix)) return ''
+    const relative = path.slice(prefix.length)
+    return relative.split('/').some(part => !part || part === '..' || part === '.') ? '' : relative
+  } catch { return '' }
+}
+
+const fileTitle = computed(() => {
+  let path = fileDisplayNames.value[currentFileIndex.value] || currentPath.value
+  if (path.includes('://')) {
+    try { path = decodeURIComponent(new URL(path).pathname.replace(/@\d+$/, '')) }
+    catch { /* Keep the display path when the repository URL is malformed. */ }
+  }
+  const boundary = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1
+  return { directory: path.slice(0, boundary), name: path.slice(boundary) }
+})
+const focused = ref(false)
+const focusLabel = computed(() => t(focused.value ? 'diff.exitFocus' : 'diff.focus'))
+const workbench = ref<HTMLElement>()
+const availableWidth = ref(1000)
+const maxWidth = computed(() => Math.max(160, Math.min(480, Math.floor(availableWidth.value * 0.45))))
+const sidebarWidth = computed(() => Math.min(settings.diffSidebarWidth, maxWidth.value))
+const compact = computed(() => availableWidth.value < 800)
+const compactOpen = ref(false)
+const showFiles = computed(() => fileList.value.length > 1 && !focused.value
+  && (compact.value ? compactOpen.value : !settings.diffSidebarHidden))
+
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  if (!workbench.value) return
+  observer = new ResizeObserver(([entry]) => { availableWidth.value = entry.contentRect.width })
+  observer.observe(workbench.value)
+})
+onBeforeUnmount(() => observer?.disconnect())
+function toggleFiles() {
+  if (compact.value) compactOpen.value = !compactOpen.value
+  else settings.diffSidebarHidden = !settings.diffSidebarHidden
+}
+function resizeSidebar(width: number) {
+  settings.diffSidebarWidth = Math.max(160, Math.min(maxWidth.value, Math.round(width)))
+}
+function startResize(event: PointerEvent) {
+  if (event.button !== 0) return
+  const handle = event.currentTarget as HTMLElement
+  const initialWidth = sidebarWidth.value
+  handle.setPointerCapture(event.pointerId)
+  const move = (next: PointerEvent) => resizeSidebar(initialWidth + next.clientX - event.clientX)
+  handle.addEventListener('pointermove', move)
+  handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), { once: true })
+}
+
 const diffStats = ref({ added: 0, removed: 0 })
 const sidebarViewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
 
@@ -189,14 +271,32 @@ const diffType = ref<'working' | 'revision' | 'change'>('working')
 const oldRev = ref<Revision>()
 const newRev = ref<Revision>()
 const changeRev = ref<Revision>()
+const modes = computed(() => {
+  const options = [
+    { value: 'working', label: t('diff.workingCopy') },
+    { value: 'revision', label: t('diff.betweenRevisions') },
+  ]
+  if (changeRev.value) {
+    const label = workspaceStore.repositoryKind === 'git'
+      ? t('git.commitId') + ' ' + String(changeRev.value).slice(0, 12)
+      : t('diff.changeRevision', { revision: changeRev.value })
+    options.push({ value: 'change', label })
+  }
+  return options
+})
 const loading = ref(false)
 const diffResult = ref<FilePreviewResult | null>(null)
+const preview = ref<InstanceType<typeof FilePreview>>()
+let navigation = new AbortController()
+let lastNavigation = 0
+let switchTimer: ReturnType<typeof setTimeout> | undefined
 let requestGeneration = 0
-
-const fileList = ref<string[]>([])
-const fileDisplayNames = ref<string[]>([])
-const currentFileIndex = ref(0)
-const diffSource = ref<'commit' | 'log' | null>(null)
+function invalidate() {
+  clearTimeout(switchTimer)
+  navigation.abort()
+  navigation = new AbortController()
+  return ++requestGeneration
+}
 
 const fileStatusMap = computed(() => {
   const map = new Map<string, SvnStatus>()
@@ -207,11 +307,12 @@ const fileStatusMap = computed(() => {
 })
 
 const currentHasConflict = computed(() => {
-  const file = fileStatusMap.value.get(currentPath.value)
-  return diffType.value === 'working' && !!file && (file.status_code === 'conflicted' || file.prop_status === 'conflicted')
+  if (diffType.value !== 'working') return false
+  const file = fileStatusMap.value.get(workingPath(currentPath.value))
+  return !!file && (file.status_code === 'conflicted' || file.prop_status === 'conflicted' || !!file.tree_conflicted)
 })
 
-watch([currentFileIndex, () => fileList.value.length], async () => {
+watch([currentFileIndex, showFiles, () => fileList.value.length], async () => {
   await nextTick()
   sidebarViewport.value?.scrollToIndex(currentFileIndex.value)
 }, { flush: 'post' })
@@ -252,33 +353,62 @@ const browseFile = async () => {
   currentPath.value = relativePath
 }
 
-const loadDiff = async () => {
-  const file = resolveCurrentFilePath()
-  if (!file || !workspaceStore.currentPath) return
+const openingExternal = ref(false)
+const externalFailed = ref(false)
+async function openExternal() {
+  const result = diffResult.value
+  const workspace = workspaceStore.currentPath
+  if (openingExternal.value || !workspace || result?.preview_kind !== 'text' || currentHasConflict.value) return
+  const generation = requestGeneration
+  openingExternal.value = true
+  try {
+    const contents = preview.value?.contents ?? await svnCompareContents(workspace, result.source_path || result.path, result.compare_old, result.compare_new, navigation.signal)
+    if (generation !== requestGeneration || workspace !== workspaceStore.currentPath) return
+    await openExternalDiff(settings, result.path, contents)
+    if (generation === requestGeneration) externalFailed.value = false
+  } catch (error) {
+    if (generation !== requestGeneration) return
+    externalFailed.value = true
+    ElMessage.error(externalDiffError(error, t))
+  } finally {
+    if (generation === requestGeneration) openingExternal.value = false
+  }
+}
 
-  const generation = ++requestGeneration
+const loadDiff = async () => {
+  const generation = invalidate()
+  metadata.value = undefined
+  openingExternal.value = false
   loading.value = true
   diffResult.value = null
 
   try {
-    if (diffType.value === 'revision' && (oldRev.value === undefined || newRev.value === undefined)) {
-      ElMessage.warning(t('diff.enterBothRevisions'))
-      return
-    }
-    if (
-      diffType.value === 'revision' &&
-      (parseRevision(String(oldRev.value), workspaceStore.repositoryKind === 'git') === undefined || parseRevision(String(newRev.value), workspaceStore.repositoryKind === 'git') === undefined)
-    ) {
+    const file = resolveCurrentFilePath()
+    if (!file || !workspaceStore.currentPath) return
+    const old = diffType.value === 'revision' ? oldRev.value : diffType.value === 'change' ? changeRev.value : undefined
+    const new_ = diffType.value === 'revision' ? newRev.value : undefined
+    if (diffType.value === 'revision' && (old === undefined || new_ === undefined)) {
       ElMessage.warning(t('diff.invalidRevision'))
       return
     }
-    const old = diffType.value === 'revision' ? parseRevision(String(oldRev.value), workspaceStore.repositoryKind === 'git') : changeRev.value
-    const new_ = diffType.value === 'revision' ? parseRevision(String(newRev.value), workspaceStore.repositoryKind === 'git') : undefined
-
-    const target = diffType.value === 'revision' && file === route.query.path && typeof route.query.target === 'string'
-      ? route.query.target : file
-    const result = await svnFilePreview(workspaceStore.currentPath, target, old, new_)
-    if (generation === requestGeneration) diffResult.value = { ...result, path: file, source_path: target }
+    const target = diffType.value === 'working' ? workingPath(file)
+      : diffType.value === 'revision' && file === route.query.path && typeof route.query.target === 'string'
+        ? route.query.target : file
+    if (!target) return ElMessage.warning(t('diff.fileOutsideWorkspace'))
+    const entry = activeEntry.value
+    if (entry && (entry.directory || entry.properties_only) && old !== undefined && new_ !== undefined) {
+      const label = entry.directory ? t('stash.directory') : t('properties.title')
+      const patch = entry.properties_only || entry.status === 'modified'
+        ? await svnComparisonProperties(workspaceStore.currentPath, target, old, new_, navigation.signal) : ''
+      if (generation === requestGeneration) metadata.value = { label: label + ' · ' + t('status.' + entry.status), patch }
+      return
+    }
+    const result = await svnFilePreview(workspaceStore.currentPath, target, old, new_, false, navigation.signal)
+    if (generation !== requestGeneration) return
+    diffResult.value = { ...result, path: diffType.value === 'working' ? target : file, source_path: target }
+    if (!externalFailed.value && settings.diffTool !== 'builtin' && result.preview_kind === 'text' && !currentHasConflict.value) {
+      void openExternal()
+    }
   } catch (err) {
     if (generation === requestGeneration) {
       diffResult.value = null
@@ -289,31 +419,87 @@ const loadDiff = async () => {
   }
 }
 
-const handleDiffTypeChange = (type: string | number | boolean) => {
-  if (type !== 'change') changeRev.value = undefined
+function handleDiffTypeChange() {
+  if (diffType.value === 'revision' && (oldRev.value === undefined || newRev.value === undefined)) {
+    invalidate()
+    diffResult.value = null
+    metadata.value = undefined
+    loading.value = false
+    return
+  }
+  void applyComparison()
+}
+
+async function applyComparison() {
+  const workspace = workspaceStore.currentPath
+  const path = currentPath.value
+  if (!workspace || !path) return
+  const query: Record<string, string> = { path }
+  if (path === route.query.path && typeof route.query.target === 'string') query.target = route.query.target
+  if (changeRev.value !== undefined) query.revision = String(changeRev.value)
+  if (diffType.value === 'working') query.mode = 'working'
+  if (diffType.value === 'revision') {
+    const git = workspaceStore.repositoryKind === 'git'
+    const old = parseRevision(String(oldRev.value), git)
+    const next = parseRevision(String(newRev.value), git)
+    if (old === undefined || next === undefined) return ElMessage.warning(t('diff.enterBothRevisions'))
+    query.oldRev = String(old)
+    query.newRev = String(next)
+    if (scope.value && (query.oldRev !== route.query.oldRev || query.newRev !== route.query.newRev)) {
+      const generation = invalidate()
+      loading.value = true
+      openingExternal.value = false
+      const restoreRange = () => {
+        oldRev.value = parseRevision(route.query.oldRev, git)
+        newRev.value = parseRevision(route.query.newRev, git)
+        if (route.query.mode === 'working') diffType.value = 'working'
+      }
+      try {
+        const changes = await svnComparisonPaths(workspace, scope.value, old, next, navigation.signal)
+        if (generation !== requestGeneration || workspace !== workspaceStore.currentPath) return
+        if (!changes.length) {
+          restoreRange()
+          ElMessage.info(t('diff.noDiff'))
+          return
+        }
+        const previous = displayPath(path)
+        const files = changes.map(entry => entry.target)
+        const displayNames = files.map(displayPath)
+        const index = Math.max(0, displayNames.indexOf(previous))
+        saveDiffSession({
+          source: diffSource.value, files, entries: changes, scope: scope.value,
+        })
+        entries.value = changes
+        fileList.value = files
+        fileDisplayNames.value = displayNames
+        currentFileIndex.value = index
+        query.path = files[index]
+      } catch (error) {
+        if (generation === requestGeneration) {
+          restoreRange()
+          ElMessage.error(String(error))
+        }
+        return
+      } finally {
+        if (generation === requestGeneration) loading.value = false
+      }
+    }
+  }
+  if (router.resolve({ query }).fullPath === route.fullPath) await loadDiff()
+  else await router.replace({ query })
 }
 
 const switchToFile = (index: number) => {
   if (index < 0 || index >= fileList.value.length) return
-  currentFileIndex.value = index
-  currentPath.value = fileList.value[index]
-  sessionStorage.setItem('orca_diff_files', JSON.stringify({
-    source: diffSource.value,
-    files: fileList.value,
-    displayNames: fileDisplayNames.value,
-    current: currentPath.value,
-    index,
-  }))
-  const query: Record<string, string> = { path: fileList.value[index] }
-  if (route.query.revision) query.revision = route.query.revision as string
-  router.replace({ query })
+  const query = { ...route.query, path: fileList.value[index], target: undefined }
+  void router.replace({ query })
 }
 
 const goToPrevFile = () => switchToFile(currentFileIndex.value - 1)
 const goToNextFile = () => switchToFile(currentFileIndex.value + 1)
 
 const goBack = () => {
-  sessionStorage.removeItem('orca_diff_files')
+  clearDiffSession()
   const previous = router.options.history.state.back
   if (diffSource.value === 'commit' && (typeof previous !== 'string' || router.resolve(previous).name !== 'commit')) {
     // A reloaded or directly restored comparison may no longer have commit history.
@@ -333,43 +519,49 @@ const goBack = () => {
 const handleEscape = (event: KeyboardEvent) => {
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return
   event.preventDefault()
-  goBack()
+  if (focused.value) focused.value = false
+  else goBack()
 }
 onMounted(() => window.addEventListener('keydown', handleEscape))
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEscape)
-  requestGeneration++
+  invalidate()
 })
 
-onMounted(() => {
-  const data = sessionStorage.getItem('orca_diff_files')
-  if (data) {
-    try {
-      const parsed = JSON.parse(data)
-      if (parsed.files?.length) {
-        const files = parsed.files.filter((file: unknown): file is string => typeof file === 'string')
-        const routePath = typeof route.query.path === 'string' ? route.query.path : ''
-        const routeIndex = files.indexOf(routePath)
-        if (routeIndex < 0) {
-          sessionStorage.removeItem('orca_diff_files')
-          return
-        }
-
-        fileList.value = files
-        fileDisplayNames.value = Array.isArray(parsed.displayNames)
-          ? parsed.displayNames.filter((name: unknown): name is string => typeof name === 'string')
-          : []
-        currentFileIndex.value = routeIndex
-        diffSource.value = parsed.source === 'commit' || parsed.source === 'log' ? parsed.source : null
+function restoreFiles() {
+  try {
+    const parsed = readDiffSession()
+    if (!parsed) return
+    if (parsed.files?.length) {
+      const files = parsed.files.filter((file: unknown): file is string => typeof file === 'string')
+      const routePath = typeof route.query.path === 'string' ? route.query.path : ''
+      const routeIndex = files.indexOf(routePath)
+      if (routeIndex < 0) {
+        clearDiffSession()
+        return
       }
-    } catch {
-      sessionStorage.removeItem('orca_diff_files')
+
+      fileList.value = files
+      fileDisplayNames.value = Array.isArray(parsed.displayNames)
+        ? parsed.displayNames.filter((name: unknown): name is string => typeof name === 'string')
+        : []
+      if (Array.isArray(parsed.entries) && parsed.entries.length === files.length
+        && parsed.entries.every((entry: ComparisonPath, i: number) => entry?.target === files[i])) {
+        entries.value = parsed.entries
+        scope.value = parsed.scope
+        fileDisplayNames.value = files.map(displayPath)
+      }
+      currentFileIndex.value = routeIndex
+      diffSource.value = parsed.source === 'commit' || parsed.source === 'log' ? parsed.source : null
     }
+  } catch {
+    clearDiffSession()
   }
-})
+}
+restoreFiles()
 
 onBeforeRouteLeave((to) => {
-  sessionStorage.removeItem('orca_diff_files')
+  clearDiffSession()
   if (diffSource.value === 'commit' && to.name !== 'commit') {
     sessionStorage.removeItem('orca_commit_form')
   }
@@ -379,29 +571,38 @@ onBeforeRouteLeave((to) => {
 })
 
 watch(
-  () => [route.query.path, route.query.revision, route.query.oldRev, route.query.newRev, route.query.target] as const,
-  ([path, revision, oldRevision, newRevision]) => {
+  () => [route.query.path, route.query.revision, route.query.oldRev, route.query.newRev, route.query.target, route.query.mode] as const,
+  ([path, revision, oldRevision, newRevision], previous) => {
     if (!path) return
 
     currentPath.value = path as string
 
-    const idx = fileList.value.indexOf(path as string)
+    const idx = fileIndices.value.get(path as string) ?? -1
     if (idx >= 0) currentFileIndex.value = idx
 
     const parsedRevision = parseRevision(revision, workspaceStore.repositoryKind === 'git')
-    if (typeof oldRevision === 'string' && typeof newRevision === 'string') {
+    changeRev.value = parsedRevision
+    if (route.query.mode === 'working') {
+      diffType.value = 'working'
+    } else if (typeof oldRevision === 'string' && typeof newRevision === 'string') {
       diffType.value = 'revision'
-      changeRev.value = undefined
       oldRev.value = parseRevision(oldRevision, workspaceStore.repositoryKind === 'git')
       newRev.value = parseRevision(newRevision, workspaceStore.repositoryKind === 'git')
     } else if (parsedRevision !== undefined && (typeof parsedRevision === 'string' || parsedRevision > 0)) {
       diffType.value = 'change'
-      changeRev.value = parsedRevision
     } else {
       diffType.value = 'working'
-      changeRev.value = undefined
     }
-    loadDiff()
+    const now = Date.now()
+    const rapid = now - lastNavigation < 200
+    lastNavigation = now
+    if (rapid && previous?.[0] && previous[0] !== path) {
+      invalidate()
+      loading.value = true
+      diffResult.value = null
+      metadata.value = undefined
+      switchTimer = setTimeout(loadDiff, 100)
+    } else void loadDiff()
   },
   { immediate: true }
 )
@@ -409,6 +610,7 @@ watch(
 
 <style scoped>
 .diff-view {
+  container-type: inline-size;
   height: 100%;
 }
 
@@ -436,6 +638,7 @@ watch(
 }
 
 .card-header {
+  flex-direction: row;
   min-width: 0;
   gap: 16px;
   display: flex;
@@ -443,7 +646,10 @@ watch(
   align-items: center;
 }
 
-.header-actions {
+.card-header .header-actions {
+  width: auto;
+  margin-top: 0;
+  flex-wrap: nowrap;
   flex: 1;
   min-width: 0;
   justify-content: flex-end;
@@ -514,56 +720,33 @@ watch(
   margin-top: 0;
 }
 
-.diff-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--app-spacing);
-  margin-bottom: var(--app-spacing);
-}
-
-.diff-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--app-spacing-sm);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.path-tag {
-  max-width: min(720px, 100%);
-  min-width: 0;
-}
-
-.path-tag :deep(.el-tag__content) {
+.file-title {
+  flex: 1;
   display: flex;
   align-items: center;
   min-width: 0;
+  white-space: nowrap;
+  font-size: 13px;
 }
-
-.path-tag .el-icon {
-  flex-shrink: 0;
-}
-
-.path-label {
-  min-width: 0;
+.file-title > :first-child { flex: none; margin-right: 6px; }
+.file-directory, .file-title strong {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
+.file-directory { color: var(--el-text-color-secondary); flex: 0 100 auto; }
+.file-title strong { flex: 0 0 auto; max-width: 75%; }
+.card-header .header-actions.navigating { flex: none; }
 .diff-stats {
   display: flex;
-  gap: var(--app-spacing-sm);
-}
-
-.stat-tag {
-  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
+  margin-left: auto;
+  font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
+.added { color: var(--app-color-status-added-text); }
+.removed { color: var(--app-color-status-error-text); }
 
 .diff-body {
   display: flex;
@@ -573,8 +756,8 @@ watch(
 }
 
 .file-sidebar {
-  width: 240px;
-  flex: 0 0 240px;
+  position: relative;
+  flex: 0 0 auto;
   min-width: 0;
   border-right: 1px solid var(--md-sys-color-outline-variant);
   display: flex;
@@ -582,6 +765,19 @@ watch(
   background: var(--md-sys-color-surface-container);
 }
 
+.file-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.file-resizer:hover, .file-resizer:focus-visible { background: var(--md-sys-color-primary); }
+.header-actions .el-button[aria-expanded="true"] { color: var(--el-color-primary); }
+.header-actions .app-material-icon { font-size: 17px; }
 .sidebar-header {
   display: flex;
   align-items: center;
@@ -631,6 +827,12 @@ watch(
   color: var(--md-sys-color-on-primary-container);
 }
 
+.metadata-diff { overflow: auto; padding: 14px; }
+.metadata-diff pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-label { flex: none; font-size: 11px; color: var(--app-color-status-modified-text); }
+.file-title .change-label { margin-left: 8px; }
+.change-label.added { color: var(--app-color-status-added-text); }
+.change-label.deleted { color: var(--app-color-status-error-text); }
 .file-status-dot {
   width: 8px;
   height: 8px;
@@ -653,6 +855,8 @@ watch(
 }
 
 .diff-main {
+  container-name: comparison;
+  container-type: inline-size;
   padding: 10px 14px;
   min-height: 0;
   flex: 1;
@@ -665,31 +869,32 @@ watch(
 .mode-switch :deep(.el-radio-button__inner) { min-height: 28px; height: 28px; padding: 6px 10px; line-height: 14px; font-size: 12px; }
 
 .nav-group {
-  margin-right: var(--app-spacing-sm);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-secondary);
 }
 
 .theme-dark .sidebar-file.active {
   background: var(--md-sys-color-primary-container);
 }
 
-@media (max-width: 860px) {
-  .path-input {
-    width: 100%;
-  }
-
-  .card-header { flex-wrap: wrap; gap: 8px; }
-  .header-actions { flex-basis: 100%; flex-wrap: wrap; }
+@container (max-width: 760px) {
+  .file-directory { display: none; }
+  .file-title strong { max-width: calc(100% - 48px); }
+  .card-header, .header-actions { gap: 6px; }
   .path-input { flex: 1; width: auto; }
-  .mode-switch { max-width: 100%; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; }
-  .mode-switch :deep(.el-radio-button) { flex-shrink: 0; }
-
-  .diff-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .file-sidebar {
-    display: none;
-  }
+  .diff-main { padding: 6px 8px; }
+  .diff-options { gap: 6px; margin-bottom: 6px; }
 }
+.mode-select { display: none; }
+@container comparison (max-width: 620px) {
+  .mode-switch { display: none; }
+  .mode-select { display: block; width: min(200px, 45%); }
+  .diff-stats { gap: 6px; }
+}
+.revision-inputs { min-width: 0; }
+.rev-input { min-width: 0; }
 </style>

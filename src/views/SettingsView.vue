@@ -30,6 +30,29 @@
             </el-select>
           </el-form-item>
 
+          <el-form-item :label="t('diff.tool')" class="form-item">
+            <el-select v-model="settings.diffTool" class="settings-control">
+              <el-option value="builtin" :label="t('diff.builtin')" />
+              <el-option value="vscode" :label="t('openIn.vscode')" />
+              <el-option value="custom" :label="t('diff.custom')" />
+            </el-select>
+            <el-button v-if="settings.diffTool !== 'builtin'" class="test-tool" :loading="testingTool"
+              :disabled="settings.diffTool === 'custom' && !toolPath" @click="testTool">{{ t('diff.testTool') }}</el-button>
+          </el-form-item>
+          <template v-if="settings.diffTool === 'custom'">
+            <el-form-item :label="t('diff.toolPath')" class="form-item">
+              <el-input readonly :model-value="toolPath" class="tool-field">
+                <template #append><el-button @click="browseTool">{{ t('common.browse') }}</el-button></template>
+              </el-input>
+            </el-form-item>
+            <el-form-item :label="t('diff.arguments')" class="form-item">
+              <div class="file-filter-settings">
+                <el-input v-model="settings.diffArguments" placeholder="{left} {right}" />
+                <span class="file-filter-hint">{{ t('diff.argumentsHint', { left: '{left}', right: '{right}' }) }}</span>
+              </div>
+            </el-form-item>
+          </template>
+
           <el-form-item :label="$t('settings.theme')" class="form-item">
             <el-radio-group v-model="settings.theme" @change="applyTheme" class="theme-group">
               <el-radio label="light" class="theme-radio">
@@ -191,6 +214,7 @@
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus/es/components/message/index'
+import { chooseDiffTool, diffToolPath, externalDiffError, openExternalDiff } from '@/api/externalDiff'
 import { gitRuntimeInfo, type GitRuntimeInfo } from '@/api/git'
 import { configureSvnServerSecurity } from '@/api/svn'
 import { useSvnRuntime } from '@/composables/useSvnRuntime'
@@ -203,6 +227,26 @@ import { useUpdateCheck } from '@/composables/useUpdateCheck'
 const { t } = useI18n()
 const { setLocale } = useLocale()
 const { settings, updateSettings } = useSettings()
+const toolPath = ref('')
+const testingTool = ref(false)
+onMounted(async () => {
+  try { toolPath.value = await diffToolPath() }
+  catch (error) { ElMessage.error(String(error)) }
+})
+async function browseTool() {
+  try {
+    const path = await chooseDiffTool()
+    if (path) toolPath.value = path
+  } catch (error) { ElMessage.error(String(error)) }
+}
+async function testTool() {
+  testingTool.value = true
+  try {
+    await openExternalDiff(settings, 'StoneSVN.txt', { original: 'StoneSVN 1\n', modified: 'StoneSVN 2\n' })
+  } catch (error) {
+    ElMessage.error(externalDiffError(error, t))
+  } finally { testingTool.value = false }
+}
 const onMac = /^Mac/.test(navigator.platform)
 const { runtime, configure } = useSvnRuntime()
 const gitRuntime = ref<GitRuntimeInfo | null>(null)
@@ -343,6 +387,9 @@ onMounted(() => {
   font-size: var(--app-font-size-sm);
   color: var(--el-text-color-secondary);
 }
+
+.test-tool { margin-left: var(--app-spacing-sm); }
+.tool-field { max-width: 520px; }
 
 .settings-path-input {
   width: 260px;

@@ -279,6 +279,36 @@ mod tests {
         let dest = root.join("dest");
         let path = dest.to_str().unwrap();
         let source = "^/feature";
+        let changes = crate::svn::comparison_paths(path, source, 3, 5)
+            .await
+            .unwrap();
+        assert!(changes
+            .iter()
+            .all(|change| change.status == "added" && !change.directory));
+        let mut changes: Vec<_> = changes.into_iter().map(|change| change.target).collect();
+        changes.sort();
+        assert_eq!(
+            changes,
+            [format!("{url}feature/b@5"), format!("{url}feature/c@5")]
+        );
+        assert!(crate::svn::comparison_paths(path, ".", 3, 5)
+            .await
+            .unwrap()
+            .is_empty());
+        // The same scope must resolve to the new URL immediately after svn switch.
+        svn(&["switch", &format!("{url}feature"), "dest"]);
+        assert_eq!(
+            crate::svn::comparison_paths(path, ".", 3, 5)
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+        svn(&["switch", &format!("{url}dev"), "dest"]);
+        assert!(crate::svn::comparison_paths(path, ".", 3, 5)
+            .await
+            .unwrap()
+            .is_empty());
         assert!(directories(path, "^/")
             .await
             .unwrap()
@@ -352,6 +382,48 @@ mod tests {
         let conflict = crate::svn::conflict_details(path, "a").await.unwrap();
         assert_eq!(conflict.local.as_deref(), Some("target"));
         assert_eq!(conflict.incoming.as_deref(), Some("incoming"));
+        svn(&["mkdir", "src/empty"]);
+        svn(&["ci", "src", "-m", "empty directory"]);
+        let empty = crate::svn::comparison_paths(path, source, change, change + 1)
+            .await
+            .unwrap();
+        assert_eq!(empty.len(), 1);
+        assert!(empty[0].directory && empty[0].status == "added");
+        svn(&["rm", "src/empty"]);
+        svn(&["move", "src/b", "src/renamed"]);
+        svn(&["propset", "review", "yes", "src/c"]);
+        fs::write(root.join("src/image.bin"), [0, 255, 0, 128]).unwrap();
+        svn(&["add", "src/image.bin"]);
+        svn(&[
+            "propset",
+            "svn:mime-type",
+            "application/octet-stream",
+            "src/image.bin",
+        ]);
+        svn(&["ci", "src", "-m", "compare changes"]);
+        let (old, new) = (change + 1, change + 2);
+        let entries = crate::svn::comparison_paths(path, source, old, new)
+            .await
+            .unwrap();
+        let entry = |name: &str| {
+            entries
+                .iter()
+                .find(|e| e.target.contains(&format!("/{name}@")))
+                .unwrap()
+        };
+        assert!(entry("empty").directory && entry("empty").status == "deleted");
+        assert_eq!(entry("b").status, "deleted");
+        assert_eq!(entry("renamed").status, "added");
+        assert!(entry("c").properties_only);
+        let patch = crate::svn::comparison_properties(path, &entry("c").target, old, new)
+            .await
+            .unwrap();
+        assert!(patch.contains("review") && patch.contains("yes"));
+        let binary =
+            crate::svn::file_preview(path, &entry("image.bin").target, Some(old), Some(new))
+                .await
+                .unwrap();
+        assert_eq!(binary.preview_kind, "binary");
         fs::remove_dir_all(root).unwrap();
     }
 }
