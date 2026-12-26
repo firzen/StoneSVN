@@ -760,7 +760,11 @@ mod tests {
             Some(fixture)
         }
         fn svn(&self, args: &[&str]) {
-            let output = Command::new("svn").args(args).output().unwrap();
+            let mut command = Command::new("svn");
+            if self.wc.is_dir() {
+                command.current_dir(&self.wc);
+            }
+            let output = command.args(args).output().unwrap();
             assert!(
                 output.status.success(),
                 "{:?}: {}",
@@ -799,11 +803,9 @@ mod tests {
         fixture.svn(&["mkdir", added.to_str().unwrap()]);
         assert!(revision(&added).is_err());
         let copied = fixture.wc.join("copy");
-        fixture.svn(&[
-            "copy",
-            fixture.wc.join("src").to_str().unwrap(),
-            copied.to_str().unwrap(),
-        ]);
+        // Keep both targets relative to the same working copy. Windows TEMP
+        // can use an 8.3 alias while SVN resolves the working copy's long path.
+        fixture.svn(&["copy", "src", "copy"]);
         assert_eq!(revision(&copied).unwrap(), 1);
     }
 
