@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "SVN branches, line history and continuous scrolling",
+    "items": [
+      "Create branches and tags, switch branches and trace a line to its author and commit.",
+      "Scroll through history without changing pages. Compare images and binary files with an external tool.",
+      "Refresh SVN changes on Windows without administrator rights using directory notifications."
+    ]
+  },
+  "zh-CN": {
+    "title": "SVN 分支与标签、逐行追溯和连续滚动",
+    "items": [
+      "创建分支或标签，切换工作副本，逐行查看作者和提交说明。",
+      "时间线滚动加载并自动填满窗口。图片和二进制文件可以交给外部工具对比。",
+      "Windows 普通权限下可以通过目录变更通知增量刷新 SVN 状态。"
+    ]
+  },
+  "zh-TW": {
+    "title": "SVN 分支與標籤、逐行追溯和連續捲動",
+    "items": [
+      "建立分支或標籤，切換工作副本，逐行查看作者與提交說明。",
+      "時間軸隨捲動載入更多紀錄並自動填滿視窗。可使用外部工具比較圖片和二進位檔案。",
+      "在 Windows 上無須系統管理員權限，即可透過目錄變更通知增量更新 SVN 狀態。"
+    ]
+  },
+  "ja": {
+    "title": "SVN のブランチとタグ、行ごとの履歴、連続スクロール",
+    "items": [
+      "ブランチやタグの作成、ブランチの切り替えに対応。各行の作成者とコミットメッセージを確認できます。",
+      "タイムラインはスクロールやウィンドウの拡大に合わせて履歴を追加します。画像やバイナリファイルは外部ツールで比較できます。",
+      "Windows では管理者権限がなくてもディレクトリの変更通知を使って SVN の状態を差分更新できます。"
+    ]
+  },
+  "ko": {
+    "title": "SVN 브랜치와 태그, 줄별 이력 및 연속 스크롤",
+    "items": [
+      "브랜치와 태그를 만들고 브랜치를 전환할 수 있습니다. 각 줄의 작성자와 커밋 메시지를 확인할 수 있습니다.",
+      "스크롤하거나 창을 키우면 타임라인에 이력이 더 표시됩니다. 이미지와 바이너리 파일은 외부 도구로 비교할 수 있습니다.",
+      "Windows에서 관리자 권한 없이 디렉터리 변경 알림으로 SVN 상태를 증분 갱신합니다."
+    ]
+  }
+}
