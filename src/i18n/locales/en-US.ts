@@ -363,7 +363,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     forget: "Remove exception",
     forgotten: "Server exception removed; future connections will be verified again",
   },
-  svnAuth: {"title": "SVN authentication", "username": "Username", "password": "Password", "retry": "Sign in and retry", "sessionHint": "Credentials stay in memory for this session only."},
+  svnAuth: {"title": "SVN authentication", "username": "Username", "password": "Password", "retry": "Sign in and retry", "remember": "Remember username and password", "sessionHint": "Use the SVN authentication cache after restart. Saving depends on SVN and system settings. Uncheck to keep credentials in memory for this session; existing SVN caches are not removed."},
   svnSetup: {
     title: 'Configure SVN path',
     description: 'No usable SVN command-line tool was found. Install SVN and enter or select its executable. Validation must succeed before continuing.',

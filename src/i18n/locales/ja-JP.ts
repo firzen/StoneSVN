@@ -363,7 +363,7 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     forget: "例外を削除",
     forgotten: "サーバーの例外を削除しました。次回の接続時に再検証します",
   },
-  svnAuth: {"title": "SVN 認証", "username": "ユーザー名", "password": "パスワード", "retry": "ログインして再試行", "sessionHint": "認証情報はこのセッションのメモリ内にのみ保持されます。"},
+  svnAuth: {"title": "SVN 認証", "username": "ユーザー名", "password": "パスワード", "retry": "ログインして再試行", "remember": "ユーザー名とパスワードを保存", "sessionHint": "再起動後は SVN 認証キャッシュを使用します。保存は SVN とシステム設定に依存します。オフの場合は今回のみ保持し、既存のキャッシュは削除しません。"},
   svnSetup: {
     title: 'SVN パスの設定',
     description: '利用可能な SVN コマンドラインツールが見つかりません。SVN をインストールし、実行ファイルを指定してください。検証に成功すると利用できます。',

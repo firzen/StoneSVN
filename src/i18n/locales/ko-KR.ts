@@ -363,7 +363,7 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     forget: "예외 삭제",
     forgotten: "서버 예외가 삭제되었습니다. 다음 연결 시 다시 검증합니다",
   },
-  svnAuth: {"title": "SVN 인증", "username": "사용자 이름", "password": "비밀번호", "retry": "로그인 후 다시 시도", "sessionHint": "인증 정보는 현재 세션의 메모리에만 보관됩니다."},
+  svnAuth: {"title": "SVN 인증", "username": "사용자 이름", "password": "비밀번호", "retry": "로그인 후 다시 시도", "remember": "사용자 이름과 비밀번호 기억", "sessionHint": "재시작 후 SVN 인증 캐시를 사용합니다. 저장 여부는 SVN 및 시스템 설정에 따라 다릅니다. 선택 해제 시 이번 실행에만 보관하며 기존 캐시는 삭제하지 않습니다。"},
   svnSetup: {
     title: 'SVN 경로 설정',
     description: '사용 가능한 SVN 명령줄 도구를 찾지 못했습니다. SVN을 설치한 뒤 실행 파일을 입력하거나 선택하세요. 검증에 성공해야 계속 사용할 수 있습니다.',

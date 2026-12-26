@@ -12,6 +12,7 @@ struct Credentials {
     server: String,
     username: String,
     password: String,
+    remember: bool,
 }
 static CREDENTIALS: OnceLock<RwLock<Vec<Credentials>>> = OnceLock::new();
 
@@ -19,6 +20,7 @@ pub fn configure_credentials(
     server: &str,
     username: String,
     password: String,
+    remember: bool,
 ) -> Result<(), SvnError> {
     let url = tauri::Url::parse(server)
         .map_err(|_| SvnError::InvalidArguments("Invalid server URL".into()))?;
@@ -41,6 +43,7 @@ pub fn configure_credentials(
         server,
         username,
         password,
+        remember,
     });
     Ok(())
 }
@@ -432,12 +435,10 @@ async fn execute_svn_with_credentials(
         config.apply(&mut cmd);
     }
     if let Some(credentials) = &credentials {
-        cmd.args([
-            "--username",
-            &credentials.username,
-            "--password-from-stdin",
-            "--no-auth-cache",
-        ]);
+        cmd.args(["--username", &credentials.username, "--password-from-stdin"]);
+        if !credentials.remember {
+            cmd.arg("--no-auth-cache");
+        }
         cmd.stdin(Stdio::piped());
     }
     cmd.args(build_command_args(&args_vec));
@@ -581,6 +582,7 @@ mod tests {
             server: "https://auth-test.invalid:8443".into(),
             username: "qi".into(),
             password: "secret".into(),
+            remember: false,
         }];
         assert!(super::credentials_for(
             &entries,
@@ -599,7 +601,8 @@ mod tests {
         assert!(super::configure_credentials(
             "svn://auth-test.invalid",
             "qi".into(),
-            "secret".into()
+            "secret".into(),
+            false
         )
         .is_err());
     }
@@ -641,6 +644,7 @@ done
             server: "https://auth.example:8443".into(),
             username: "demo".into(),
             password: "test secret".into(),
+            remember: false,
         }];
         let config = SslCompatibility::new("auth.example:8443", true, &root).unwrap();
         tokio::runtime::Builder::new_current_thread()

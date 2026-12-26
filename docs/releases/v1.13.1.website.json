@@ -1,0 +1,32 @@
+{
+  "en": {
+    "title": "Remember SVN credentials",
+    "items": [
+      "Use the SVN authentication cache after restart with the new Remember username and password option. Saving depends on SVN and system settings."
+    ]
+  },
+  "zh-CN": {
+    "title": "记住 SVN 账号密码",
+    "items": [
+      "认证弹窗新增「记住账号密码」，通过 SVN 登录缓存供重启后使用。保存结果取决于 SVN 和系统配置。"
+    ]
+  },
+  "zh-TW": {
+    "title": "記住 SVN 帳號密碼",
+    "items": [
+      "認證視窗新增「記住帳號密碼」，透過 SVN 登入快取供重新啟動後使用。儲存結果取決於 SVN 和系統設定。"
+    ]
+  },
+  "ja": {
+    "title": "SVN 認証情報を保存",
+    "items": [
+      "認証ダイアログにユーザー名とパスワードの保存を追加しました。再起動後は SVN 認証キャッシュを使用します。保存は SVN とシステム設定に依存します。"
+    ]
+  },
+  "ko": {
+    "title": "SVN 인증 정보 기억",
+    "items": [
+      "인증 대화 상자에서 사용자 이름과 비밀번호를 기억할 수 있습니다. 재시작 후 SVN 인증 캐시를 사용하며 저장 여부는 SVN 및 시스템 설정에 따라 다릅니다."
+    ]
+  }
+}

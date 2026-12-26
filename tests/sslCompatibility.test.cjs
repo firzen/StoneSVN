@@ -165,6 +165,7 @@ test('authentication uses a password field and retries once without persisting c
   assert.equal(h.calls[1].command, 'configure_svn_credentials')
   assert.equal(h.calls[1].args.server, 'https://legacy.example:8443')
   assert.equal(h.calls[1].args.password, 'test-secret')
+  assert.equal(h.calls[1].args.remember, true)
   assert.ok(!JSON.stringify(h.settings).includes('test-secret'))
 })
 
@@ -259,4 +260,24 @@ test('connection probes and the mutation share the task ID without retrying muta
   assert.deepEqual(h.calls.map(call => call.command), ['svn_connection_info', 'svn_update'])
   assert.equal(h.calls[0].args.operationId, 'update-task')
   assert.equal(h.calls[1].args.operationId, 'update-task')
+})
+
+
+test('authentication can disable SVN cache without changing stored settings', async () => {
+  let attempts = 0
+  const h = harness({
+    run: async command => {
+      if (command === 'configure_svn_credentials') return
+      if (!attempts++) throw failure('E215004')
+      return 'authenticated'
+    },
+    confirm: async message => {
+      message.children[1].children[1].children[0].children[0].children.onInput({ target: { value: 'qi' } })
+      message.children[2].children[1].children[0].children[0].children.onInput({ target: { value: 'test-secret' } })
+      message.children[3].children[0].children.onChange({ target: { checked: false } })
+    },
+  })
+  assert.equal(await h.invokeWithConnectionPrompt('svn_log', {}), 'authenticated')
+  assert.equal(h.calls[1].args.remember, false)
+  assert.equal(h.configurations.length, 0)
 })

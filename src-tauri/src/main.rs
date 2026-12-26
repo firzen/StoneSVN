@@ -257,8 +257,9 @@ fn configure_svn_credentials(
     server: String,
     username: String,
     password: String,
+    remember: bool,
 ) -> Result<(), String> {
-    svn::configure_credentials(&server, username, password).map_err(|e| e.to_string())
+    svn::configure_credentials(&server, username, password, remember).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

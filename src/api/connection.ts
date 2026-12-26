@@ -43,6 +43,7 @@ async function requestCredentials(failure: { server: string; username: string })
     const t = i18n.global.t
     let username = failure.username
     let password = ''
+    let remember = true
     let form: HTMLFormElement | null = null
     try {
       await ElMessageBox.confirm(h('form', { onSubmit: (event: Event) => event.preventDefault(), onVnodeMounted: (vnode: VNode) => { form = vnode.el as HTMLFormElement | null } }, [
@@ -55,6 +56,7 @@ async function requestCredentials(failure: { server: string; username: string })
           type: 'password', required: true, class: 'el-input__inner', autocomplete: 'current-password', 'aria-label': t('svnAuth.password'),
           onInput: (event: Event) => { password = (event.target as HTMLInputElement).value },
         })])])]),
+        h('label', [h('input', { type: 'checkbox', checked: remember, onChange: (event: Event) => { remember = (event.target as HTMLInputElement).checked } }), t('svnAuth.remember')]),
         h('p', t('svnAuth.sessionHint')),
       ]), t('svnAuth.title'), {
         confirmButtonText: t('svnAuth.retry'), cancelButtonText: t('common.cancel'),
@@ -63,7 +65,7 @@ async function requestCredentials(failure: { server: string; username: string })
           if (action !== 'confirm' || ((form?.reportValidity() ?? true) && username.trim() && password)) done()
         },
       })
-      await invoke('configure_svn_credentials', { server: failure.server, username: username.trim(), password })
+      await invoke('configure_svn_credentials', { server: failure.server, username: username.trim(), password, remember })
       return true
     } catch (action) {
       if (action === 'cancel' || action === 'close') return false

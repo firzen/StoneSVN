@@ -363,7 +363,7 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     forget: "移除例外",
     forgotten: "已移除服务器例外，下次连接将重新验证",
   },
-  svnAuth: {"title": "SVN 身份认证", "username": "账号", "password": "密码", "retry": "登录并重试", "sessionHint": "凭据仅保留在本次运行内存中，退出后需重新输入。"},
+  svnAuth: {"title": "SVN 身份认证", "username": "账号", "password": "密码", "retry": "登录并重试", "remember": "记住账号密码", "sessionHint": "使用 SVN 登录缓存，供重启后使用。保存结果取决于 SVN 和系统配置。取消勾选时，仅在本次运行中保留；不会删除已有的 SVN 登录缓存。"},
   svnSetup: {
     title: '配置 SVN 路径',
     description: '未找到可用的 SVN 命令行工具。请安装 SVN，并填写或选择 svn 可执行文件，验证通过后才能正常使用。',
