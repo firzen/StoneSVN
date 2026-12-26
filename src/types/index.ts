@@ -78,7 +78,8 @@ export interface FilePreviewResult extends DiffResult {
 }
 
 export interface BlameLine {
-  revision: Revision
+  date: string
+  revision: number
   author: string
   line: string
 }

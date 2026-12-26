@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { FilePreviewResult } from '@/types'
+import { invokeWithConnectionPrompt } from './connection'
 import type { AppSettings } from '@/composables/useSettings'
 
 export function chooseDiffTool() {
@@ -35,4 +37,13 @@ export function externalDiffError(error: unknown, t: (key: string, values: Recor
   if (code === 'DIFF_CACHE_FULL') return t('diff.cacheFull', {})
   if (code === 'DIFF_EXECUTABLE') return t('diff.invalidTool', {})
   return t('diff.toolError', { error: code })
+}
+
+export function openSvnBinaryDiff(settings: AppSettings, workspace: string, result: FilePreviewResult) {
+  const file = result.source_path || result.path
+  return invokeWithConnectionPrompt<void>('open_svn_binary_diff', {
+    custom: settings.diffTool === 'custom', template: settings.diffArguments,
+    filename: snapshotName(file),
+    comparison: { workspace, file, oldRev: result.compare_old, newRev: result.compare_new },
+  })
 }

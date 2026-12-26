@@ -357,38 +357,6 @@ pub fn parse_info_xml(xml: &str) -> Result<SvnInfo, SvnError> {
     })
 }
 
-pub fn parse_blame_text(output: &str) -> Result<Vec<crate::svn::BlameLine>, SvnError> {
-    let mut lines = Vec::new();
-
-    for line in output.lines() {
-        // SVN prints a padded revision, one space, a ten-character author
-        // column, one space, then the source line exactly as it appears.
-        let trimmed = line.trim_start_matches(' ');
-        let Some((revision_text, rest)) = trimmed.split_once(' ') else {
-            continue;
-        };
-        let revision = match revision_text {
-            "-" => 0,
-            value => match value.parse::<u64>() {
-                Ok(revision) => revision,
-                Err(_) => continue,
-            },
-        };
-        let mut author_column = rest.chars();
-        let author: String = author_column.by_ref().take(10).collect();
-        if author.chars().count() != 10 || author_column.next() != Some(' ') {
-            continue;
-        }
-        lines.push(crate::svn::BlameLine {
-            revision,
-            author: author.trim().to_string(),
-            line: author_column.collect(),
-        });
-    }
-
-    Ok(lines)
-}
-
 #[derive(Default, Debug)]
 pub(super) struct PendingPath {
     pub path: String,
@@ -594,34 +562,5 @@ mod tests {
         assert_eq!(result.revision, 42);
         assert_eq!(result.node_kind, "dir");
         assert_eq!(result.schedule, "normal");
-    }
-
-    #[test]
-    fn test_parse_blame_text() {
-        let output =
-            "     1       john First line\n     2       jane Second line\n    10       john Modified";
-        let result = parse_blame_text(output).unwrap();
-        assert_eq!(result.len(), 3);
-        assert_eq!(result[0].revision, 1);
-        assert_eq!(result[0].author, "john");
-        assert_eq!(result[0].line, "First line");
-    }
-
-    #[test]
-    fn blame_preserves_indentation_blank_lines_and_uncommitted_lines() {
-        let output =
-            "     1       john     indented  \n     2       jane \n     -          - local change";
-        let result = parse_blame_text(output).unwrap();
-        assert_eq!(result.len(), 3);
-        assert_eq!(result[0].line, "    indented  ");
-        assert_eq!(result[1].line, "");
-        assert_eq!(result[2].revision, 0);
-        assert_eq!(result[2].line, "local change");
-    }
-
-    #[test]
-    fn test_parse_blame_text_empty() {
-        let result = parse_blame_text("").unwrap();
-        assert_eq!(result.len(), 0);
     }
 }

@@ -32,7 +32,7 @@ function harness(options = {}) {
     '@/api/git': { repositoryRoot: async path => path, repositoryKind: options.detect || (async () => options.kind || 'svn') },
     '@/api/svn': {
       svnStatus: (path, force = false) => { const request = { path, force, ...deferred() }; requests.push(request); return request.promise },
-      svnLocalRevision: async () => options.kind === 'git' ? 'a'.repeat(40) : 12,
+      svnLocalRevision: options.revision || (async () => options.kind === 'git' ? 'a'.repeat(40) : 12),
       svnInfo: async () => ({ path: '/git', url: 'https://example.invalid/repo', repository_root: '/git', revision: 'a'.repeat(40), node_kind: 'dir', schedule: 'normal' }),
     },
     '@tauri-apps/plugin-dialog': {},
@@ -265,3 +265,34 @@ test('failed repository detection ends loading and retains the prior workspace',
   assert.equal(h.store.isLoading, false);
   assert.match(h.store.error, /inaccessible/);
 });
+
+test('missing revision preserves fresh SVN status without reusing stale metadata', async () => {
+  let available = false
+  const h = harness({ revision: async () => {
+    if (!available) throw new Error('revision unavailable')
+    return 0
+  } })
+  const workspace = h.useWorkspace()
+  h.snapshots.set('/b', { statusList: [], svnInfo: { revision: 11 } })
+  const load = workspace.loadWorkspace('/b')
+  await new Promise(setImmediate)
+  h.requests[0].resolve([{ path: 'added' }])
+  assert.equal(await load, true)
+  assert.equal(h.store.currentPath, '/b')
+  assert.equal(h.store.svnInfo, null)
+  assert.equal(h.store.statusIsStale, false)
+  assert.equal(h.store.statusList[0].path, 'added')
+  assert.match(h.store.error, /revision unavailable/)
+  assert.equal(h.snapshots.has('/b'), false)
+  const refresh = workspace.refreshStatus()
+  h.requests[1].resolve([{ path: 'fresh' }])
+  assert.equal(await refresh, true)
+  assert.equal(h.store.statusList[0].path, 'fresh')
+  assert.equal(h.writes.length, 0)
+  available = true
+  const retry = workspace.refreshStatus()
+  h.requests[2].resolve([])
+  assert.equal(await retry, true)
+  assert.equal(h.store.svnInfo.revision, 0)
+  assert.equal(h.store.error, null)
+})

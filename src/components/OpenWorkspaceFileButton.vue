@@ -32,5 +32,5 @@ async function openFile() {
 </script>
 
 <style scoped>
-.open-file-button { flex-shrink: 0; width: 24px; height: 22px; padding: 0; margin-left: 4px; color: inherit; }
+.el-button.open-file-button { flex-shrink: 0; width: var(--app-size-action); height: var(--app-size-action); padding: 0; margin-left: 4px; color: inherit; }
 </style>

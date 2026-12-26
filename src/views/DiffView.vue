@@ -107,6 +107,10 @@
               <template v-if="diffResult.preview_kind === 'text'">
                 <span class="added">+{{ diffStats.added }}</span>
                 <span class="removed">−{{ diffStats.removed }}</span>
+                <BlameButton v-if="workspaceStore.repositoryKind === 'svn' && !currentHasConflict && !['added','unversioned'].includes(fileStatusMap.get(diffResult.path)?.status_code || '')"
+                  :file="diffResult.source_path || diffResult.path" :revision="diffResult.compare_old === undefined ? undefined : activeEntry?.status === 'deleted' ? diffResult.old_revision : diffResult.new_revision" />
+              </template>
+              <template v-if="!currentHasConflict && (diffResult.preview_kind === 'text' || (workspaceStore.repositoryKind === 'svn' && diffResult.preview_kind !== 'directory'))">
                 <el-button size="small" :loading="openingExternal" :title="t('diff.snapshotHint')" @click="openExternal">
                   {{ settings.diffTool === 'custom' ? t('diff.openExternal') : t('openIn.vscode') }}
                 </el-button>
@@ -159,6 +163,7 @@
 </template>
 
 <script setup lang="ts">
+import BlameButton from '@/components/BlameButton.vue'
 import { saveDiffSession, clearDiffSession, readDiffSession } from '@/utils/diffSession'
 import { parseRevision } from '@/utils/revision'
 import type { Revision } from '@/types'
@@ -167,7 +172,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { open } from '@tauri-apps/plugin-dialog'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { useSettings } from '@/composables/useSettings'
-import { externalDiffError, openExternalDiff } from '@/api/externalDiff'
+import { externalDiffError, openExternalDiff, openSvnBinaryDiff } from '@/api/externalDiff'
 import { svnCompareContents, svnFilePreview, svnComparisonPaths, svnComparisonProperties, type ComparisonPath } from '@/api/svn'
 import OpenWorkspaceFileButton from '@/components/OpenWorkspaceFileButton.vue'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -358,10 +363,14 @@ const externalFailed = ref(false)
 async function openExternal() {
   const result = diffResult.value
   const workspace = workspaceStore.currentPath
-  if (openingExternal.value || !workspace || result?.preview_kind !== 'text' || currentHasConflict.value) return
+  if (openingExternal.value || !workspace || !result || result.preview_kind === 'directory' || currentHasConflict.value) return
   const generation = requestGeneration
   openingExternal.value = true
   try {
+    if (result.preview_kind !== 'text') {
+      if (workspaceStore.repositoryKind === 'svn') await openSvnBinaryDiff(settings, workspace, result)
+      return
+    }
     const contents = preview.value?.contents ?? await svnCompareContents(workspace, result.source_path || result.path, result.compare_old, result.compare_new, navigation.signal)
     if (generation !== requestGeneration || workspace !== workspaceStore.currentPath) return
     await openExternalDiff(settings, result.path, contents)

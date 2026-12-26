@@ -9,8 +9,8 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { externalDiffError, openExternalDiff } from '@/api/externalDiff'
-import { svnCompareContents, svnFilePreview } from '@/api/svn'
+import { externalDiffError, openExternalDiff, openSvnBinaryDiff } from '@/api/externalDiff'
+import { isGitRepository, svnCompareContents, svnFilePreview } from '@/api/svn'
 import { useSettings } from '@/composables/useSettings'
 
 const props = defineProps<{ workspace: string; path: string; disabled?: boolean; textPreview?: boolean }>()
@@ -31,7 +31,9 @@ async function compare() {
       const result = await svnFilePreview(workspace, path)
       if (!current()) return
       if (result.preview_kind !== 'text') {
-        ElMessage.info(t('diff.binaryHint'))
+        if (!isGitRepository(workspace) && result.preview_kind !== 'directory') {
+          await openSvnBinaryDiff(settings, workspace, result)
+        } else ElMessage.info(t('diff.binaryHint'))
         return
       }
     }
@@ -48,12 +50,12 @@ async function compare() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--app-size-action);
+  height: var(--app-size-action);
   flex: none;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   background: transparent;
   color: var(--el-color-primary);
   font-size: 16px;

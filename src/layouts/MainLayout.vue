@@ -88,6 +88,8 @@
     <el-dialog :model-value="!!gitSetupPath" :title="$t('git.retryRuntime')" width="560px" append-to-body @close="cancelGitRuntime">
       <GitRuntimeSetup @ready="resumeGitWorkspace" />
     </el-dialog>
+    <SvnBranches ref="branchesDialog" />
+    <SvnRelocateAction ref="relocateDialog" />
     <el-dialog v-model="moveDialogOpen" :title="$t('workspace.moveToGroup')" width="360px">
       <p class="move-project-name">{{ movePath ? workspaceStore.workspaceName(movePath) : '' }}</p>
       <el-select v-model="moveGroupId" :aria-label="$t('workspace.moveToGroup')" style="width: 100%">
@@ -110,26 +112,31 @@
                 <el-dropdown-item command="rename">{{ $t('workspace.renameGroup') }}</el-dropdown-item>
                 <el-dropdown-item command="up" :disabled="group.id === workspaceStore.organization.groups[0]?.id">{{ $t('workspace.moveUp') }}</el-dropdown-item>
                 <el-dropdown-item command="down" :disabled="group.id === workspaceStore.organization.groups.slice(-1)[0]?.id">{{ $t('workspace.moveDown') }}</el-dropdown-item>
-                <el-dropdown-item divided command="remove">{{ $t('workspace.deleteGroup') }}</el-dropdown-item>
+                <el-dropdown-item divided class="menu-danger" command="remove">{{ $t('workspace.deleteGroup') }}</el-dropdown-item>
               </el-dropdown-menu></template></el-dropdown>
             </div>
-            <div v-show="projectSearch.trim() || !group.collapsed">
-              <el-dropdown v-for="path in group.paths" :key="path" trigger="contextmenu" @command="handleProjectCommand(path, $event)">
-                <button class="project-item" :class="{ active: path === workspaceStore.currentPath }" :aria-pressed="path === workspaceStore.currentPath" :title="projectTitle(path)" :disabled="workspaceStore.operationBusy" draggable="true" @dragstart="draggedProject = path" @dragend="draggedProject = null" @dragover.prevent @drop.prevent="dropProject(path)" @click="switchProject(path)">
+            <div v-show="projectSearch.trim() || !group.collapsed" class="project-entries">
+              <el-dropdown v-for="path in group.paths" :key="path" trigger="contextmenu"
+                :ref="(el: unknown) => registerProjectMenu(path, el)" popper-class="app-context-menu" :show-arrow="false"
+                placement="bottom-start" max-height="calc(100vh - 32px)" :popper-options="projectMenuOptions"
+                @command="handleProjectCommand(path, $event)">
+                <button class="project-item" @contextmenu.capture="prepareProjectMenu(path, $event)" @keydown.capture="menuPoint = null" :class="{ active: path === workspaceStore.currentPath }" :aria-pressed="path === workspaceStore.currentPath" :title="projectTitle(path)" :disabled="workspaceStore.operationBusy" draggable="true" @dragstart="draggedProject = path" @dragend="draggedProject = null" @dragover.prevent @drop.prevent="dropProject(path)" @click="switchProject(path)">
                   <el-icon><Folder /></el-icon>
                   <span class="project-copy"><strong>{{ workspaceStore.workspaceName(path) }}</strong><small>{{ path }}</small></span>
                   <span v-if="workspaceStore.projectSummaries[path]" class="project-count" :title="$t('workspace.lastScanned')">{{ workspaceStore.projectSummaries[path].count }}</span>
                 </button>
                 <template #dropdown>
                   <el-dropdown-menu>
-                    <el-dropdown-item command="open">{{ $t('openIn.explorer') }}</el-dropdown-item>
-                    <el-dropdown-item v-if="!isGitRepository(path)" command="copy-svn-url">{{ $t('workspace.copySvnUrl') }}</el-dropdown-item>
-                    <el-dropdown-item command="copy">{{ $t('workspace.copyPath') }}</el-dropdown-item>
-                    <el-dropdown-item command="rename">{{ $t('workspace.editDisplayName') }}</el-dropdown-item>
-                    <el-dropdown-item command="move">{{ $t('workspace.moveToGroup') }}</el-dropdown-item>
-                    <el-dropdown-item command="up" :disabled="path === workspaceStore.groupPaths(group.id)[0]">{{ $t('workspace.moveUp') }}</el-dropdown-item>
-                    <el-dropdown-item command="down" :disabled="path === workspaceStore.groupPaths(group.id).slice(-1)[0]">{{ $t('workspace.moveDown') }}</el-dropdown-item>
-                    <el-dropdown-item divided command="remove" :disabled="workspaceStore.operationBusy || workspaceStore.isLoading">{{ $t('workspace.removeWorkspace') }}</el-dropdown-item>
+                    <el-dropdown-item :icon="FolderOpenedIcon" command="open">{{ $t('openIn.explorer') }}</el-dropdown-item>
+                    <el-dropdown-item :icon="CopyDocument" command="copy">{{ $t('workspace.copyPath') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="menuSvnPath === path" :icon="Link" command="copy-svn-url">{{ $t('workspace.copySvnUrl') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="menuSvnPath === path" :icon="GitBranch" command="branches" :disabled="workspaceStore.operationBusy || workspaceStore.isLoading">{{ $t('svnTools.title') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="menuSvnPath === path" :icon="SwapHoriz" command="relocate" :disabled="workspaceStore.operationBusy || workspaceStore.isLoading">{{ $t('svnActions.relocate') }}</el-dropdown-item>
+                    <el-dropdown-item divided :icon="Edit" command="rename">{{ $t('workspace.editDisplayName') }}</el-dropdown-item>
+                    <el-dropdown-item :icon="DriveFileMove" command="move">{{ $t('workspace.moveToGroup') }}</el-dropdown-item>
+                    <el-dropdown-item :icon="ArrowUp" command="up" :disabled="path === workspaceStore.groupPaths(group.id)[0]">{{ $t('workspace.moveUp') }}</el-dropdown-item>
+                    <el-dropdown-item :icon="ArrowDown" command="down" :disabled="path === workspaceStore.groupPaths(group.id).slice(-1)[0]">{{ $t('workspace.moveDown') }}</el-dropdown-item>
+                    <el-dropdown-item divided class="menu-danger" :icon="Minus" command="remove" :disabled="workspaceStore.operationBusy || workspaceStore.isLoading">{{ $t('workspace.removeWorkspace') }}</el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
@@ -206,7 +213,9 @@ import { useSettings } from '@/composables/useSettings'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { repositoryKind } from '@/api/git'
-import { isGitRepository, launchWorkspacePath, openWorkspaceTarget, svnInfo, type OpenWorkspaceTarget } from '@/api/svn'
+import SvnBranches from '@/components/SvnBranches.vue'
+import SvnRelocateAction from '@/components/SvnRelocateAction.vue'
+import { launchWorkspacePath, openWorkspaceTarget, svnInfo, type OpenWorkspaceTarget } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { writeClipboardText } from '@/utils/clipboard'
 import { useWorkspace } from '@/composables/useWorkspace'
@@ -215,6 +224,14 @@ import { useIncomingUpdates, incomingCheckIntervalMs } from '@/composables/useIn
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue'
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
+  CopyDocument,
+  DriveFileMove,
+  Edit,
+  Link,
+  Minus,
+  SwapHoriz,
   FolderAdd,
   GitBranch,
   Properties as PropertyIcon,
@@ -354,6 +371,49 @@ const dropProject = (target: string) => {
   if (!workspaceStore.operationBusy && draggedProject.value) workspaceStore.moveProject(draggedProject.value, target)
   draggedProject.value = null
 }
+const branchesDialog = ref<InstanceType<typeof SvnBranches> | null>(null)
+const relocateDialog = ref<InstanceType<typeof SvnRelocateAction> | null>(null)
+const menuSvnPath = ref('')
+const projectMenus = new Map<string, { handleClose(): void }>()
+function registerProjectMenu(path: string, dropdown: unknown) {
+  if (dropdown) projectMenus.set(path, dropdown as { handleClose(): void })
+  else projectMenus.delete(path)
+}
+let lastMenuPath = ''
+let menuRequest = 0
+// Anchor at the pointer while keeping the project button as the keyboard trigger.
+const menuPoint = ref<{ x: number; y: number } | null>(null)
+const projectMenuOptions = {
+  strategy: 'fixed',
+  modifiers: [
+    {
+      name: 'projectPointer',
+      enabled: true,
+      phase: 'beforeRead',
+      fn({ state }: { state: { rects: { reference: DOMRect } } }) {
+        if (menuPoint.value) state.rects.reference = new DOMRect(menuPoint.value.x, menuPoint.value.y, 0, 0)
+      },
+    },
+    { name: 'offset', options: { offset: [0, 3] } },
+    { name: 'flip', options: { fallbackPlacements: ['top-start'], padding: 6 } },
+    { name: 'preventOverflow', options: { altAxis: true, tether: false, padding: 6 } },
+  ],
+}
+
+async function prepareProjectMenu(path: string, event: MouseEvent) {
+  if (lastMenuPath !== path) projectMenus.get(lastMenuPath)?.handleClose()
+  lastMenuPath = path
+  menuPoint.value = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : null
+  const request = ++menuRequest
+  menuSvnPath.value = ''
+  try {
+    const kind = await repositoryKind(path)
+    if (request === menuRequest && kind === 'svn') menuSvnPath.value = path
+  } catch {
+    // Keep local project actions available when repository detection fails.
+  }
+}
+
 const handleProjectCommand = async (path: string, command: string) => {
   try {
     if (command === 'rename') {
@@ -367,6 +427,8 @@ const handleProjectCommand = async (path: string, command: string) => {
       movePath.value = path; moveGroupId.value = workspaceStore.projectGroup(path); moveDialogOpen.value = true
     }
     if (command === 'open') await openWorkspaceTarget(path, 'explorer')
+    if (command === 'branches' && menuSvnPath.value === path) await branchesDialog.value?.open(path)
+    if (command === 'relocate' && menuSvnPath.value === path) await relocateDialog.value?.open(path)
     if (command === 'copy-svn-url') {
       if (await repositoryKind(path) !== 'svn') throw new Error(t('workspace.svnUrlUnavailable'))
       const { url } = await svnInfo(path)
@@ -562,7 +624,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 16px;
   min-height: var(--app-size-toolbar);
-  padding: 10px 18px;
+  padding: 4px 14px;
   background: var(--app-color-toolbar);
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
   box-shadow: none;
@@ -590,13 +652,13 @@ onUnmounted(() => {
   min-width: 112px;
   padding: 0 10px 0 0;
   border: 0;
-  border-radius: var(--app-radius-full);
+  border-radius: var(--app-radius-md);
   color: var(--md-sys-color-on-surface);
   background: transparent;
   cursor: pointer;
   transition:
-    color var(--app-transition-fast),
-    background-color var(--app-transition-fast);
+    color var(--app-transition-control),
+    background-color var(--app-transition-control);
 }
 
 .brand-button:hover {
@@ -608,7 +670,7 @@ onUnmounted(() => {
   place-items: center;
   width: var(--app-size-control-compact);
   height: var(--app-size-control-compact);
-  border-radius: 11px;
+  border-radius: var(--app-radius-md);
   color: var(--md-sys-color-on-primary);
   background: transparent;
   box-shadow: none;
@@ -657,7 +719,7 @@ onUnmounted(() => {
   min-width: 16px;
   height: 16px;
   padding: 0 3px;
-  border-radius: 9px;
+  border-radius: var(--app-radius-full);
   background: #c62828;
   color: #fff;
   font-size: 10px;
@@ -677,9 +739,9 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   min-width: 44px;
-  min-height: 56px;
-  gap: 7px;
-  padding: 8px 10px;
+  height: var(--app-size-tool);
+  gap: 3px;
+  padding: 4px 9px;
   white-space: nowrap;
   flex-shrink: 0;
   border: 0;
@@ -689,8 +751,8 @@ onUnmounted(() => {
   font-size: var(--app-font-size-label);
   cursor: pointer;
   transition:
-    color var(--app-transition-fast),
-    background-color var(--app-transition-fast);
+    color var(--app-transition-control),
+    background-color var(--app-transition-control);
 }
 
 .tool-button:hover {
@@ -752,19 +814,19 @@ onUnmounted(() => {
   justify-content: center;
   align-self: center;
   width: auto;
-  min-height: 56px;
+  height: var(--app-size-tool);
   flex-direction: column;
-  gap: 7px;
-  padding: 8px 10px;
+  gap: 3px;
+  padding: 4px 9px;
   border: 0;
   border-radius: var(--app-radius-md);
   color: var(--md-sys-color-on-surface-variant);
   background: transparent;
   cursor: pointer;
   transition:
-    color var(--app-transition-fast),
-    background-color var(--app-transition-fast),
-    border-color var(--app-transition-fast);
+    color var(--app-transition-control),
+    background-color var(--app-transition-control),
+    border-color var(--app-transition-control);
 }
 
 .open-in-trigger:hover,
@@ -801,12 +863,6 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-:global(.toolbar-dropdown .el-dropdown-menu__item .el-icon) {
-  margin-right: 10px;
-  color: inherit;
-  font-size: 19px;
-}
-
 :global(.toolbar-dropdown .el-dropdown-menu__item.is-current-target) {
   color: var(--md-sys-color-on-primary-container);
   background: var(--md-sys-color-primary-container);
@@ -841,12 +897,13 @@ onUnmounted(() => {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 14px 10px;
+  padding: 10px 8px;
   background: var(--app-color-sidebar);
   border-right: 1px solid var(--md-sys-color-outline-variant);
 }
 
-.project-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; }
+.project-entries { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 3px; }
+.project-list { display: flex; flex-direction: column; gap: 9px; min-height: 0; overflow: auto; }
 .project-group :deep(.el-dropdown) { display: block; flex-shrink: 0; min-width: 0; }
 .project-search-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--app-color-sidebar-text); }
 .project-search { flex: 1; min-width: 0; }
@@ -861,18 +918,19 @@ onUnmounted(() => {
 .group-toggle:focus-visible, .group-action:focus-visible, .project-item:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
 .group-toggle > span:last-child, .project-count { font-variant-numeric: tabular-nums; }
 .move-project-name { overflow-wrap: anywhere; }
-.project-item, .project-add { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px; border: 0; border-radius: var(--app-radius-sm); color: var(--app-color-sidebar-text); background: transparent; font: inherit; font-size: var(--app-font-size-label); text-align: left; cursor: pointer; }
+.project-item, .project-add { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--app-size-project); padding: 4px 8px; border: 0; border-radius: var(--app-radius-sm); color: var(--app-color-sidebar-text); background: transparent; font: inherit; font-size: var(--app-font-size-label); text-align: left; cursor: pointer; }
 .project-item:hover, .project-add:hover { color: var(--app-color-sidebar-selected-text); background: var(--app-color-sidebar-hover); }
 .project-item.active { color: var(--app-color-sidebar-selected-text); background: var(--app-color-sidebar-selected); }
+.project-item { -webkit-user-select: none; user-select: none; }
 .project-item:disabled, .project-add:disabled { cursor: not-allowed; opacity: .6; }
-.project-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 3px; }
+.project-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 3px; line-height: 1.35; }
 .project-copy strong, .project-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-copy small { color: var(--app-color-sidebar-muted); font-size: var(--app-font-size-xs); }
 .project-count { font-size: var(--app-font-size-xs); font-variant-numeric: tabular-nums; }
 .project-add-actions { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 8px; flex-shrink: 0; }
 .project-add {
-  min-height: 36px;
-  padding: 6px 10px;
+  min-height: 32px;
+  padding: 4px 10px;
   gap: 8px;
   flex-shrink: 0;
   justify-content: center;
@@ -880,7 +938,7 @@ onUnmounted(() => {
   background: var(--md-sys-color-primary);
   font-weight: var(--app-font-weight-semibold);
   box-shadow: var(--md-sys-elevation-1);
-  transition: background var(--app-transition-fast), box-shadow var(--app-transition-fast);
+  transition: background var(--app-transition-control), box-shadow var(--app-transition-control);
 }
 .project-add:hover {
   color: var(--md-sys-color-on-primary);
@@ -902,9 +960,8 @@ onUnmounted(() => {
   margin: 6px;
   overflow: hidden;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--app-radius-sm);
+  border-radius: var(--app-radius-xs);
   background: var(--md-sys-color-surface-container-lowest);
-  box-shadow: var(--md-sys-elevation-2);
 }
 
 .route-header {
@@ -913,11 +970,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 24px;
+  padding: 0 14px;
   background: var(--md-sys-color-surface-container-lowest);
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
   color: var(--md-sys-color-on-surface);
-  font-size: var(--app-font-size-title);
+  font-size: var(--app-font-size-subtitle);
 }
 
 .route-title {
@@ -998,12 +1055,12 @@ onUnmounted(() => {
 }
 
 .route-content :deep(.el-card__header) {
-  padding: 14px 24px;
+  padding: 8px 16px;
   background: var(--md-sys-color-surface-container-lowest);
 }
 
 .route-content :deep(.el-card__body) {
-  padding: 24px;
+  padding: 16px;
 }
 
 .route-content :deep(.checkout-view),
@@ -1086,7 +1143,7 @@ onUnmounted(() => {
 }
 
 @media (max-width: 1180px) {
-  .fork-toolbar { gap: 8px; min-height: 64px; padding: 4px 12px; }
+  .fork-toolbar { gap: 8px; padding: 4px 12px; }
   .toolbar-actions, .toolbar-group-right { gap: 4px; }
   .toolbar-divider { margin-inline: 2px; }
   .tool-button, .open-in-trigger { padding-inline: 8px; }
@@ -1104,7 +1161,6 @@ onUnmounted(() => {
   .shell-sidebar { width: auto !important; max-height: 170px; padding: 8px; border-right: 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
   .project-list { flex-direction: row; overflow-x: auto; flex-shrink: 0; }
   .project-group :deep(.el-dropdown) { flex: 0 0 180px; }
-  .project-item { min-height: 44px; }
   .project-copy small, .sidebar-resizer { display: none; }
   .project-add { min-height: 32px; padding: 4px 8px; }
   .route-header { padding-inline: 12px; gap: 8px; }

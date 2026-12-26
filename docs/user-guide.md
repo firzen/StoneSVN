@@ -214,7 +214,7 @@ If content cannot be read safely, review the original conflict information and r
 
 In **Settings → Default diff tool**, choose StoneSVN, VS Code, or a custom application. For a custom application, browse to the executable and include both `{left}` and `{right}` in its arguments. For example, use `--diff {left} {right}` with the VS Code CLI. **Test tool** opens two sample files.
 
-Opening a text comparison launches the selected external tool. With the built-in default, use **VS Code** on the comparison page for a single comparison. The external comparison button is also available beside a Workspace text preview and in each eligible Commit file row. StoneSVN supplies two temporary copies. Edits to those copies stay separate from the working copy. StoneSVN removes comparisons older than 24 hours at startup. Resolve conflicts in the built-in editor.
+Opening a text comparison launches the selected external tool. With the built-in default, use **VS Code** on the comparison page for a single comparison. The external comparison button is also available beside a Workspace text preview and in each eligible Commit file row. For SVN images and binary files, use the external comparison button to send both versions as raw bytes to a tool that supports the file type. StoneSVN supplies two temporary copies. Edits to those copies stay separate from the working copy. StoneSVN removes comparisons older than 24 hours at startup. Resolve conflicts in the built-in editor.
 
 Use the file list button to show or hide the list. Drag its edge to resize it. The list starts collapsed for a single file or a narrow view. **Focus mode** hides navigation and the file list. Press Esc to restore the layout, then Esc again to return.
 
@@ -224,7 +224,7 @@ Use the − / + buttons beside diff search to adjust text from 10 to 28 pixels. 
 
 ## Browse commit history
 
-Timeline shows 20 commits per page. Use Previous/Next, combine author/keyword/date conditions, then Query; Reset clears them.
+Timeline loads 20 commits at a time. It automatically fetches more when you scroll near the bottom or the list does not fill the window. You can also select Load more to retry a failed request. Combine author, keyword and date filters and select Query. Select Reset to clear them.
 
 Check a revision, then Shift-click another checkbox to select the intervening rows in the displayed order. The footer counts all selected revisions and those outside the current page. Use the header checkbox to clear the selection. In branch history, a previously merged revision can be compared. **Merge selected** requires every selected revision to be eligible.
 
@@ -265,7 +265,7 @@ If saving succeeds but removing local edits fails, the record is retained: refre
 
 ## File and folder history
 
-Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Click a revision or message, or double-click a row, to open commit details. Check two revisions and choose **Compare selected** to see their differences. In file history, choose **Diff** for a single change. Choose Entire project to clear the path. For line annotations, use `svn blame`.
+Open Timeline from the toolbar for project history. In Properties, right-click a file or folder and choose Timeline to limit history to that path. You can also enter a path in Timeline and press Enter. Click a revision or message, or double-click a row, to open commit details. Check two revisions and choose **Compare selected** to see their differences. In file history, choose **Diff** for a single change. Choose Entire project to clear the path. Choose **Line blame** for a UTF-8 text file to see the author and revision of each line. Workspace and file history use BASE, excluding local edits. Open commit details for a specific revision. Hover over a line for the date and message or click its revision to see the diff.
 
 ## Settings and display
 
@@ -322,7 +322,9 @@ Properties supports versioned rename/move, scheduled deletion, and recursive rev
 
 Resolve Conflicts opens the dedicated comparison from the workspace or Properties. Text and property conflicts are reviewed separately; supported file edit/delete tree conflicts offer keep/delete choices. Other tree conflicts and unreadable conflict values require manual handling. Applying a resolution does not commit it.
 
-Relocate Repository URL handles a full address change for the same repository. SVN validates repository identity. It neither switches branches nor relocates external working copies automatically. Switch and general-purpose Merge require another client or CLI.
+When the same repository moves, right-click the SVN working copy in the left project list and select **Relocate repository…** below **Copy URL**. You can do this without switching projects. Check the local path and current URL, then enter the full new URL for that working copy and select **Relocate**. SVN validates repository identity. It neither switches branches nor relocates external working copies automatically.
+
+Right-click an SVN project and choose **Branches and tags**. Browse the repository or enter a repository-relative path such as `^/team/branches`. Creating a branch or tag commits a server-side copy immediately after confirmation. It uses HEAD or the revision you enter and excludes local edits. You can switch after creating a branch. Finish or stash tracked changes before switching. If the copy succeeds but switching fails, switch to the existing branch after resolving the issue. For the active project, select a source in **Switch branch** to preview a merge in Timeline.
 
 SVN base content, local edits, and repository history are different layers: Refresh checks local state, Update retrieves remote content, Commit sends local changes, Revert discards local edits, and Stash saves work locally. Confirm the intended layer before acting.
 

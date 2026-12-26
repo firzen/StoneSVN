@@ -5,7 +5,7 @@
     <el-alert v-else-if="error" :title="t('conflicts.loadFailed')" :description="error" type="error" :closable="false" />
     <template v-if="details && !loading">
       <div class="conflict-toolbar">
-        <div class="conflict-tabs" role="tablist" :aria-label="t('conflicts.title')">
+        <div class="conflict-tabs segments" role="tablist" :aria-label="t('conflicts.title')">
           <button v-if="details.text" type="button" role="tab" :aria-selected="mode === 'text'" @click="mode = 'text'">{{ t('conflicts.text') }}</button>
           <button v-if="details.property" type="button" role="tab" :aria-selected="mode === 'property'" @click="mode = 'property'">{{ t('conflicts.property') }} · {{ details.properties.length || '—' }}</button>
           <button v-if="details.tree" type="button" role="tab" :aria-selected="mode === 'tree'" @click="mode = 'tree'">{{ t('conflicts.tree') }}</button>
@@ -194,14 +194,12 @@ async function apply() {
 .conflict-file-header code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--app-font-family-mono); }
 .conflict-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--el-border-color-light); }
 .conflict-toolbar > label { white-space: nowrap; font-size: 12px; }
-.conflict-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-.conflict-tabs button { padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; color: var(--el-text-color-secondary); font: inherit; cursor: pointer; }
-.conflict-tabs button[aria-selected=true] { background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); }
+.conflict-tabs { flex-wrap: wrap; }
 .compare-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 12px; }
 .conflict-navigation, .choice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .conflict-navigation > span { font-size: 12px; color: var(--el-text-color-secondary); }
 .choice-actions :deep(.el-button + .el-button) { margin-left: 0; }
-select { max-width: 100%; border: 1px solid var(--el-border-color); padding: 4px 8px; border-radius: 4px; background: var(--el-bg-color); color: var(--el-text-color-primary); font: inherit; }
+select { max-width: 100%; border: 1px solid var(--el-border-color); padding: 4px 8px; border-radius: var(--app-radius-xs); background: var(--el-bg-color); color: var(--el-text-color-primary); font: inherit; }
 .compare-column-headings { display: grid; grid-template-columns: 1fr 1fr; border-block: 1px solid var(--el-border-color-light); background: var(--el-fill-color-light); }
 .compare-column-headings > * { display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
 .compare-column-headings > :last-child { border-left: 1px solid var(--el-border-color-light); }

@@ -37,6 +37,101 @@ async function settle(page) {
   // Allow CSS transitions to finish before deterministic capture.
   await page.waitForTimeout(450)
 }
+async function checkDesktopControls(page, locale, theme) {
+  const mismatches = await page.evaluate(() => {
+    const expected = {
+      '.fork-toolbar': 60, '.route-header': 42, '.project-item': 50, '.panel-header': 44, '.fork-status': 24,
+      '.workspace-files .file-item': 40, '.file-actions .el-button': 26, '.diff-stats .el-button': 28, '.external-diff': 26,
+    }
+    return Object.entries(expected).flatMap(([selector, height]) => {
+      const nodes = [...document.querySelectorAll(selector)]
+      if (!nodes.length) return [`Missing ${selector}`]
+      return nodes.filter(el => el.offsetHeight !== height).map(el => `${selector} expected ${height}, got ${el.offsetHeight}`)
+    })
+  })
+  if (mismatches.length) throw new Error(`Control heights for ${locale}/${theme}: ${mismatches.join(', ')}`)
+  const file = page.locator('.workspace-files .file-item.selected .file-path')
+  if (theme === 'light') await file.click({ button: 'right' })
+  else await file.press('Shift+F10')
+  const fileMenu = page.locator('.app-context-menu:visible')
+  await fileMenu.waitFor()
+  if (await fileMenu.locator('.el-dropdown-menu__item').count() !== 3) throw new Error('Missing file menu actions')
+  await page.waitForFunction(() => document.activeElement?.closest('.app-context-menu') !== null)
+  await page.keyboard.press('Escape')
+  await fileMenu.waitFor({ state: 'hidden' })
+  const project = page.locator('.project-item').first()
+  await project.click({ button: 'right' })
+  const menu = page.locator('.app-context-menu:visible')
+  const title = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.t('svnTools.title'))
+  const branch = menu.getByText(title, { exact: true })
+  await branch.waitFor()
+  const menuFits = await menu.evaluate(el => getComputedStyle(el).borderRadius === '7px'
+    && [...el.querySelectorAll('.el-dropdown-menu__item')].every(item => item.offsetHeight === 30))
+  if (!menuFits) throw new Error(`Project menu dimensions changed for ${locale}/${theme}`)
+  await branch.click()
+  const dialog = page.locator('.el-dialog:visible')
+  await dialog.locator('.directories button').first().waitFor()
+  await dialog.locator('.el-radio-button').nth(1).click()
+  await dialog.locator('textarea').waitFor()
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 800, height: 540 })
+  await settle(page)
+  const fits = await dialog.evaluate(el => getComputedStyle(el).borderRadius === '10px'
+    && el.querySelector('.el-dialog__footer').getBoundingClientRect().bottom <= innerHeight
+    && el.querySelector('.el-dialog__body').scrollWidth <= el.querySelector('.el-dialog__body').clientWidth)
+  if (!fits) throw new Error(`Branch dialog overflow for ${locale}/${theme}`)
+  await dialog.locator('.el-dialog__headerbtn').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await page.setViewportSize(viewport)
+  await page.locator('.diff-stats .el-button').first().click()
+  await dialog.locator('.source-row').first().waitFor()
+  await dialog.locator('.el-dialog__headerbtn').click()
+  await dialog.waitFor({ state: 'hidden' })
+}
+
+async function checkAdaptiveLayout(page, locale) {
+  const navigate = name => page.evaluate(async name => {
+    await document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name })
+  }, name)
+  const viewport = page.viewportSize()
+  await navigate('log')
+  await page.waitForSelector('.log-table .revision-check')
+  await page.locator('.revision-check').first().check()
+  for (const width of [800, 1024, 1440]) {
+    await page.setViewportSize({ width, height: width === 800 ? 600 : 900 })
+    await settle(page)
+    const fits = await page.locator('.log-content').evaluate(el => {
+      const table = el.querySelector('.el-table__body-wrapper .el-scrollbar__wrap')
+      const date = el.querySelector('.el-date-editor').getBoundingClientRect()
+      const actions = el.querySelector('.filter-actions').getBoundingClientRect()
+      const footer = el.querySelector('.log-pagination').getBoundingClientRect()
+      return table.scrollWidth <= table.clientWidth + 1 && date.right <= actions.left
+        && footer.bottom <= innerHeight && el.querySelector('.revision-check').checked
+        && Boolean(el.querySelector('.row-author')) === (el.clientWidth < 680)
+    })
+    if (!fits) throw new Error(`Timeline overflow or lost selection at ${width}px for ${locale}`)
+    if (width === 800) {
+      await page.locator('.revision-link').first().click()
+      await page.locator('.log-dialog .detail-path').first().waitFor()
+      await page.locator('.log-dialog .el-dialog__headerbtn').click()
+      await page.locator('.log-dialog').waitFor({ state: 'hidden' })
+    }
+  }
+  await page.locator('.revision-check').first().uncheck()
+  await navigate('checkout')
+  await page.setViewportSize({ width: 800, height: 600 })
+  await settle(page)
+  const browse = await page.locator('.checkout-form .browse-button').evaluateAll(nodes =>
+    nodes.map(node => ({ width: node.offsetWidth, right: node.getBoundingClientRect().right, height: node.offsetHeight })))
+  if (browse.length !== 2 || browse.some(b => b.width < 90 || b.height !== 30 || b.right !== browse[0].right)) {
+    throw new Error(`Checkout browse buttons do not align for ${locale}`)
+  }
+  await page.getByRole('tab', { name: 'Git', exact: true }).click()
+  if (await page.locator('.checkout-form .browse-button').count() !== 1) throw new Error('Git destination picker missing')
+  await page.getByRole('tab', { name: 'SVN', exact: true }).click()
+  await page.setViewportSize(viewport)
+}
+
 async function main() {
   fs.mkdirSync(screenshots, { recursive: true })
   const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) })
@@ -83,6 +178,7 @@ async function main() {
         const commitSizeLabel = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.t('properties.size'))
         await page.evaluate(() => { void document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'commit' }) })
         await page.getByRole('columnheader', { name: commitSizeLabel, exact: true }).waitFor()
+        if (await page.locator('.commit-file-row').first().evaluate(row => row.offsetHeight) !== 30) throw new Error(`Wrong commit row height for ${lang}`)
         const formattedSize = `${new Intl.NumberFormat(locale).format(1.5)} KiB`
         await page.getByRole('gridcell', { name: formattedSize, exact: true }).waitFor()
         await page.evaluate(() => { void document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'workspace' }) })
@@ -101,6 +197,7 @@ async function main() {
         const actual = await page.evaluate(async () => (await import('/src/i18n/index.ts')).default.global.locale.value)
           if (actual !== locale) throw new Error(`Wrong screenshot locale: ${actual}`)
           const otherFile = page.locator('.workspace-files .file-item').filter({ has: page.locator('.file-path[title="docs/user-guide.md"]') })
+          await otherFile.hover()
           await otherFile.locator('.open-file-button').click()
           await page.waitForFunction(() => window.__documentationOpenedFile?.file === 'docs/user-guide.md')
           if (await page.locator('.workspace-files .file-item.selected .file-path').getAttribute('title') !== 'src/config.ts') throw new Error('Opening a file changed the workspace selection')
@@ -116,11 +213,13 @@ async function main() {
           await settle(page)
           if (await page.locator('.toolbar-actions [aria-controls="blame"], .toolbar-actions [title="Blame"], .toolbar-actions [title="追溯"]').count()) throw new Error('Unexpected Blame toolbar action')
           await page.screenshot({ path: path.join(screenshots, `${lang}-workspace-${theme}.png`) })
+          if (includeDetails) await checkDesktopControls(page, locale, theme)
           if (includeDetails && ['en', 'zh-CN'].includes(lang) && theme === 'light') {
             await page.locator('.workspace-layout .center-panel').screenshot({ path: path.join(screenshots, `${lang}-file-status.png`) })
             await page.locator('.workspace-layout .right-panel').screenshot({ path: path.join(screenshots, `${lang}-diff.png`) })
           }
         }
+        if (includeDetails) await checkAdaptiveLayout(page, locale)
         await page.evaluate(async () => {
           (await import('/src/composables/useSettings.ts')).useSettings().updateSettings({ theme: 'light' })
           await (await import('/docs/images/workspace-demo.js')).showPropertiesDemo()
@@ -140,8 +239,9 @@ async function main() {
           await page.screenshot({ path: path.join(screenshots, `${lang}-properties-dark.png`) })
           await page.evaluate(async () => {
             (await import('/src/composables/useSettings.ts')).useSettings().updateSettings({ theme: 'light' })
-            await document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'commit' })
+            void document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'commit' })
           })
+          await page.waitForSelector('.commit-file-row')
           await settle(page)
           await page.screenshot({ path: path.join(screenshots, `${lang}-commit.png`) })
           for (const [file, count] of [['notes/release-checklist.md', 1], ['docs/images/workspace.png', 2], ['src/config.ts', 3]]) {
@@ -201,7 +301,7 @@ async function main() {
           }
           await page.evaluate(async () => {
             await (await import('/docs/images/workspace-demo.js')).showConflictDemo('text')
-            await document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'workspace' })
+            void document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ name: 'workspace' })
           })
           await page.locator('.file-path[title="src/shipping-policy.ts"]').click()
           await page.waitForSelector('.right-panel .conflict-preview .monaco-diff-editor')

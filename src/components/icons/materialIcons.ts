@@ -12,6 +12,9 @@ const createMaterialIcon = (componentName: string, symbol: string) => defineComp
   },
 })
 
+export const ArrowUp = createMaterialIcon('ArrowUp', 'keyboard_arrow_up')
+export const DriveFileMove = createMaterialIcon('DriveFileMove', 'drive_file_move')
+export const SwapHoriz = createMaterialIcon('SwapHoriz', 'swap_horiz')
 export const ArrowDown = createMaterialIcon('ArrowDown', 'keyboard_arrow_down')
 export const ArrowLeft = createMaterialIcon('ArrowLeft', 'arrow_back')
 export const ArrowRight = createMaterialIcon('ArrowRight', 'arrow_forward')

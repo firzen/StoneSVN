@@ -241,8 +241,8 @@ export async function openWorkspaceFile(path: string, file: string): Promise<voi
   return invoke<void>('open_workspace_file', { path, file })
 }
 
-export async function svnBlame(workspacePath: string, file: string): Promise<BlameLine[]> {
-  return invokeWithConnectionPrompt<BlameLine[]>('svn_blame', { workspacePath, file })
+export async function svnBlame(workspacePath: string, file: string, revision?: number): Promise<BlameLine[]> {
+  return invokeWithConnectionPrompt<BlameLine[]>('svn_blame', { workspacePath, file, revision })
 }
 
 export async function svnExportRevision(path: string, revision: Revision, destination: string, operation?: SvnOperationOptions): Promise<void> {
@@ -315,9 +315,14 @@ export async function svnCleanup(path: string): Promise<CommandResult> {
   return invoke<CommandResult>('svn_cleanup', { path })
 }
 
-export async function svnSwitch(path: string, url: string): Promise<CommandResult> {
-  await checkConnection(url.includes('://') ? url : path)
-  return invoke<CommandResult>('svn_switch', { path, url })
+export async function svnSwitch(path: string, source: string, target: string): Promise<UpdateResult> {
+  await checkConnection(path)
+  return invoke<UpdateResult>('svn_switch', { path, source, target })
+}
+
+export async function svnCreateBranch(path: string, source: string, target: string, revision: number | undefined, message: string) {
+  await checkConnection(path)
+  return invoke<string>('svn_create_branch', { path, source, target, revision, message })
 }
 
 export interface MergePlan {

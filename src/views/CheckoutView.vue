@@ -26,10 +26,10 @@
             <template #prefix>
               <el-icon><Link /></el-icon>
             </template>
-            <template v-if="repositoryType === 'svn'" #append>
-              <el-button @click="browse" :loading="browsing" :disabled="!form.url.trim() || loading">{{ $t('common.browse') }}</el-button>
-            </template>
           </el-input>
+          <el-button v-if="repositoryType === 'svn'" class="browse-button" @click="browse" :loading="browsing" :disabled="!form.url.trim() || loading">
+            <el-icon v-if="!browsing"><FolderOpened /></el-icon><span>{{ $t('common.browse') }}</span>
+          </el-button>
         </el-form-item>
 
         <el-dialog v-model="browserVisible" :title="$t('checkout.selectDirectory')" width="640px" append-to-body>
@@ -64,13 +64,10 @@
             <template #prefix>
               <el-icon><Folder /></el-icon>
             </template>
-            <template #append>
-              <el-button @click="selectDirectory">
-                <el-icon><FolderOpened /></el-icon>
-                {{ $t('common.browse') }}
-              </el-button>
-            </template>
           </el-input>
+          <el-button class="browse-button" @click="selectDirectory">
+            <el-icon><FolderOpened /></el-icon><span>{{ $t('common.browse') }}</span>
+          </el-button>
         </el-form-item>
 
         <el-form-item v-if="repositoryType === 'svn'" :label="$t('checkout.revision')" class="form-item">
@@ -88,13 +85,13 @@
         </el-form-item>
 
         <el-form-item class="form-actions">
-          <el-button type="primary" @click="doCheckout" :loading="loading" :disabled="!canCheckout" size="large">
-            <el-icon><Download /></el-icon>
-            {{ $t(repositoryType === 'git' ? form.url.trim() ? 'git.clone' : 'git.init' : 'checkout.startCheckout') }}
+          <el-button type="primary" @click="doCheckout" :loading="loading" :disabled="!canCheckout">
+            <el-icon v-if="!loading"><Download /></el-icon>
+            <span>{{ $t(repositoryType === 'git' ? form.url.trim() ? 'git.clone' : 'git.init' : 'checkout.startCheckout') }}</span>
           </el-button>
-          <el-button @click="resetForm" :disabled="loading" size="large">
+          <el-button @click="resetForm" :disabled="loading">
             <el-icon><RefreshLeft /></el-icon>
-            {{ $t('common.reset') }}
+            <span>{{ $t('common.reset') }}</span>
           </el-button>
         </el-form-item>
       </el-form>
@@ -308,45 +305,25 @@ const resetForm = () => {
 .repository-tabs :deep(.el-tabs__header) { margin: 0; }
 .repository-tabs :deep(.el-tabs__nav-wrap::after) { display: none; }
 .repository-tabs :deep(.el-tabs__content) { display: none; }
-.repository-tabs :deep(.el-tabs__item) { min-width: 84px; height: 40px; font-size: 14px; }
-.svn-checkout-panel { min-width: 0; }
-.checkout-form :deep(.el-form-item__content) { min-width: 0; }
-
-.checkout-view {
-  max-width: 800px;
-  margin: 0 auto;
-  background: var(--md-sys-color-surface);
-}
-
-.checkout-card {
-  border-radius: var(--app-radius-lg);
-  background: var(--md-sys-color-surface);
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-spacing-sm);
-  font-weight: 700;
-}
-
-.checkout-form {
-  margin-top: 0;
-  width: min(680px, 100%);
-}
+.repository-tabs :deep(.el-tabs__item) { min-width: 66px; height: 32px; font-size: var(--app-font-size-label); }
+.checkout-view .checkout-card :deep(> .el-card__header) { padding: 4px 16px 0; }
+.checkout-form { width: min(100%, 800px); }
+.checkout-form :deep(.el-form-item__content) { min-width: 0; gap: 8px; }
+.checkout-form .form-item :deep(.el-form-item__content) { flex-wrap: nowrap; }
+.checkout-form .el-button { margin-left: 0; }
+.checkout-form .browse-button { flex: none; min-width: 90px; }
+.checkout-form .el-button :deep(> span) { display: inline-flex; align-items: center; gap: 6px; }
+.checkout-form .el-button :deep(.el-icon + span) { margin-left: 0; }
+.checkout-form .el-button :deep(.el-icon) { font-size: 15px; }
+.checkout-form .form-actions .el-button--primary { min-width: 104px; }
 
 .checkout-form :deep(.el-form-item__label) {
   position: relative;
   display: block;
   overflow: hidden;
   padding-right: 0;
-  line-height: 22px;
+  line-height: 20px;
+  margin-bottom: 5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -362,11 +339,11 @@ const resetForm = () => {
 }
 
 .form-item {
-  margin-bottom: var(--app-spacing-lg);
+  margin-bottom: 15px;
 }
 
 .checkout-control {
-  width: 100%;
+  flex: 1;
   min-width: 0;
 }
 
@@ -415,12 +392,12 @@ const resetForm = () => {
 }
 
 .revision-control {
-  width: 240px;
+  max-width: 288px;
 }
 
 .form-actions {
   margin-bottom: 0;
-  margin-top: var(--app-spacing-lg);
+  margin-top: 20px;
 }
 
 .output-area {
@@ -458,33 +435,4 @@ const resetForm = () => {
   padding: var(--app-spacing-md);
 }
 
-@media (max-width: 640px) {
-  .checkout-view {
-    padding: 0 var(--app-spacing);
-  }
-  
-  .checkout-form :deep(.el-form-item) {
-    flex-direction: column;
-  }
-  
-  .checkout-form :deep(.el-form-item__label) {
-    text-align: left;
-    padding-bottom: 4px;
-    width: 100% !important;
-  }
-
-  .checkout-control,
-  .revision-control {
-    width: 100%;
-  }
-  
-  .form-actions {
-    display: flex;
-    flex-direction: column;
-  }
-  
-  .form-actions .el-button {
-    width: 100%;
-  }
-}
 </style>

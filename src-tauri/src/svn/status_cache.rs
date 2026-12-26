@@ -25,6 +25,8 @@ struct WorkspaceStatus {
     entries: Option<Vec<SvnStatus>>,
     inventory: Option<Arc<Inventory>>,
     last_full_check: Option<Instant>,
+    #[cfg(windows)]
+    watcher: Option<super::status_watch::Watcher>,
     pending_save: Option<tokio::task::JoinHandle<()>>,
     #[cfg(test)]
     last_query: Option<QueryMode>,
@@ -36,6 +38,8 @@ impl WorkspaceStatus {
             entries: None,
             inventory: None,
             last_full_check: None,
+            #[cfg(windows)]
+            watcher: None,
             pending_save: None,
             #[cfg(test)]
             last_query: None,
@@ -108,7 +112,71 @@ async fn persist_status(
     }));
 }
 
-/// Each scheduled refresh compares filesystem metadata, then scopes SVN queries.
+async fn scoped_status(
+    root: &str,
+    previous: &[SvnStatus],
+    paths: &[String],
+) -> Result<Vec<SvnStatus>, SvnError> {
+    if paths.is_empty() {
+        return Ok(previous.to_vec());
+    }
+    let fresh = status_for_paths(root, paths).await?;
+    Ok(merge_status(previous, fresh, paths))
+}
+
+/// Consume notifications only while the matching full baseline is live.
+/// Taking the inventory before polling ensures cancellation or errors cannot
+/// reuse entries after the OS has consumed an event.
+#[cfg(windows)]
+async fn notified_status(
+    workspace: &mut WorkspaceStatus,
+    root: &Path,
+    mut watcher: super::status_watch::Watcher,
+) -> Option<Vec<SvnStatus>> {
+    let inventory = workspace.inventory.take()?;
+    let watch_root = root.to_path_buf();
+    let result = tokio::task::spawn_blocking(move || {
+        let paths = watcher.poll(&watch_root)?;
+        let paths = status_snapshot::watch_changes(&watch_root, &inventory, paths)?;
+        Ok::<_, std::io::Error>((watcher, inventory, paths))
+    })
+    .await;
+    let (watcher, inventory, paths) = match result {
+        Ok(Ok(result)) => result,
+        Err(error) => {
+            tracing::debug!(%error, "directory notification worker failed");
+            return None;
+        }
+        Ok(Err(error)) => {
+            tracing::debug!(%error, "directory notifications require a full scan");
+            return None;
+        }
+    };
+    let previous = workspace.entries.as_deref()?;
+    let entries = scoped_status(&root.to_string_lossy(), previous, &paths)
+        .await
+        .map_err(|error| tracing::debug!(%error, "notification query requires a full scan"))
+        .ok()?;
+    tracing::debug!(
+        changed_paths = paths.len(),
+        "directory notification status query"
+    );
+    #[cfg(test)]
+    {
+        workspace.last_query = Some(if paths.is_empty() {
+            QueryMode::Reuse
+        } else {
+            QueryMode::Scoped(paths.len())
+        });
+    }
+    // Never persist newer status against the older metadata inventory.
+    workspace.inventory = Some(inventory);
+    workspace.watcher = Some(watcher);
+    workspace.entries = Some(entries.clone());
+    Some(entries)
+}
+
+/// Offline snapshots always require a filesystem check before live reuse.
 pub async fn cached_status(
     path: &str,
     force: bool,
@@ -121,6 +189,20 @@ pub async fn cached_status(
         .map_err(|error| SvnError::CommandFailed(format!("无法访问工作副本：{error}")))?;
     let workspace = get_workspace(&root)?;
     let mut workspace = workspace.lock().await;
+    #[cfg(windows)]
+    if let Some(watcher) = workspace.watcher.take() {
+        let recent = workspace
+            .last_full_check
+            .is_some_and(|time| time.elapsed() < FULL_CHECK_INTERVAL);
+        if !force && recent {
+            if let Some(entries) = notified_status(&mut workspace, &root, watcher).await {
+                return Ok(entries);
+            }
+        }
+        // Forced, expired or lost stream: the original inventory no longer
+        // corresponds to the in-memory results of scoped notification queries.
+        workspace.inventory = None;
+    }
     let scan_root = root.clone();
     let restore_dir = if workspace.entries.is_none() && !force {
         cache_dir.clone()
@@ -131,8 +213,24 @@ pub async fn cached_status(
     // directory/journal baselines for the preceding inventory rather than
     // discarding them and enumerating the entire filesystem again.
     let previous_inventory = workspace.inventory.clone();
-    // Run directory I/O away from the async command thread; enumerate once per
-    // refresh, including while the app is open, with no watcher registration.
+    // Arm before scanning so edits during the scan or SVN query are queued.
+    #[cfg(windows)]
+    let watcher = if previous_inventory
+        .as_deref()
+        .is_none_or(|i| !i.has_journal())
+    {
+        let watch_root = root.clone();
+        tokio::task::spawn_blocking(move || {
+            if !super::status_watch::supports_notifications(&watch_root) {
+                return None;
+            }
+            super::status_watch::Watcher::new(&watch_root).map_err(|error| {
+                tracing::debug!(%error, "directory notifications unavailable; using metadata scans");
+            }).ok()
+        }).await.unwrap_or_default()
+    } else {
+        None
+    };
     let (scan, restored) = tokio::task::spawn_blocking(move || {
         let restored =
             restore_dir.and_then(|directory| status_snapshot::read(&directory, &scan_root));
@@ -156,6 +254,8 @@ pub async fn cached_status(
             (None, None, true)
         }
     };
+    #[cfg(windows)]
+    let watcher = watcher.filter(|_| current.as_deref().is_some_and(|i| !i.has_journal()));
     // USN reasons remain candidates even when an editor preserves mtime/size.
     let changed = hint.or_else(|| {
         workspace
@@ -185,6 +285,10 @@ pub async fn cached_status(
                 persist_status(&mut workspace, &root, directory, before, entries.clone()).await;
             }
         }
+        #[cfg(windows)]
+        {
+            workspace.watcher = watcher;
+        }
         workspace.inventory = current;
         return Ok(entries);
     }
@@ -194,12 +298,14 @@ pub async fn cached_status(
         status(&cwd).await
     } else {
         tracing::debug!(workspace = %cwd, ?paths, "filesystem changes scoped SVN status");
-        match status_for_paths(&cwd, &paths).await {
-            Ok(fresh) => Ok(merge_status(
-                workspace.entries.as_deref().unwrap_or_default(),
-                fresh,
-                &paths,
-            )),
+        match scoped_status(
+            &cwd,
+            workspace.entries.as_deref().unwrap_or_default(),
+            &paths,
+        )
+        .await
+        {
+            Ok(entries) => Ok(entries),
             Err(error) => {
                 tracing::debug!(%error, "scoped status failed; retrying complete scan");
                 used_full_scan = true;
@@ -212,6 +318,10 @@ pub async fn cached_status(
             workspace.entries = Some(entries.clone());
             // Keep the pre-query inventory: any edit during SVN execution will
             // differ on the next poll and be checked again.
+            #[cfg(windows)]
+            {
+                workspace.watcher = watcher;
+            }
             workspace.inventory = current.clone();
             if used_full_scan {
                 workspace.last_full_check = Some(Instant::now());
@@ -305,6 +415,118 @@ mod tests {
     async fn assert_query_mode(root: &Path, expected: QueryMode) {
         let workspace = get_workspace(&fs::canonicalize(root).unwrap()).unwrap();
         assert_eq!(workspace.lock().await.last_query.as_ref(), Some(&expected));
+    }
+
+    #[test]
+    fn notifications_validate_directories_and_administration_before_scoping() {
+        let Some(fixture) = Fixture::new() else {
+            return;
+        };
+        fixture.init();
+        let root = &fixture.wc;
+        let inventory = status_snapshot::capture(root).unwrap();
+        let check = |paths: &[&str]| {
+            status_snapshot::watch_changes(
+                root,
+                &inventory,
+                paths.iter().map(|p| p.to_string()).collect(),
+            )
+        };
+        assert!(check(&[]).unwrap().is_empty());
+        assert_eq!(
+            check(&["src/file@name.txt", "missing"]).unwrap(),
+            ["src/file@name.txt", "missing"]
+        );
+        runtime().block_on(async {
+            let path = root.to_str().unwrap();
+            fs::write(root.join("other.txt"), "keep").unwrap();
+            let previous = status(path).await.unwrap();
+            fs::rename(root.join("src/file@name.txt"), root.join("src/新名@.txt")).unwrap();
+            fs::write(root.join("ignored.tmp"), "ignored").unwrap();
+            let paths = check(&["src/file@name.txt", "src/新名@.txt", "ignored.tmp"]).unwrap();
+            let actual = scoped_status(path, &previous, &paths).await.unwrap();
+            assert_eq!(statuses(&actual), statuses(&status(path).await.unwrap()));
+            assert!(actual.iter().any(|entry| entry.path == "src/新名@.txt"));
+        });
+        assert!(check(&[".svn/wc.db"]).is_err());
+        assert!(check(&["_SVN/entries"]).is_err());
+        fs::rename(root.join("src"), root.join("renamed")).unwrap();
+        assert!(check(&["src"]).is_err());
+        assert!(check(&["renamed"]).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn directory_fallback_skips_inventory_and_detects_timestamp_preserving_edits() {
+        let Some(fixture) = Fixture::new() else {
+            return;
+        };
+        fixture.init();
+        runtime().block_on(async {
+            let path = fixture.wc.to_str().unwrap();
+            // Start from a known modification so SVN itself cannot skip an
+            // equal-size edit based on its pristine timestamp shortcut.
+            let file = fixture.wc.join("src/file@name.txt");
+            fs::write(&file, "edit\n").unwrap();
+            let modified =
+                fs::metadata(&file).unwrap().modified().unwrap() + Duration::from_secs(5);
+            fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(modified))
+                .unwrap();
+            assert_eq!(cached_status(path, false).await.unwrap().len(), 1);
+            let root = fs::canonicalize(&fixture.wc).unwrap();
+            let workspace = get_workspace(&root).unwrap();
+            // Exercise the ordinary-permission fallback even on a build agent
+            // that happens to have access to the volume journal.
+            let inventory = {
+                let mut state = workspace.lock().await;
+                let inventory = Arc::new(state.inventory.as_deref().unwrap().without_journal());
+                state.inventory = Some(inventory.clone());
+                state.watcher = Some(super::super::status_watch::Watcher::new(&root).unwrap());
+                inventory
+            };
+            cached_status(path, false).await.unwrap();
+            assert_query_mode(&fixture.wc, QueryMode::Reuse).await;
+            assert!(Arc::ptr_eq(
+                workspace.lock().await.inventory.as_ref().unwrap(),
+                &inventory,
+            ));
+
+            fs::write(&file, "base\n").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(modified))
+                .unwrap();
+            let expected = statuses(&status(path).await.unwrap());
+            assert!(expected.is_empty());
+            let started = Instant::now();
+            loop {
+                let current = cached_status(path, false).await.unwrap();
+                if statuses(&current) == expected {
+                    break;
+                }
+                assert!(started.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_query_mode(&fixture.wc, QueryMode::Scoped(1)).await;
+            assert!(Arc::ptr_eq(
+                workspace.lock().await.inventory.as_ref().unwrap(),
+                &inventory,
+            ));
+
+            // Forced refresh replaces the entire baseline, even after scoped updates.
+            cached_status(path, true).await.unwrap();
+            assert_query_mode(&fixture.wc, QueryMode::Full).await;
+            assert!(!Arc::ptr_eq(
+                workspace.lock().await.inventory.as_ref().unwrap(),
+                &inventory
+            ));
+        });
     }
 
     #[test]
@@ -538,7 +760,11 @@ mod tests {
             Some(fixture)
         }
         fn svn(&self, args: &[&str]) {
-            let output = Command::new("svn").args(args).output().unwrap();
+            let mut command = Command::new("svn");
+            if self.wc.is_dir() {
+                command.current_dir(&self.wc);
+            }
+            let output = command.args(args).output().unwrap();
             assert!(
                 output.status.success(),
                 "{:?}: {}",
@@ -560,6 +786,108 @@ mod tests {
             self.svn(&["commit", self.wc.to_str().unwrap(), "-m", "initial"]);
         }
     }
+    #[test]
+    fn local_revision_distinguishes_empty_repository_added_and_copied_directories() {
+        let Some(fixture) = Fixture::new() else {
+            return;
+        };
+        let rt = runtime();
+        let revision = |path: &std::path::Path| {
+            rt.block_on(super::super::operations::local_revision(
+                path.to_str().unwrap(),
+            ))
+        };
+        assert_eq!(revision(&fixture.wc).unwrap(), 0);
+        fixture.init();
+        let added = fixture.wc.join("added");
+        fixture.svn(&["mkdir", added.to_str().unwrap()]);
+        assert!(revision(&added).is_err());
+        let copied = fixture.wc.join("copy");
+        // Keep both targets relative to the same working copy. Windows TEMP
+        // can use an 8.3 alias while SVN resolves the working copy's long path.
+        fixture.svn(&["copy", "src", "copy"]);
+        assert_eq!(revision(&copied).unwrap(), 1);
+    }
+
+    #[test]
+    fn real_svn_branch_switch_annotations_and_binary_snapshots() {
+        use crate::svn::{blame, compare_bytes, create_branch, info, switch_branch};
+        let Some(fixture) = Fixture::new() else {
+            return;
+        };
+        fixture.init();
+        let path = fixture.wc.to_str().unwrap();
+        let file = fixture.wc.join("data.bin");
+        fs::write(&file, [0, 255, 17, 128]).unwrap();
+        fixture.svn(&["add", "data.bin"]);
+        fixture.svn(&[
+            "ci",
+            "-m",
+            "binary",
+            "--username",
+            "developer_longname",
+            "data.bin",
+        ]);
+        fs::write(&file, [0, 254, 18]).unwrap();
+        runtime().block_on(async {
+            let (old, new) = compare_bytes(path, "data.bin", None, None).await.unwrap();
+            assert_eq!(old, [0, 255, 17, 128]);
+            assert_eq!(new, [0, 254, 18]);
+            fixture.svn(&["ci", "-m", "changed", "data.bin"]);
+            let pair = compare_bytes(path, "data.bin", Some(2), Some(3))
+                .await
+                .unwrap();
+            assert_eq!(pair, (old, new));
+            let src = fixture.wc.join("src");
+            let wc = src.to_str().unwrap();
+            let origin = info(wc).await.unwrap().url;
+            let target = "^/branches/测试@feature";
+            create_branch(wc, &origin, target, Some(1), "branch")
+                .await
+                .unwrap();
+            assert!(create_branch(wc, &origin, target, None, "duplicate")
+                .await
+                .is_err());
+            assert!(create_branch(wc, &origin, "^/../bad", None, "invalid")
+                .await
+                .is_err());
+            create_branch(wc, &origin, "^/tags/v1", None, "tag")
+                .await
+                .unwrap();
+            assert_eq!(info(wc).await.unwrap().url, origin);
+            let text = src.join("file@name.txt");
+            fs::write(&text, "new line\n").unwrap();
+            assert!(switch_branch(wc, &origin, target).await.is_err());
+            fixture.svn(&[
+                "ci",
+                "-m",
+                "new line",
+                "--username",
+                "developer_longname",
+                "src/file@name.txt@",
+            ]);
+            let lines = blame(wc, "file@name.txt", None).await.unwrap();
+            assert_eq!(lines[0].author, "developer_longname");
+            assert_eq!(
+                blame(wc, "file@name.txt", Some(1)).await.unwrap()[0].line,
+                "base"
+            );
+            let rev = Some(lines[0].revision);
+            let log = crate::svn::log(wc, Some("^/"), Some(1), rev, rev, None, None, None, None)
+                .await
+                .unwrap();
+            assert_eq!(log[0].message, "new line");
+            let result = switch_branch(wc, &origin, target).await.unwrap();
+            assert!(
+                result.files.iter().any(|f| f.path == "file@name.txt"),
+                "{}",
+                result.output
+            );
+            assert_eq!(fs::read_to_string(text).unwrap(), "base\n");
+            assert_ne!(info(wc).await.unwrap().url, origin);
+        });
+    }
+
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()

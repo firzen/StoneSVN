@@ -40,6 +40,11 @@ export default (async () => {
 `
   window.__TAURI_INTERNALS__ = {
     invoke: async (command, args) => {
+      if (['svn_begin_operation', 'svn_finish_operation', 'svn_cancel_operation'].includes(command)) return
+      if (command === 'svn_merge_directories') return args.source === '^/' ? ['branches', 'tags', 'trunk'] : ['sample']
+      if (command === 'svn_blame') return ['export const workspaceConfig = {', '  theme: "auto",', '}'].map((line, index) => ({
+        line, revision: index === 1 ? 128 : 127, author: 'demo', date: '2026-11-18T06:00:00Z',
+      }))
       if (command === 'repository_kind') return 'svn'
       if (command === 'repository_root') return path
       if (command === 'git_runtime_info') return null
@@ -80,7 +85,17 @@ export default (async () => {
         { revision: 130, author: 'demo', date: '2026-11-18T06:00:00Z', message: 'Improve workspace navigation', changed_paths: [{ action: 'M', path: '/trunk/src/config.ts' }] },
         { revision: 129, author: 'demo', date: '2026-11-17T03:00:00Z', message: 'Update shipping policy', changed_paths: [{ action: 'M', path: '/trunk/src/shipping-policy.ts' }] },
       ] }
-      if (command === 'svn_log' || command === 'svn_file_log' || command === 'svn_incoming_logs') return []
+      if (command === 'svn_current_user') return null
+      if (command === 'svn_log' || command === 'svn_file_log') {
+        return Array.from({ length: Math.min(args.limit || 20, args.startRev ?? 128) }, (_, index) => ({
+          revision: (args.startRev ?? 128) - index,
+          author: index % 2 ? 'demo' : 'developer_with_a_long_name',
+          date: '2026-11-18T06:00:00Z',
+          message: index % 2 ? 'Refresh project history' : 'Update workspace navigation, keyboard shortcuts and project settings',
+          changed_paths: [{ action: 'M', path: '/trunk/src/config.ts' }],
+        }))
+      }
+      if (command === 'svn_incoming_logs') return []
       throw new Error(`Documentation demo does not support ${command}`)
     },
   }

@@ -49,7 +49,7 @@
             :disabled="loading" clearable class="search-input" size="small">
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
-          <div class="filter-buttons" :aria-label="$t('commit.selectFiles')">
+          <div class="filter-buttons segments" role="group" :aria-label="$t('commit.selectFiles')">
             <button v-for="filter in fileFilters" :key="filter.value" type="button"
               :aria-pressed="filterMode === filter.value" :class="{ active: filterMode === filter.value }"
               :disabled="loading" @click="filterMode = filter.value">{{ $t(filter.label) }}</button>
@@ -79,7 +79,7 @@
             </div>
           </div>
           <VirtualViewport v-if="flatRows.length" ref="fileViewport" class="commit-files" role="rowgroup"
-            :item-count="flatRows.length" :row-height="29" :content-width="showFileSize ? 848 : 760"
+            :item-count="flatRows.length" :row-height="30" :content-width="showFileSize ? 848 : 760"
             :reset-key="`${workspaceStore.currentPath}|${scope}|${searchQuery}|${filterMode}`"
             @scroll="tableScrollLeft = ($event.target as HTMLElement).scrollLeft" @keydown.self="handleRowKey($event, -1)">
             <template #default="{ start, end }">
@@ -732,13 +732,8 @@ const useRecentMessage = (message: string) => {
 .changes-toolbar { min-height: 42px; flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--commit-border); }
 .selection-count { color: var(--el-text-color-primary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .selection-count span { color: var(--commit-muted); font-weight: 400; }
-.search-input :deep(.el-input__wrapper) { min-height: 28px; height: 28px; border-radius: 5px; }
+.search-input :deep(.el-input__wrapper) { min-height: 28px; height: 28px; border-radius: var(--app-radius-sm); }
 .search-input { width: 210px; max-width: 40%; margin-left: auto; }
-.filter-buttons { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--commit-border); border-radius: 5px; background: var(--el-bg-color); }
-.filter-buttons button { min-height: 23px; padding: 0 9px; border: 0; border-radius: 3px; background: transparent; color: var(--commit-text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.filter-buttons button.active { color: var(--md-sys-color-on-primary); background: var(--el-color-primary); font-weight: 600; }
-.filter-buttons button:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 1px; }
-.filter-buttons button:disabled { opacity: .5; cursor: default; }
 .scope-bar { display: flex; align-items: center; flex-shrink: 0; gap: 8px; padding: 4px 14px; color: var(--commit-muted); font-size: 12px; border-bottom: 1px solid var(--commit-border); }
 .scope-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scope-bar .el-button { margin-left: auto; }
@@ -749,7 +744,7 @@ const useRecentMessage = (message: string) => {
 .file-table-heading .commit-columns { height: 30px; }
 .commit-columns > [role="columnheader"], .commit-columns > [role="gridcell"] { min-width: 0; padding: 0 8px; }
 .commit-files { background: var(--el-bg-color); }
-.commit-file-row { user-select: none; height: 29px; color: var(--commit-text); cursor: pointer; }
+.commit-file-row { user-select: none; height: var(--virtual-row-height); color: var(--commit-text); cursor: pointer; }
 .commit-file-row.striped { background: var(--commit-stripe); }
 .commit-file-row:hover { background: var(--commit-hover); }
 .commit-file-row.selected { background: var(--commit-selected); box-shadow: inset 3px 0 var(--commit-accent); }
@@ -760,7 +755,7 @@ const useRecentMessage = (message: string) => {
 .commit-checkbox:disabled { cursor: default; }
 .name-cell { display: flex; align-items: center; gap: 6px; overflow: hidden; }
 .expand-button, .expand-spacer { flex: 0 0 16px; width: 16px; height: 22px; }
-.expand-button { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--commit-muted); cursor: pointer; }
+.expand-button { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--app-radius-row); background: transparent; color: var(--commit-muted); cursor: pointer; }
 .expand-button:hover { color: var(--el-color-primary); background: var(--el-fill-color); }
 .expand-button:focus-visible, .diff-link:focus-visible, .subtree-select-button:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 1px; }
 .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -772,18 +767,18 @@ const useRecentMessage = (message: string) => {
 .size-cell { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .commit-file-row .size-cell { color: var(--commit-muted); }
 .diff-cell { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; }
-.subtree-select-button { flex-shrink: 0; padding: 2px 4px; border: 0; border-radius: 3px; background: transparent; color: var(--el-color-primary); font: inherit; font-size: 11px; cursor: pointer; }
+.subtree-select-button { flex-shrink: 0; padding: 2px 4px; border: 0; border-radius: var(--app-radius-row); background: transparent; color: var(--el-color-primary); font: inherit; font-size: 11px; cursor: pointer; }
 .subtree-select-button:hover { text-decoration: underline; }
 .subtree-select-button:disabled { opacity: .5; cursor: default; }
-.diff-link { padding: 2px 4px; border: 0; border-radius: 3px; background: transparent; color: var(--commit-accent); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.diff-link { padding: 2px 4px; border: 0; border-radius: var(--app-radius-row); background: transparent; color: var(--commit-accent); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
 .diff-link:hover { color: var(--el-color-primary); text-decoration: underline; }
 .diff-link:disabled { opacity: .5; cursor: default; }
 .empty-files { display: grid; flex: 1; place-items: center; min-height: 80px; color: var(--commit-muted); }
-.status-badge { min-height: 19px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 19px; padding: 0 4px; border-radius: 3px; font: 600 11px/1 var(--app-font-family-mono); }
+.status-badge { min-height: 19px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 19px; padding: 0 4px; border-radius: var(--app-radius-row); font: 600 11px/1 var(--app-font-family-mono); }
 .output-area { flex-shrink: 0; border-top: 1px solid var(--commit-border); font-size: 12px; }
 .output-area summary { padding: 5px 14px; cursor: pointer; background: var(--commit-toolbar); color: var(--commit-text); }
 .output-area pre { max-height: 100px; overflow: auto; margin: 0; padding: 8px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--app-font-family-mono); }
-.commit-footer { display: flex; align-items: center; flex-shrink: 0; gap: 14px; min-height: 52px; padding: 8px 14px; border-top: 1px solid var(--commit-border); background: var(--el-bg-color); }
+.commit-footer { display: flex; align-items: center; flex-shrink: 0; gap: 14px; min-height: 44px; padding: 6px 14px; border-top: 1px solid var(--commit-border); background: var(--el-bg-color); }
 .footer-context { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; font-size: 11px; }
 .workspace-path { color: var(--commit-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hidden-selection { color: var(--el-color-warning); overflow-wrap: anywhere; }

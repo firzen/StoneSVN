@@ -324,6 +324,22 @@ pub struct UpdateMutation {
     output: String,
 }
 
+pub(super) async fn switch_with_result(path: &str, url: &str) -> Result<UpdateResult, SvnError> {
+    let before = snapshot(path).await?;
+    let output = execute_svn(
+        &[
+            "switch",
+            "--ignore-externals",
+            "--",
+            &format!("{url}@HEAD"),
+            ".",
+        ],
+        Some(path),
+    )
+    .await?;
+    Ok(UpdateMutation { before, output }.finish(path, None).await)
+}
+
 pub async fn run_update(
     path: &str,
     revision: Option<u64>,

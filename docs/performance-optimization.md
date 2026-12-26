@@ -4,13 +4,13 @@ English | [简体中文](performance-optimization.zh-CN.md)
 
 This technical record describes the implementation and measurements at the time of the changes. Historical ignore-rule behavior is not the current Settings filter contract; see the [user guide](user-guide.md#settings-and-display).
 
-## Log pagination
+## Timeline loading
 
-Log uses revision cursors and explicit Previous/Next navigation with 20 entries per page. Scrolling/container height no longer triggers requests. Ordinary, author, keyword, and date queries request at most 21 matches; the extra entry detects a next page. Next starts at the last displayed revision minus one, retaining the extra match.
+Timeline appends up to 20 entries when the list does not fill the viewport or a downward scroll reaches the last 100 pixels. Each query requests one extra match to detect more history. SVN continues at the last displayed revision minus one. Git uses the full commit ID as its cursor.
 
-Navigation replaces rather than accumulates records. Visited pages use a 50-entry, five-minute cache. Filter/workspace changes and manual queries reset to page one; request generations prevent stale responses overwriting a new page.
+The timeline preserves scroll position and selection while loading. Project queries cache up to 50 batches for five minutes. New queries and filter changes reset the list. Late replies cannot overwrite a newer query. After a failed append, use Load more to retry.
 
-Author width is 180px and message minimum width 220px. Long text stays on one line with native full-text hover hints; row data/details retain complete values.
+In narrow windows the author appears below the commit message. Full text remains available in revision details.
 
 Rust still filters author/keyword in batches rather than `svn log --search` to retain existing semantics. Page size is bounded, but sparse/no matches may scan substantial history; pagination does not bound query time.
 
@@ -52,7 +52,7 @@ Run `npm run check` for frontend build/tests and Rust formatting/tests.
 
 Regressions cover pagination cursors, navigation/filtering, empty/boundary pages, stale replies, ignore order/cache, shared refresh, retry, switching, post-mutation scans, large output, and timeout child termination. Virtualization covers large ranges, shrinking data, and resizing. Diff tests cover complete statistics, visible extraction, CRLF, empty/wide lines, and cyclic search.
 
-Browser interaction uses mocked Tauri IPC to check actual worker filtering, row counts, no requests on scroll, previous-page cache, filtered pagination, and Update polling lifecycle. Measure real repositories/network separately in the desktop app.
+Browser interaction uses mocked Tauri IPC to check actual worker filtering, row counts, automatic loading on scroll and resize, and Update polling lifecycle. Measure real repositories/network separately in the desktop app.
 
 Stress checks use 50,000 fictional files and 100,000 diff lines: mounted rows stay in the tens, end scrolling, offscreen search/full copy, long-line horizontal scrolling, keyboard/context actions, shrinking filters, resizing, dark theme, file navigation, and scroll reset. Production workers are also checked under desktop CSP.
 
@@ -68,7 +68,7 @@ For working-copy subdirectories, find the nearest ancestor `.svn`/`_svn` and ret
 
 Fall back to full scans for directory-structure, SVN metadata/configuration fingerprint changes; missing/expired/corrupt cache; unreliable metadata; excessive scope; or failed targeted commands. Manual/forced post-operation refresh remains complete. Configuration cache stores fingerprints, not contents.
 
-Each scheduled refresh checks metadata in a blocking task against memory; reopening can restore a disk baseline. Reuse unchanged status, target ordinary changes, and perform a full check every five minutes. Recursive watchers/notify and the 25ms notification-coalescing wait were removed.
+The metadata fallback compares files with the in-memory inventory in a blocking task; reopening can restore a disk baseline. Reuse unchanged status, target ordinary changes, and perform a full check every five minutes. Windows can also use native directory notifications as described below.
 
 Manifests are contiguous sorted arrays. Unix also caches directory mtime/ctime/device/inode and direct-child indexes. Stable directory identity/times for at least one second permit index reuse without read_dir. Reenumerate only changed directories; parent changes detect deletions/cross-directory moves. With all directories unchanged, reuse sorting/indexes and check individual file metadata.
 
@@ -98,7 +98,7 @@ On local NTFS with journal-read permission, prefer USN. A full scan establishes 
 
 Refresh/reopening reads V2 records after the saved cursor, pins an end cursor, and leaves newer records for next time. `ReturnOnlyOnClose=0` and `BytesToWaitFor=0` do not wait for close/future events. Edit/create/delete/rename records produce at most 256 candidate paths for targeted SVN. Reasons trigger checks even with unchanged size/mtime. The ID index retains every in-workspace hard-link path and validates known links after outside hard-link edits. DOS short-name data records reuse indexed paths rather than duplicate entries.
 
-Fall back to full filesystem/SVN scans for directory create/delete/move, SVN metadata/config changes, root/volume identity mismatch, journal recreation/truncation, invalid cursors, unknown versions, parse failures, reparse points, or too many candidates. FAT/exFAT, network shares, unsupported volumes, and denied access use metadata fallback. Workspaces with reparse points disable USN. Replay is capped at 16MiB/two seconds to bound unrelated volume activity; exceeding it also falls back. Five-minute/manual checks remain full.
+Fall back to full filesystem/SVN scans for directory create/delete/move, SVN metadata/config changes, root/volume identity mismatch, journal recreation/truncation, invalid cursors, unknown versions, parse failures, reparse points, or too many candidates. When USN is unavailable, use directory notifications on eligible local drives or compare metadata. Workspaces with reparse points disable USN. Replay is capped at 16MiB/two seconds to bound unrelated volume activity; exceeding it also falls back. Five-minute/manual checks remain full.
 
 After targeted validation, update only candidate metadata/related parent manifests. If unrelated volume activity advances the cursor, persist a background checkpoint to avoid replay on reopening. Before writing, read subsequent records; relevant changes cancel persistence and retain the prequery cursor. Without journals, full snapshots retain before/after manifest consistency checks.
 
@@ -109,3 +109,11 @@ References: [change journals](https://learn.microsoft.com/en-us/windows/win32/fi
 ## Comparison against stable v0.6.2
 
 On 2026-10-08, Linux aarch64 Release/warm local 1,000/10,000-file copies compared v0.6.2 and c7dfd6b. At 10,000 files, native unchanged-refresh median fell from 100.7 to 20.4ms and cached reopening from 100.7 to 29.5ms; uncached first load improved only from 101.0 to 82.8ms. First load still performs full manifest/SVN checks; this is not a claim of comprehensive first-open acceleration. See [methodology, aggregates, and rerun instructions](workspace-startup-benchmark.md).
+
+## Windows directory notifications with standard permissions
+
+When the USN journal is unavailable on a local fixed drive, StoneSVN starts a recursive `ReadDirectoryChangesW` request before scanning the working copy. A dedicated thread owns the request until the cached workspace is evicted or the listener is replaced. Network shares, removable drives and failed listener setup retain metadata checks. Reopening always validates the disk snapshot.
+
+At each scheduled refresh, StoneSVN checks the SVN configuration and ancestor administration. It reuses unchanged status or asks SVN about up to 256 distinct file paths, including both sides of a rename. Notifications do not update the disk snapshot. Changes made through hard links outside the watched tree can escape detection until a full check.
+
+A directory change, root replacement, relevant SVN metadata change, overflow, invalid notification or failed targeted query triggers a full scan. Manual refresh and the five-minute full check also rebuild the baseline.

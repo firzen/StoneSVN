@@ -1,7 +1,7 @@
 <template>
   <div class="file-list">
     <div class="file-toolbar">
-      <div v-if="counts.length > 1" class="status-filters" :aria-label="$t('commit.status')">
+      <div v-if="counts.length > 1" class="status-filters segments" role="group" :aria-label="$t('commit.status')">
         <button type="button" :class="{ active: !status }" :aria-pressed="!status" @click="status = ''">{{ $t('update.allItems') }} {{ rows.length }}</button>
         <button v-for="entry in counts" :key="entry.status" type="button" :class="{ active: status === entry.status }"
           :aria-pressed="status === entry.status" @click="status = entry.status">{{ $t(getStatusLabelKey(entry.status)) }} {{ entry.count }}</button>
@@ -10,7 +10,7 @@
       <el-checkbox v-model="grouped" size="small">{{ $t('update.groupDirectory') }}</el-checkbox>
     </div>
     <el-dropdown v-if="target" ref="menu" virtual-triggering :virtual-ref="anchor" trigger="contextmenu"
-      placement="bottom-start" :show-arrow="false" @visible-change="visibility" @command="command">
+      placement="bottom-start" popper-class="app-context-menu" :show-arrow="false" @visible-change="visibility" @command="command">
       <template #dropdown><el-dropdown-menu><el-dropdown-item command="copy">{{ $t('update.copyPath') }}</el-dropdown-item></el-dropdown-menu></template>
     </el-dropdown>
     <div ref="scroll" class="file-scroll">
@@ -95,9 +95,7 @@ watch(filtered, clear)
 <style scoped>
 .file-list { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .file-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 4px 12px; border-bottom: 1px solid var(--workbench-border); }
-.status-filters { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
-.status-filters button { padding: 2px 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--commit-muted); font: inherit; cursor: pointer; }
-.status-filters button.active { color: var(--commit-accent); background: var(--workbench-selected); border-color: var(--workbench-border); }
+.status-filters { flex-wrap: wrap; }
 .file-search { margin-left: auto; width: 220px; }
 .file-scroll { flex: 1; min-height: 0; overflow: auto; }
 .file-head, .file-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 130px; align-items: center; gap: 8px; padding: 3px 12px; }
@@ -110,7 +108,7 @@ watch(filtered, clear)
 .file-row .status-deleted, .file-row .status-conflicted, .file-row .status-obstructed, .file-row .status-missing { background: var(--app-color-status-error-bg); color: var(--app-color-status-error-text); border-color: transparent; }
 .file-row .status-unversioned { background: var(--app-color-status-unversioned-bg); color: var(--app-color-status-unversioned-text); border-color: transparent; }
 .file-name { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0; line-height: 20px; border: 0; background: transparent; color: var(--commit-text); font: inherit; text-align: left; cursor: pointer; }
-.diff-action { height: 24px; padding: 0 6px; background: transparent; border: 0; border-radius: 4px; color: var(--commit-accent); font: inherit; cursor: pointer; }
+.diff-action { height: var(--app-size-action); padding: 0 6px; background: transparent; border: 0; border-radius: 4px; color: var(--commit-accent); font: inherit; cursor: pointer; }
 .diff-action:hover { background: var(--workbench-selected); }
 .file-name > .el-icon { flex-shrink: 0; }
 .file-text { min-width: 0; white-space: normal; overflow-wrap: anywhere; font-family: var(--app-font-family-mono); }

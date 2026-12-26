@@ -6,8 +6,6 @@
 
 StoneSVN は、Tauri、Rust、Vue 3 で構築されたクロスプラットフォーム対応の SVN デスクトップクライアントです。SVN の集中型バージョン管理モデルを維持しながら、Git クライアントのように分かりやすい作業コピー体験を提供します。
 
-StoneSVN は [OrcaSVN](https://github.com/wustites/OrcaSVN) のフォークであり、その基盤の上で開発と改善を続けています。基盤を提供してくださった OrcaSVN の原作者と貢献者の皆様に感謝します。元の MIT ライセンスと著作権表示は [LICENSE](LICENSE) に保持されています。
-
 ![StoneSVN アプリケーション画面](docs/images/screenshots/ja-workspace-light.png)
 
 現在のソースコードの開発画面です。2026-12-25 に架空のプロジェクト、パス、差分で撮影しました。実際のリポジトリや個人情報は含まれていません。[ダークテーマ](docs/images/screenshots/ja-workspace-dark.png)。
@@ -105,6 +103,10 @@ src-tauri/src/
 - **変更前に確認：** コミットや取り消しの前に、ステータスと差分を表示します。
 - **安全な引数境界：** `--` を使用して、ファイル対象とコマンドオプションを分離します。
 - **明確なフィードバック：** 診断しやすいよう、エラーには元の SVN コンテキストを保持します。
+
+## 謝辞
+
+StoneSVN は [OrcaSVN](https://github.com/wustites/OrcaSVN) のフォークであり、その基盤の上で開発と改善を続けています。基盤を提供してくださった OrcaSVN の原作者と貢献者の皆様に感謝します。元の MIT ライセンスと著作権表示は [LICENSE](LICENSE) に保持されています。
 
 ## ライセンス
 

@@ -40,7 +40,7 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, sessionStorage: { removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, fetchLogPage, logs, pageIndex, pageCursors, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, loadMore, recordScroll, checkViewport, logs, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   vm.runInNewContext(code, context)
   return { ...context.exports.state, calls, store, routes, route }
 }
@@ -50,49 +50,49 @@ const entries = Array.from({ length: 50 }, (_, index) => ({
 const query = (_path, limit, cursor, _end, _keyword, author) => entries
   .filter(entry => (cursor === undefined || entry.revision <= cursor) && (!author || entry.author === author)).slice(0, limit)
 
-test('explicit pages replace rows, use revision cursors without gaps, and restore previous pages from cache', async () => {
+test('scroll batches append without gaps and reuse cached results', async () => {
   const h = harness(query)
   await h.reloadLogs()
   assert.equal(h.logs.value.length, 20)
   assert.equal(h.hasMore.value, true)
   assert.equal(h.calls[0][1], 21)
   const first = Array.from(h.logs.value, entry => entry.revision)
-  await h.fetchLogPage(1)
+  await h.loadMore()
   const second = Array.from(h.logs.value, entry => entry.revision)
   assert.equal(h.calls[1][2], first.at(-1) - 1)
-  assert.equal(new Set([...first, ...second]).size, 40)
-  await h.fetchLogPage(2)
-  assert.equal(h.logs.value.length, 10)
+  assert.deepEqual(second, entries.slice(0, 40).map(row => row.revision))
+  await h.loadMore()
+  assert.equal(h.logs.value.length, 50)
+  await h.loadMore()
   assert.equal(h.hasMore.value, false)
-  await h.fetchLogPage(0)
+  await h.reloadLogs()
   assert.deepEqual(Array.from(h.logs.value, entry => entry.revision), first)
   assert.equal(h.calls.length, 3)
 })
 
-test('changing pages resets the table scroll position, including cached pages', async () => {
+test('only a fresh query returns to the top', async () => {
   const h = harness(query)
   const positions = []
   h.logTable.value = { setScrollTop(top) { positions.push(top) } }
   await h.reloadLogs()
-  await h.fetchLogPage(1)
-  await h.fetchLogPage(0)
-  assert.deepEqual(positions, [0, 0, 0])
+  await h.loadMore()
+  await h.reloadLogs()
+  assert.deepEqual(positions, [0, 0])
   assert.equal(h.calls.length, 2)
 })
 
 test('filtered results remain bounded and a filter reload resets the page cursor', async () => {
   const h = harness(query)
   await h.reloadLogs()
-  await h.fetchLogPage(1)
+  await h.loadMore()
   h.filters.author = 'alice'
   await h.reloadLogs(true, true)
-  assert.equal(h.pageIndex.value, 0)
   assert.equal(h.logs.value.length, 20)
   assert.ok(h.logs.value.every(entry => entry.author === 'alice'))
   assert.equal(h.calls.at(-1)[1], 21)
   assert.equal(h.calls.at(-1)[2], undefined)
-  await h.fetchLogPage(1)
-  assert.equal(h.logs.value.length, 5)
+  await h.loadMore()
+  assert.equal(h.logs.value.length, 25)
   assert.equal(h.hasMore.value, false)
 })
 
@@ -151,11 +151,11 @@ test('timeline scopes pages and comparisons to a file, and clears the path for p
   h.route.query = { workspace: '/wc', path: '目录/a@b.txt', kind: 'file' }
   h.filters.author = 'alice'
   await h.reloadLogs()
-  await h.fetchLogPage(1)
+  await h.loadMore()
   assert.equal(h.calls[1][8], '目录/a@b.txt')
   assert.equal(h.calls[1][5], 'alice')
   assert.equal(h.calls[1][2], entries[39].revision - 1)
-  h.openFileDiff(h.logs.value[0])
+  h.openFileDiff(h.logs.value[20])
   assert.equal(h.routes[0].query.path, '目录/a@b.txt')
   assert.equal(h.routes[0].query.revision, String(entries[41].revision))
   h.route.query = { workspace: '/wc', path: '目录', kind: 'dir' }
@@ -193,9 +193,9 @@ test('Git file timeline keeps SHA cursors and revision navigation', async () => 
   h.store.repositoryKind = 'git'
   h.route.query = { path: 'a.txt', kind: 'file' }
   await h.reloadLogs()
-  await h.fetchLogPage(1)
+  await h.loadMore()
   assert.equal(h.calls[1][2], rows[19].revision)
-  h.openFileDiff(h.logs.value[0])
+  h.openFileDiff(h.logs.value[20])
   assert.equal(h.routes[0].query.revision, rows[20].revision)
 })
 
@@ -275,7 +275,7 @@ test('timeline file picker restores the active scope on invalid selections and i
   assert.equal(h.routes.length, 0)
 })
 
-test('shift selection follows displayed order and preserves off-page revisions', async () => {
+test('shift selection follows displayed order and survives appends', async () => {
   const h = harness(query)
   await h.reloadLogs()
   const rows = [h.logs.value[2], h.logs.value[0], h.logs.value[3], h.logs.value[1]]
@@ -283,8 +283,50 @@ test('shift selection follows displayed order and preserves off-page revisions',
   h.toggleRevision(rows[0], false)
   h.toggleRevision(rows[2], true)
   assert.deepEqual([...h.selection.value], rows.slice(0, 3).map(row => row.revision))
-  await h.fetchLogPage(1)
-  assert.equal(h.offPage.value, 3)
+  await h.loadMore()
+  assert.equal(h.offPage.value, 0)
+  assert.equal(h.selection.value.size, 3)
   h.clearSelection()
   assert.equal(h.selection.value.size, 0)
+})
+
+test('auto-fill keeps loading while the viewport is empty and stops at the last revision', async () => {
+  const h = harness(query)
+  const area = { clientHeight: 1500, scrollTop: 0, get scrollHeight() { return Math.max(this.clientHeight, h.logs.value.length * 30) } }
+  h.logTable.value = { $el: { querySelector: () => area }, setScrollTop() {} }
+  await h.reloadLogs()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.logs.value.length, 50)
+  assert.equal(h.calls.length, 3)
+})
+
+test('scrolling loads once near the bottom and failed appends require manual retry', async () => {
+  let fail = true
+  const h = harness((...args) => {
+    if (args[2] && fail) throw Error('offline')
+    return query(...args)
+  })
+  const area = { clientHeight: 400, scrollHeight: 900, scrollTop: 0 }
+  h.logTable.value = { $el: { querySelector: () => area }, setScrollTop() {} }
+  await h.reloadLogs()
+  h.recordScroll({ scrollTop: area.scrollTop = 100 })
+  assert.equal(h.calls.length, 1)
+  h.recordScroll({ scrollTop: area.scrollTop = 450 })
+  h.recordScroll({ scrollTop: area.scrollTop = 500 })
+  await new Promise(resolve => setImmediate(resolve))
+  h.checkViewport()
+  assert.equal(h.calls.length, 2)
+  assert.equal(h.logs.value.length, 20)
+  fail = false
+  area.scrollHeight = 1600
+  await h.loadMore()
+  assert.equal(h.logs.value.length, 40)
+})
+
+test('a repeating cursor response cannot trigger endless auto-fill', async () => {
+  const h = harness(() => entries.slice(0, 21))
+  await h.reloadLogs()
+  await h.loadMore()
+  assert.equal(h.logs.value.length, 20)
+  assert.equal(h.hasMore.value, false)
 })

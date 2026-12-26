@@ -58,3 +58,19 @@ test('counts without a line index match full indexing including patch headers', 
     assert.deepEqual({ ...context.exports.diffStats(patch) }, { added, removed })
   }
 })
+
+test('hunk contents resembling file headers count on both sides and keep source line numbers', () => {
+  const patch = ['--- a', '+++ b', '@@ -42 +55 @@', '--- note', '\\ No newline at end of file', '+++i',
+    '--- c', '+++ d', '@@ -0,0 +1,2 @@', '+++j', '+x', '@@ -8,2 +10 @@', ' same', '---y'].join('\r\n')
+  const index = indexDiff(patch)
+  assert.deepEqual({ ...context.exports.diffStats(patch) }, { added: 3, removed: 2 })
+  assert.equal(index.added, 3)
+  assert.equal(index.removed, 2)
+  const rows = getDiffRows(patch, index, 3, 14)
+  assert.equal(rows[0].text, '-- note')
+  assert.equal(rows[2].text, '++i')
+  assert.equal(rows[3].className, 'diff-meta')
+  assert.deepEqual(Array.from(rows, r => [r.oldLine, r.newLine]), [
+    [42, 0], [0, 0], [0, 55], [0, 0], [0, 0], [0, 0], [0, 1], [0, 2], [0, 0], [8, 10], [9, 0],
+  ])
+})

@@ -407,8 +407,11 @@ function go(name: string) {
 .merge-tools .el-button { margin:0; }
 .merge-actions { font-variant-numeric:tabular-nums; }
 .merge-tools > .warning { grid-column:1 / -1; }
-@container (max-width: 720px) {
+@container (max-width: 860px) {
   .merge-tools.active { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .merge-actions > .el-button { min-width:0; }
+  .merge-actions { gap:5px; }
+  .direction .source { max-width: 58%; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .refresh-pending { animation:refresh-spin 1s linear 250ms infinite; }
@@ -419,7 +422,7 @@ function go(name: string) {
 code { overflow-wrap:anywhere; min-width:0 }
 summary { cursor:pointer; color:var(--el-color-primary) }
 .directories { margin-top:12px; max-height:40vh; overflow:auto }
-.directories button { display:block; text-align:left; color:inherit; background:none; border:none; width:100%; padding:8px; cursor:pointer }
+.directories button { display:block; text-align:left; color:inherit; background:none; border:none; width:100%; min-height:var(--app-size-control-sm); padding:3px 6px; border-radius:var(--app-radius-row); cursor:pointer }
 .directories button:hover { background:var(--el-fill-color-light) }
 .warning { color:var(--el-color-danger); overflow-wrap:anywhere; max-height:70px; overflow:auto }
 pre { background:var(--el-fill-color-light); padding:14px; white-space:pre-wrap; min-height:80px; max-height:35vh; overflow:auto }

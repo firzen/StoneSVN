@@ -1,12 +1,12 @@
 use crate::{DiffResult, SvnAuthUser, SvnInfo, SvnLogEntry, SvnStatus};
 use chrono::{DateTime, Local};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::executor::{execute_svn, SvnError};
-use super::parser::{parse_blame_text, parse_info_xml, parse_log_xml, parse_status_xml};
+use super::parser::{parse_info_xml, parse_log_xml, parse_status_xml};
 
 pub(super) fn url_for_path(base: &str, relative: &str) -> Result<String, SvnError> {
     let mut url = tauri::Url::parse(base).map_err(|e| SvnError::ParseError(e.to_string()))?;
@@ -694,7 +694,10 @@ pub async fn log(
 ) -> Result<Vec<SvnLogEntry>, SvnError> {
     if let Some(target) = target {
         if target.starts_with("^/") {
-            super::merge::validate_source(target)?;
+            // A line may originate on another branch before a copy or rename.
+            if target != "^/" {
+                super::merge::validate_source(target)?;
+            }
         } else {
             validate_scoped_target(path, target)?;
         }
@@ -734,6 +737,17 @@ pub async fn info(path: &str) -> Result<SvnInfo, SvnError> {
 pub async fn local_revision(path: &str) -> Result<u64, SvnError> {
     let args = vec!["info", "--show-item", "revision"];
     let output = execute_svn(&args, Some(path)).await?;
+    // Added directories have no base revision. A copied directory can still
+    // have a last-changed revision in the XML. Never invent r0 for missing data.
+    if output.trim().is_empty() {
+        let revision = info(path).await?.revision;
+        if revision == 0 {
+            return Err(SvnError::ParseError(
+                "SVN working copy revision unavailable".into(),
+            ));
+        }
+        return Ok(revision);
+    }
     output
         .trim()
         .parse()
@@ -795,20 +809,6 @@ fn extract_url_host_key(value: &str) -> Option<String> {
     } else {
         Some(host.to_string())
     }
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct BlameLine {
-    pub revision: u64,
-    pub author: String,
-    pub line: String,
-}
-
-pub async fn blame(workspace: &str, file: &str) -> Result<Vec<BlameLine>, SvnError> {
-    let target = normalize_svn_target(file);
-    let args = vec!["blame", "--", &target];
-    let output = execute_svn(&args, Some(workspace)).await?;
-    parse_blame_text(&output)
 }
 
 pub async fn comparison_properties(
@@ -1108,11 +1108,6 @@ pub async fn resolve(path: &str, files: &[String], strategy: &str) -> Result<Str
 
 pub async fn cleanup(path: &str) -> Result<String, SvnError> {
     let args = vec!["cleanup"];
-    execute_svn(&args, Some(path)).await
-}
-
-pub async fn switch_cmd(path: &str, url: &str) -> Result<String, SvnError> {
-    let args = vec!["switch", url];
     execute_svn(&args, Some(path)).await
 }
 
@@ -1429,7 +1424,7 @@ mod tests {
                 ))
                 .unwrap();
             let lines = runtime
-                .block_on(super::blame(wc.to_str().unwrap(), name))
+                .block_on(crate::svn::blame(wc.to_str().unwrap(), name, None))
                 .unwrap();
             assert_eq!(lines.len(), 1);
             let revision = run(&[

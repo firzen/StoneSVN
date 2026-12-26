@@ -55,17 +55,17 @@ const handleLanguageChange = (command: string) => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 56px;
-  gap: 7px;
-  padding: 8px 10px;
+  height: var(--app-size-tool);
+  gap: 3px;
+  padding: 4px 9px;
   border: 0;
   border-radius: var(--app-radius-md);
   color: var(--md-sys-color-on-surface-variant);
   background: transparent;
   font-size: var(--app-font-size-sm);
   transition:
-    color var(--app-transition-fast),
-    background-color var(--app-transition-fast);
+    color var(--app-transition-control),
+    background-color var(--app-transition-control);
 }
 
 .language-switcher-button:hover,
@@ -78,7 +78,7 @@ const handleLanguageChange = (command: string) => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 3px;
 }
 
 .language-icon {

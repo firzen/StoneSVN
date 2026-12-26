@@ -37,10 +37,10 @@ function harness(component, api = {}) {
   const names = {
     SvnTargetOperations: 'canMove, canRevert, hasDraft, moveTarget, revertTarget, validDestination',
     SvnConflictActions: 'canResolve, openDialog',
-    SvnRelocateAction: 'relocateTarget, validUrl',
+    SvnRelocateAction: 'open, visible, newUrl, canSubmit, relocateTarget, validUrl',
   }
   const source = fs.readFileSync(`src/components/${component}.vue`, 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const context = { exports: {}, URL, defineProps: () => props, defineEmits: () => (...args) => events.push(args), require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const context = { exports: {}, URL, defineExpose: () => {}, defineProps: () => props, defineEmits: () => (...args) => events.push(args), require: name => { assert.ok(name in mocks, name); return mocks[name] } }
   const scope = vue.effectScope()
   scope.run(() => vm.runInNewContext(ts.transpileModule(source + `\nexports.actions = { ${names[component]} };`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, context))
   return { ...context.exports.actions, props, store, calls, events, messages, drafts, treeState, refreshes: () => refreshes, stop: () => scope.stop() }
@@ -120,7 +120,11 @@ test('conflict action respects property conflicts, busy state, stale status and 
 })
 
 test('relocation invalidates metadata and snapshots of saved child projects and refreshes once', async () => {
-  const h = harness('SvnRelocateAction', { prompt: async () => ({ value: 'https://new.example/repo/trunk' }) })
+  const h = harness('SvnRelocateAction')
+  await h.open('/wc')
+  assert.equal(h.newUrl.value, 'file:///old')
+  assert.equal(h.canSubmit.value, false)
+  h.newUrl.value = 'https://new.example/repo/trunk'
   await h.relocateTarget()
   assert.deepEqual(h.calls[0], ['relocate', '/wc', 'https://new.example/repo/trunk'])
   assert.deepEqual(h.calls.slice(1), [['invalidateInfo', '/wc'], ['invalidateSnapshot', '/wc'], ['invalidateInfo', '/wc/sub'], ['invalidateSnapshot', '/wc/sub']])
@@ -130,14 +134,53 @@ test('relocation invalidates metadata and snapshots of saved child projects and 
 })
 
 test('cancelled relocations do not mutate; rejected relocations still invalidate and refresh', async () => {
-  const cancelled = harness('SvnRelocateAction', { prompt: async () => { throw 'cancel' } })
+  const cancelled = harness('SvnRelocateAction')
+  await cancelled.open('/wc')
+  cancelled.newUrl.value = 'file:///different'
+  cancelled.visible.value = false
   await cancelled.relocateTarget(); assert.equal(cancelled.calls.length, 0); assert.equal(cancelled.store.operationBusy, false); cancelled.stop()
-  const failed = harness('SvnRelocateAction', { prompt: async () => ({ value: 'file:///different' }), relocate: async () => { throw Error('UUID mismatch') } })
+  const failed = harness('SvnRelocateAction', { relocate: async () => { throw Error('UUID mismatch') } })
+  await failed.open('/wc')
+  failed.newUrl.value = 'file:///different'
   await failed.relocateTarget()
   assert.equal(failed.refreshes(), 1); assert.equal(failed.messages[0][0], 'error'); assert.equal(failed.store.operationBusy, false)
   failed.stop()
 })
 
+
+test('relocate uses the right-clicked project and leaves an unrelated active project alone', async () => {
+  const h = harness('SvnRelocateAction', { info: async path => ({ url: 'https://old.example' + path }) })
+  await h.open('/elsewhere')
+  assert.equal(h.newUrl.value, 'https://old.example/elsewhere')
+  for (const value of [' https://old.example/elsewhere ', 'svn://', 'https://host/path?query']) {
+    h.newUrl.value = value
+    await h.relocateTarget()
+    assert.equal(h.calls.length, 0)
+  }
+  h.newUrl.value = 'svn+ssh://server/elsewhere'
+  h.store.isLoading = true
+  await h.relocateTarget()
+  assert.equal(h.calls.length, 0)
+  h.store.isLoading = false
+  await Promise.all([h.relocateTarget(), h.relocateTarget()])
+  assert.deepEqual(h.calls, [['relocate', '/elsewhere', 'svn+ssh://server/elsewhere'],
+    ['invalidateInfo', '/elsewhere'], ['invalidateSnapshot', '/elsewhere']])
+  assert.equal(h.store.currentPath, '/wc')
+  assert.equal(h.refreshes(), 0)
+  assert.equal(h.visible.value, false)
+  h.stop()
+})
+
+test('relocating a parent refreshes the active child', async () => {
+  const h = harness('SvnRelocateAction')
+  h.store.currentPath = '/wc/sub'
+  await h.open('/wc')
+  h.newUrl.value = 'file:///new'
+  await h.relocateTarget()
+  assert.equal(h.refreshes(), 1)
+  assert.equal(h.store.currentPath, '/wc/sub')
+  h.stop()
+})
 
 test('revert confirmation uses the complete SVN preview and passes the reviewed scope back to SVN', async () => {
   const entries = [{ path: 'dir/nested/hidden.txt', status_code: 'modified', prop_status: 'none' }, { path: 'dir', status_code: 'normal', prop_status: 'modified' }]

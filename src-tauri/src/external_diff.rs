@@ -192,6 +192,50 @@ pub async fn open_external_diff(
     original: String,
     modified: String,
 ) -> Result<(), String> {
+    open_pair(
+        app,
+        custom,
+        template,
+        filename,
+        original.into_bytes(),
+        modified.into_bytes(),
+    )
+    .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comparison {
+    workspace: String,
+    file: String,
+    old_rev: Option<u64>,
+    new_rev: Option<u64>,
+}
+
+#[tauri::command]
+pub async fn open_svn_binary_diff(
+    app: tauri::AppHandle,
+    custom: bool,
+    template: String,
+    filename: String,
+    comparison: Comparison,
+) -> Result<(), String> {
+    let c = comparison;
+    let (original, modified) =
+        crate::svn::compare_bytes(&c.workspace, &c.file, c.old_rev, c.new_rev)
+            .await
+            .map_err(|e| e.to_string())?;
+    open_pair(app, custom, template, filename, original, modified).await
+}
+
+async fn open_pair(
+    app: tauri::AppHandle,
+    custom: bool,
+    template: String,
+    filename: String,
+    original: Vec<u8>,
+    modified: Vec<u8>,
+) -> Result<(), String> {
     let (program, template) = if custom {
         let path = PathBuf::from(diff_tool_path(app.clone())?);
         if !path.is_absolute() || !path.exists() {
@@ -217,8 +261,8 @@ async fn compare_snapshots(
     program: &Path,
     template: &str,
     filename: &str,
-    original: String,
-    modified: String,
+    original: Vec<u8>,
+    modified: Vec<u8>,
 ) -> Result<(), String> {
     let id = SystemTime::now()
         .duration_since(UNIX_EPOCH)

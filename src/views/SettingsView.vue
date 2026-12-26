@@ -338,14 +338,14 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: var(--app-spacing-sm);
-  margin-bottom: var(--app-spacing-lg);
+  margin-bottom: var(--app-spacing);
   font-size: var(--app-font-size-subtitle);
   font-weight: var(--app-font-weight-bold);
   color: var(--el-text-color-primary);
 }
 
 .form-item {
-  margin-bottom: var(--app-spacing-md);
+  margin-bottom: var(--app-spacing);
 }
 
 .settings-form :deep(.el-form-item__label) {
