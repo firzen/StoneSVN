@@ -471,14 +471,29 @@ async fn execute_svn_with_credentials(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    collect_command_output_with_password(
+    let output = collect_command_output_with_password(
         &mut cmd,
         deadline,
         credentials.as_ref().map(|value| value.password.as_str()),
         args.first() == Some(&"checkout"),
         progress,
     )
-    .await
+    .await?;
+    validate_output(args, &output)?;
+    Ok(output)
+}
+
+fn validate_output(args: &[&str], output: &str) -> Result<(), SvnError> {
+    let options = args.split(|arg| *arg == "--").next().unwrap_or_default();
+    if (options.contains(&"--xml") || options.first() == Some(&"--version"))
+        && output.trim().is_empty()
+    {
+        return Err(SvnError::CommandFailed(format!(
+            "svn {} returned no output despite a successful exit",
+            options[0]
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -576,6 +591,16 @@ async fn collect_command_output_with_password(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn empty_output_is_only_invalid_for_required_documents() {
+        for args in [&["status", "--xml"][..], &["info", "--xml"], &["--version"]] {
+            assert!(super::validate_output(args, " \r\n").is_err());
+        }
+        assert!(super::validate_output(&["status", "--xml"], "<status/>").is_ok());
+        assert!(super::validate_output(&["diff", "--", "--xml"], "").is_ok());
+        assert!(super::validate_output(&["info", "--show-item", "revision"], "").is_ok());
+    }
+
     #[test]
     fn session_credentials_do_not_cross_servers_ports_or_explicit_accounts() {
         let entries = vec![super::Credentials {

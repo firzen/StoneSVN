@@ -68,7 +68,7 @@ For working-copy subdirectories, find the nearest ancestor `.svn`/`_svn` and ret
 
 Fall back to full scans for directory-structure, SVN metadata/configuration fingerprint changes; missing/expired/corrupt cache; unreliable metadata; excessive scope; or failed targeted commands. Manual/forced post-operation refresh remains complete. Configuration cache stores fingerprints, not contents.
 
-Each scheduled refresh checks metadata in a blocking task against memory; reopening can restore a disk baseline. Reuse unchanged status, target ordinary changes, and perform a full check every five minutes. Recursive watchers/notify and the 25ms notification-coalescing wait were removed.
+The metadata fallback compares files with the in-memory inventory in a blocking task; reopening can restore a disk baseline. Reuse unchanged status, target ordinary changes, and perform a full check every five minutes. Windows can also use native directory notifications as described below.
 
 Manifests are contiguous sorted arrays. Unix also caches directory mtime/ctime/device/inode and direct-child indexes. Stable directory identity/times for at least one second permit index reuse without read_dir. Reenumerate only changed directories; parent changes detect deletions/cross-directory moves. With all directories unchanged, reuse sorting/indexes and check individual file metadata.
 
@@ -98,7 +98,7 @@ On local NTFS with journal-read permission, prefer USN. A full scan establishes 
 
 Refresh/reopening reads V2 records after the saved cursor, pins an end cursor, and leaves newer records for next time. `ReturnOnlyOnClose=0` and `BytesToWaitFor=0` do not wait for close/future events. Edit/create/delete/rename records produce at most 256 candidate paths for targeted SVN. Reasons trigger checks even with unchanged size/mtime. The ID index retains every in-workspace hard-link path and validates known links after outside hard-link edits. DOS short-name data records reuse indexed paths rather than duplicate entries.
 
-Fall back to full filesystem/SVN scans for directory create/delete/move, SVN metadata/config changes, root/volume identity mismatch, journal recreation/truncation, invalid cursors, unknown versions, parse failures, reparse points, or too many candidates. FAT/exFAT, network shares, unsupported volumes, and denied access use metadata fallback. Workspaces with reparse points disable USN. Replay is capped at 16MiB/two seconds to bound unrelated volume activity; exceeding it also falls back. Five-minute/manual checks remain full.
+Fall back to full filesystem/SVN scans for directory create/delete/move, SVN metadata/config changes, root/volume identity mismatch, journal recreation/truncation, invalid cursors, unknown versions, parse failures, reparse points, or too many candidates. When USN is unavailable, use directory notifications on eligible local drives or compare metadata. Workspaces with reparse points disable USN. Replay is capped at 16MiB/two seconds to bound unrelated volume activity; exceeding it also falls back. Five-minute/manual checks remain full.
 
 After targeted validation, update only candidate metadata/related parent manifests. If unrelated volume activity advances the cursor, persist a background checkpoint to avoid replay on reopening. Before writing, read subsequent records; relevant changes cancel persistence and retain the prequery cursor. Without journals, full snapshots retain before/after manifest consistency checks.
 
@@ -109,3 +109,11 @@ References: [change journals](https://learn.microsoft.com/en-us/windows/win32/fi
 ## Comparison against stable v0.6.2
 
 On 2026-10-08, Linux aarch64 Release/warm local 1,000/10,000-file copies compared v0.6.2 and c7dfd6b. At 10,000 files, native unchanged-refresh median fell from 100.7 to 20.4ms and cached reopening from 100.7 to 29.5ms; uncached first load improved only from 101.0 to 82.8ms. First load still performs full manifest/SVN checks; this is not a claim of comprehensive first-open acceleration. See [methodology, aggregates, and rerun instructions](workspace-startup-benchmark.md).
+
+## Windows directory notifications with standard permissions
+
+When the USN journal is unavailable on a local fixed drive, StoneSVN starts a recursive `ReadDirectoryChangesW` request before scanning the working copy. A dedicated thread owns the request until the cached workspace is evicted or the listener is replaced. Network shares, removable drives and failed listener setup retain metadata checks. Reopening always validates the disk snapshot.
+
+At each scheduled refresh, StoneSVN checks the SVN configuration and ancestor administration. It reuses unchanged status or asks SVN about up to 256 distinct file paths, including both sides of a rename. Notifications do not update the disk snapshot. Changes made through hard links outside the watched tree can escape detection until a full check.
+
+A directory change, root replacement, relevant SVN metadata change, overflow, invalid notification or failed targeted query triggers a full scan. Manual refresh and the five-minute full check also rebuild the baseline.

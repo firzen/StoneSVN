@@ -29,8 +29,9 @@
       <template #default="{ start, end }">
         <div v-for="line in visibleRows(start, end)" :key="line.index" class="diff-row"
           :class="[line.className, { 'is-search-match': matchedLine === line.index - 1 }]"
-          :style="{ height: `${rowHeight}px` }" role="row" :aria-rowindex="line.index">
-          <span class="diff-line-number" role="cell" :data-label="line.index" :aria-label="String(line.index)"></span>
+          :style="{ height: `${rowHeight}px`, '--number-width': `${numberWidth}px` }" role="row" :aria-rowindex="line.index">
+          <span class="diff-line-number" role="cell" :data-label="line.oldLine || ''" :aria-label="String(line.oldLine || '')"></span>
+          <span class="diff-line-number" role="cell" :data-label="line.newLine || ''" :aria-label="String(line.newLine || '')"></span>
           <span class="diff-marker" role="cell" :data-label="line.marker" :aria-label="line.marker"></span>
           <code class="diff-code" role="cell"><template v-for="(part, partIndex) in highlight(line)" :key="partIndex"><mark v-if="part.match">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></code>
         </div>
@@ -65,7 +66,8 @@ const noMatch = ref(false)
 const copying = ref(false)
 const characterWidth = ref(8)
 const rowHeight = computed(() => lineHeight.value + (props.compact ? 4 : 8))
-const gutterWidth = computed(() => props.compact ? 70 : 98)
+const numberWidth = computed(() => Math.ceil(characterWidth.value * 7) + (props.compact ? 8 : 16))
+const gutterWidth = computed(() => 2 * numberWidth.value + (props.compact ? 24 : 34))
 const contentWidth = computed(() => gutterWidth.value + 24 + (documentIndex.value?.maxColumns || 0) * characterWidth.value)
 const matchedLine = computed(() => activeOffset.value >= 0 && documentIndex.value ? lineAtOffset(documentIndex.value, activeOffset.value) : -1)
 let worker: Worker | undefined
@@ -211,10 +213,11 @@ onBeforeUnmount(() => {
 .diff-font-controls { display: flex; align-items: center; flex-shrink: 0; gap: 2px; padding-left: 4px; border-left: 1px solid var(--md-sys-color-outline-variant); }
 .font-size-value { min-width: 32px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .diff-lines { font-family: var(--app-font-family-mono); }
-.diff-row { display: grid; grid-template-columns: 64px 34px minmax(0, 1fr); border-bottom: 1px solid var(--app-color-diff-row-border); }
-.compact .diff-row { grid-template-columns: 46px 24px minmax(0, 1fr); }
+.diff-row { display: grid; grid-template-columns: repeat(2, var(--number-width)) 34px minmax(0, 1fr); border-bottom: 1px solid var(--app-color-diff-row-border); }
+.compact .diff-row { grid-template-columns: repeat(2, var(--number-width)) 24px minmax(0, 1fr); }
 /* Generated gutter labels stay out of copied text, including cross-row selections. */
 .diff-line-number, .diff-marker { -webkit-user-select: none; user-select: none; padding: 3px 8px; color: var(--md-sys-color-on-surface-variant); background: var(--md-sys-color-surface-container-low); text-align: right; }
+.compact .diff-line-number { padding-inline: 4px; }
 .diff-line-number::before, .diff-marker::before { content: attr(data-label); }
 .diff-marker { text-align: center; font-weight: 700; }
 .diff-code { padding: 3px 12px; white-space: pre; tab-size: 8; color: var(--md-sys-color-on-surface); font: inherit; }

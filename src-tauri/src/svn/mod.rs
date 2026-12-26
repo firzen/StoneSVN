@@ -16,6 +16,8 @@ mod ssl_compat;
 mod status_cache;
 mod status_snapshot;
 mod status_usn;
+#[cfg(any(windows, test))]
+mod status_watch;
 mod update_result;
 mod working_copy;
 pub use update_result::{run_update, UpdateResult};

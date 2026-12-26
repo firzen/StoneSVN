@@ -734,6 +734,17 @@ pub async fn info(path: &str) -> Result<SvnInfo, SvnError> {
 pub async fn local_revision(path: &str) -> Result<u64, SvnError> {
     let args = vec!["info", "--show-item", "revision"];
     let output = execute_svn(&args, Some(path)).await?;
+    // Added directories have no base revision. A copied directory can still
+    // have a last-changed revision in the XML. Never invent r0 for missing data.
+    if output.trim().is_empty() {
+        let revision = info(path).await?.revision;
+        if revision == 0 {
+            return Err(SvnError::ParseError(
+                "SVN working copy revision unavailable".into(),
+            ));
+        }
+        return Ok(revision);
+    }
     output
         .trim()
         .parse()

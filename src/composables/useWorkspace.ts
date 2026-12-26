@@ -74,6 +74,27 @@ function requestWorkspaceInfo(path: string, isCurrent: () => boolean): Promise<I
 export function useWorkspace() {
   const workspaceStore = useWorkspaceStore()
 
+  async function applyStatus(path: string, status: Awaited<ReturnType<typeof svnStatus>>, infoResult: InfoRequestResult, isCurrent: () => boolean) {
+    if (!isCurrent()) return false
+    if (!infoResult.ok && workspaceStore.repositoryKind !== 'svn') throw infoResult.error
+    const info = infoResult.ok ? infoResult.info : null
+    if (infoResult.ok && !info) return false
+    const filteredStatus = await filterByGitignoreAsync(status, workspaceStore.gitignorePatterns)
+    if (!isCurrent()) return false
+    const state = await repositoryState?.(path)
+    if (!isCurrent()) return false
+    workspaceStore.gitState = state || null
+    workspaceStore.setStatusList(filteredStatus)
+    workspaceStore.setSvnInfo(info)
+    workspaceStore.setStatusIsStale(false)
+    if (!infoResult.ok) {
+      // A successful scan remains usable even if the directory has no base revision.
+      invalidateWorkspaceSnapshot(path)
+      workspaceStore.setError(String(infoResult.error))
+    } else if (info && workspaceStore.repositoryKind === 'svn') cacheWorkspaceSnapshot(path, filteredStatus, info, useSettings().settings.gitignoreEnabled, useSettings().settings.filterRules ?? '.gitignore')
+    return true
+  }
+
   async function performLoadWorkspace(path: string): Promise<boolean> {
     const generation = ++workspaceRequestGeneration
     const previousKind = workspaceStore.repositoryKind
@@ -119,19 +140,7 @@ export function useWorkspace() {
       const status = await statusRequest
       if (!isCurrent()) return false
 
-      const infoResult = await infoRequest
-      if (!infoResult.ok) throw infoResult.error
-      const info = infoResult.info
-      if (!isCurrent() || !info) return false
-      const filteredStatus = await filterByGitignoreAsync(status, workspaceStore.gitignorePatterns)
-      if (!isCurrent()) return false
-      const state = await repositoryState?.(path)
-      if (!isCurrent()) return false
-      workspaceStore.gitState = state || null
-      workspaceStore.setStatusList(filteredStatus)
-      workspaceStore.setSvnInfo(info)
-      workspaceStore.setStatusIsStale(false)
-      if (workspaceStore.repositoryKind === 'svn') cacheWorkspaceSnapshot(path, filteredStatus, info, useSettings().settings.gitignoreEnabled, useSettings().settings.filterRules ?? '.gitignore')
+      if (!await applyStatus(path, status, await infoRequest, isCurrent)) return false
       workspaceStore.rememberWorkspace(path)
       return true
     } catch (err) {
@@ -194,19 +203,7 @@ export function useWorkspace() {
       loadFilterRules(workspaceStore, isCurrent)
       const status = await statusRequest
       if (!isCurrent()) return false
-      const infoResult = await infoRequest
-      if (!infoResult.ok) throw infoResult.error
-      const info = infoResult.info
-      if (!isCurrent() || !info) return false
-      const filteredStatus = await filterByGitignoreAsync(status, workspaceStore.gitignorePatterns)
-      if (!isCurrent()) return false
-      const state = await repositoryState?.(path)
-      if (!isCurrent()) return false
-      workspaceStore.gitState = state || null
-      workspaceStore.setStatusList(filteredStatus)
-      workspaceStore.setSvnInfo(info)
-      workspaceStore.setStatusIsStale(false)
-      if (workspaceStore.repositoryKind === 'svn') cacheWorkspaceSnapshot(path, filteredStatus, info, useSettings().settings.gitignoreEnabled, useSettings().settings.filterRules ?? '.gitignore')
+      if (!await applyStatus(path, status, await infoRequest, isCurrent)) return false
       return true
     } catch (err) {
       if (!isCurrent()) return false
