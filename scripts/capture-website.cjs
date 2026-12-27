@@ -142,6 +142,9 @@ async function main() {
         const page = await context.newPage()
         const errors = []
         page.on('pageerror', error => errors.push(error.message))
+        // Keep screenshots independent of which stable release is live.
+        await page.route('https://api.github.com/repos/firzen/StoneSVN/releases/latest', route =>
+          route.fulfill({ json: { tag_name: `v${require('../package.json').version}` } }))
         await openApp(page)
         await page.evaluate(async locale => {
           const app = document.querySelector('#app').__vue_app__
