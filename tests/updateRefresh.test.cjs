@@ -56,7 +56,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
   mocks['@/composables/useIncomingUpdates'] = sharedContext.exports
   // Activation starts the global silent check; settle it before exercising mutations.
   const script = fs.readFileSync('src/views/UpdateView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const code = ts.transpileModule(script + '\nexports.actions = { primaryAction, checkAgain, doUpdate, updating, updateAborted, loadUpdateState, incomingLogs, checkState, incomingMessage, updatedFiles, updateCompleted, viewUpdatedDiff, activeTab, updateEndRevision, hasUpdateConflicts, visibleTabs, selectedIncoming, selectIncomingRevision, incomingRows, viewIncomingDiff };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const code = ts.transpileModule(script + '\nexports.actions = { setTarget, toggleAll, invalidTarget, allIncluded, includedCount, revisionIncluded, toggleRevision, primaryAction, checkAgain, doUpdate, updating, updateAborted, loadUpdateState, incomingLogs, checkState, incomingMessage, updatedFiles, updateCompleted, viewUpdatedDiff, activeTab, updateEndRevision, hasUpdateConflicts, visibleTabs, selectedIncoming, selectIncomingRevision, incomingRows, viewIncomingDiff };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   const context = {
     exports: {}, require: name => { assert.ok(name in mocks, name); return mocks[name] },
     window: {
@@ -352,4 +352,47 @@ test('manual recheck opens incoming versions and preserves the last update resul
   assert.equal(h.activeTab.value, 'incoming')
   assert.equal(h.visibleTabs.value[1].key, 'result')
   assert.equal(h.primaryAction.value, 'check')
+})
+
+test('selecting an update revision includes earlier revisions and passes the target to SVN', async () => {
+  const h = harness()
+  h.store.repositoryKind = 'svn'
+  h.toggleRevision(3304, true)
+  assert.equal(h.revisionIncluded(3303), true)
+  assert.equal(h.revisionIncluded(3304), true)
+  assert.equal(h.revisionIncluded(3305), false)
+  const pending = h.doUpdate()
+  assert.equal(h.updateArgs[0][1], 3304)
+  h.update.resolve()
+  h.refresh.resolve()
+  await pending
+  assert.equal(h.revisionIncluded(3305), true)
+})
+
+test('SVN range selection follows the preview, preserves explicit browsing and blocks empty updates', async () => {
+  const h = harness({ logs: [9, 7, 3].map(revision => ({ revision })), remoteRevision: 9 })
+  h.store.repositoryKind = 'svn'
+  h.refresh.resolve()
+  await h.loadUpdateState(true)
+  assert.equal(h.allIncluded.value, true)
+  h.toggleRevision(9, false)
+  assert.equal(h.includedCount.value, 2)
+  assert.equal(h.selectedIncoming.value.revision, 7)
+  h.selectIncomingRevision(h.incomingLogs.value[0])
+  assert.equal(h.revisionIncluded(9), false)
+  h.toggleRevision(3, false)
+  assert.equal(h.includedCount.value, 0)
+  await h.doUpdate()
+  assert.equal(h.updateArgs.length, 0)
+  h.toggleRevision(7, true)
+  assert.equal(h.includedCount.value, 2)
+  h.toggleAll(false)
+  assert.equal(h.invalidTarget.value, true)
+  h.setTarget('1e4', true)
+  assert.equal(h.invalidTarget.value, true)
+  h.toggleAll(true)
+  assert.equal(h.allIncluded.value, true)
+  h.update.resolve()
+  await h.doUpdate()
+  assert.equal(h.updateArgs[0][1], undefined)
 })

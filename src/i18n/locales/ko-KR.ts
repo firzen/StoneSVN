@@ -446,6 +446,7 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     moveUp: '위로 이동',
     moveDown: '아래로 이동',
     lastScanned: '최근 검사',
+    resizePreview: '미리보기 높이 조절',
     resizeProjects: '프로젝트 사이드바 크기 조정',
     operationRunning: '작업 진행 중',
 
@@ -539,6 +540,7 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     commitDetails: '커밋 상세',
     changedFiles: '변경 파일',
     searchAuthor: '작성자 검색',
+    moreFilters: '필터',
     searchKeyword: '키워드 검색',
     dateFrom: '시작 날짜',
     dateTo: '종료 날짜',
@@ -582,6 +584,12 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     committable: '수정됨',
   },
   update: {
+    specifyRevision: '리비전 지정',
+    latest: '최신 버전으로 업데이트',
+    toRevision: 'r{revision}(으)로 업데이트',
+    selectAll: '모든 리비전 선택',
+    invalidRevision: '0 이상의 유효한 정수 리비전을 입력하세요',
+
     badgeHint: '업데이트할 리비전 {count}개',
     badgeFailed: '확인 실패. 마지막 확인 시 업데이트할 리비전 {count}개',
     showingIncoming: '업데이트할 리비전 {total}개 중 {shown}개 표시',

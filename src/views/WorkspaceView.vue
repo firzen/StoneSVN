@@ -34,7 +34,7 @@
     </div>
 
     <!-- 工作区主界面 -->
-    <div v-else class="workspace-layout">
+    <div v-else class="workspace-layout" :style="{ '--list-height': listHeight + '%' }">
       <!-- 文件列表 -->
       <main class="center-panel">
         <!-- 文件状态统计 -->
@@ -150,7 +150,9 @@
         </el-dropdown>
       </main>
 
-      <!-- 右侧面板：差异预览 -->
+      <div class="workspace-divider" role="separator" aria-orientation="horizontal" tabindex="0"
+        :aria-label="$t('workspace.resizePreview')" :aria-valuenow="listHeight" aria-valuemin="25" aria-valuemax="55"
+        @pointerdown="startListResize" @keydown.up.prevent="resizeList(listHeight - 5)" @keydown.down.prevent="resizeList(listHeight + 5)" />
       <aside class="right-panel" :aria-label="$t('diff.title')">
         <div class="panel-header">
           <template v-if="selectedFile && !selectedHasConflict && !isLoadingDiff && diffResult">
@@ -232,6 +234,17 @@ const { openWorkspace: openWorkspaceDialog, refreshStatusAfterMutation } = useWo
 const projectViewStates = new Map<string, { filter: 'all' | 'modified' | 'added' | 'conflicted' | 'missing'; selected: string | null; scroll: number }>()
 const filter = ref<'all' | 'modified' | 'added' | 'conflicted' | 'missing'>('all')
 const selectedFile = ref<string | null>(null)
+const listHeight = ref(38)
+function resizeList(percent: number) {
+  listHeight.value = Math.max(25, Math.min(55, Math.round(percent)))
+}
+function startListResize(event: PointerEvent) {
+  const grip = event.currentTarget as HTMLElement
+  const bounds = grip.parentElement!.getBoundingClientRect()
+  grip.setPointerCapture(event.pointerId)
+  grip.onpointermove = next => resizeList(100 * (next.clientY - bounds.top) / bounds.height)
+  grip.onlostpointercapture = () => { grip.onpointermove = null }
+}
 const isLoadingDiff = ref(false)
 const showDiffLoading = ref(false)
 let diffLoadingTimer: ReturnType<typeof setTimeout> | undefined
@@ -1074,7 +1087,14 @@ const handleFileAction = async (file: SvnStatus) => {
   color: var(--md-sys-color-outline);
 }
 
+.workspace-divider { display: none; }
 @media (max-width: 860px) {
+  .workspace-divider {
+    display: block; flex: 0 0 6px; cursor: row-resize; touch-action: none;
+    background: var(--el-fill-color-light);
+  }
+  .workspace-divider::after { content: ''; display: block; margin: 2px auto; width: 36px; height: 2px; background: var(--el-text-color-secondary); }
+  .workspace-divider:hover, .workspace-divider:focus-visible { background: var(--el-color-primary-light-7); }
   .empty-state {
     grid-template-columns: 1fr;
   }
@@ -1086,15 +1106,15 @@ const handleFileAction = async (file: SvnStatus) => {
     overflow-y: auto;
   }
   .center-panel {
-    flex: 0 0 300px;
-    min-height: 300px;
+    flex: 0 0 var(--list-height);
+    min-height: 0;
     width: 100%;
     border-right: 0;
     border-bottom: 1px solid var(--md-sys-color-outline-variant);
   }
   .right-panel {
-    flex: 1 0 320px;
-    min-height: 320px;
+    flex: 1 1 0;
+    min-height: 0;
     width: 100%;
   }
 }

@@ -136,7 +136,7 @@
 
           <el-form-item :label="$t('settings.gitignore')" class="form-item">
             <div class="file-filter-settings">
-              <el-switch v-model="settings.gitignoreEnabled" @change="handleGitignoreChange" />
+              <el-switch v-model="settings.gitignoreEnabled" :aria-label="$t('settings.gitignore')" @change="handleGitignoreChange" />
               <el-input v-model="filterRulesDraft" type="textarea" :rows="5"
                 :aria-label="$t('settings.filterRules')" :placeholder="$t('settings.filterRulesPlaceholder')"
                 @change="handleFilterRulesChange" />

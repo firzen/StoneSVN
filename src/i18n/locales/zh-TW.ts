@@ -446,6 +446,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     moveUp: '上移',
     moveDown: '下移',
     lastScanned: '最近掃描',
+    resizePreview: '調整預覽高度',
     resizeProjects: '調整專案欄寬度',
     operationRunning: '操作執行中',
 
@@ -539,6 +540,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     commitDetails: '提交詳情',
     changedFiles: '變更檔案',
     searchAuthor: '按作者搜尋',
+    moreFilters: '篩選',
     searchKeyword: '按關鍵字搜尋',
     dateFrom: '開始日期',
     dateTo: '結束日期',
@@ -582,6 +584,12 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     committable: '已修改',
   },
   update: {
+    specifyRevision: '指定版本',
+    latest: '更新到最新版',
+    toRevision: '更新到 r{revision}',
+    selectAll: '全選待更新版本',
+    invalidRevision: '請輸入有效的非負整數修訂號',
+
     badgeHint: '有 {count} 個待更新版本',
     badgeFailed: '檢查失敗，上次檢測有 {count} 個待更新版本',
     showingIncoming: '顯示 {shown} / {total} 個待更新版本',

@@ -113,7 +113,7 @@
             </div>
             <div v-for="file in unversionedFiles" :key="file.path" class="unversioned-file" :class="{ selected: selectedUnversioned.includes(file.path) }" @click="onUnversionedToggle(file.path, !selectedUnversioned.includes(file.path))">
               <div class="unversioned-file-header">
-                <el-checkbox :model-value="selectedUnversioned.includes(file.path)" @click.stop @change="onUnversionedToggle(file.path, $event)" />
+                <el-checkbox :aria-label="file.path" :model-value="selectedUnversioned.includes(file.path)" @click.stop @change="onUnversionedToggle(file.path, $event)" />
                 <FileTypeIcon :path="file.path" :directory="file.directory" />
                 <span class="unversioned-file-path">{{ file.path }}</span>
                 <el-tag size="small" type="warning" effect="light">{{ $t('status.unversioned') }}</el-tag>
@@ -772,6 +772,9 @@ watch(() => workspaceStore.currentPath, () => {
   transition: background-color var(--app-transition-fast), box-shadow var(--app-transition-fast);
 }
 
+.hunk-card:focus-within { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+.hunk-card.selected .hunk-heading { background: var(--el-color-primary-light-9); }
+.hunk-card.selected .hunk-heading code { font-weight: 600; }
 .hunk-card.selected {
   background: color-mix(in srgb, var(--md-sys-color-primary-container) 34%, transparent);
   box-shadow: inset 4px 0 0 var(--md-sys-color-primary);

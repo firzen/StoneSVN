@@ -206,7 +206,7 @@ select { max-width: 100%; border: 1px solid var(--el-border-color); padding: 4px
 .compare-column-headings small { color: var(--el-text-color-secondary); font-size: 11px; }
 .compare-column-headings select { background: var(--el-bg-color); }
 .review-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--el-border-color-light); font-size: 12px; color: var(--el-text-color-secondary); }
-.conflict-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--el-border-color-light); }
+.conflict-footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--el-border-color-light); }
 .conflict-footer > span { font-size: 12px; color: var(--el-text-color-secondary); }
 .tree-details { flex: 1; padding: 18px; overflow: auto; } h3 { margin: 0 0 18px; font-size: 15px; }
 .tree-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px; } dd { margin: 0; }

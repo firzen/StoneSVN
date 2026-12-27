@@ -896,7 +896,8 @@ watch(
   .card-header, .header-actions { gap: 6px; }
   .path-input { flex: 1; width: auto; }
   .diff-main { padding: 6px 8px; }
-  .diff-options { gap: 6px; margin-bottom: 6px; }
+  .diff-options { gap: 6px; margin-bottom: 3px; }
+  .diff-main { padding-block: 3px; }
 }
 .mode-select { display: none; }
 @container comparison (max-width: 620px) {

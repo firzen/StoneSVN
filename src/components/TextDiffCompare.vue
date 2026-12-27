@@ -302,7 +302,8 @@ code { padding-inline:8px; font:inherit; tab-size:8; color:var(--md-sys-color-on
 .version-headings span { padding:7px 12px; font-size:11px; color:var(--md-sys-color-on-surface-variant); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .version-headings b { margin-left:6px; font-weight:500; color:var(--md-sys-color-on-surface); }
 @container (max-width: 660px) {
-  .reader-tools { gap:8px; padding:7px 10px; }
+  .reader-tools { gap:6px; padding:3px 8px; }
+  .version-headings span { padding:4px 8px; }
   .toolbar-space { display:none; }
   .search-group { flex:1; min-width:110px; }
   .search-group input { width:0; min-width:28px; }

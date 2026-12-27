@@ -130,7 +130,7 @@ onBeforeUnmount(() => { layoutObserver?.disconnect(); observer?.disconnect(); di
 defineExpose({ navigate, choose, reveal })
 </script>
 <style scoped>
-.conflict-code-compare { flex: 1; min-height: 220px; min-width: 0; overflow: hidden; }
+.conflict-code-compare { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .conflict-code-compare :deep(.conflict-region) { background: color-mix(in srgb, var(--el-color-warning) 13%, transparent); }
 .conflict-code-compare :deep(.conflict-gutter) { border-left: 3px solid var(--el-color-warning); margin-left: 3px; }
 </style>

@@ -446,6 +446,7 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     moveUp: '上移',
     moveDown: '下移',
     lastScanned: '最近扫描',
+    resizePreview: '调整预览高度',
     resizeProjects: '调整项目栏宽度',
     operationRunning: '操作执行中',
 
@@ -539,6 +540,7 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     commitDetails: '提交详情',
     changedFiles: '变更文件',
     searchAuthor: '按作者搜索',
+    moreFilters: '筛选',
     searchKeyword: '按关键词搜索',
     dateFrom: '开始日期',
     dateTo: '结束日期',
@@ -582,6 +584,12 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     committable: '已修改',
   },
   update: {
+    specifyRevision: '指定版本',
+    latest: '更新到最新版',
+    toRevision: '更新到 r{revision}',
+    selectAll: '全选待更新版本',
+    invalidRevision: '请输入有效的非负整数修订号',
+
     badgeHint: '有 {count} 个待更新版本',
     badgeFailed: '检查失败，上次检测有 {count} 个待更新版本',
     showingIncoming: '显示 {shown} / {total} 个待更新版本',

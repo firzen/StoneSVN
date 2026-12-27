@@ -61,8 +61,8 @@
           <el-button link size="small" :disabled="loading" @click="setScope('')">{{ $t('commit.allDirectories') }}</el-button>
         </div>
 
-        <div class="file-table-container" :class="{ 'without-size': !showFileSize }" role="treegrid" :aria-label="$t('commit.selectFiles')"
-          :aria-rowcount="flatRows.length + 1" :aria-colcount="showFileSize ? 6 : 5" :aria-busy="workspaceStore.isLoading">
+        <div ref="fileTable" class="file-table-container" :class="{ 'without-size': !showFileSize, compact: !showLocation }" role="treegrid" :aria-label="$t('commit.selectFiles')"
+          :aria-rowcount="flatRows.length + 1" :aria-colcount="showFileSize ? 6 : showLocation ? 5 : 4" :aria-busy="workspaceStore.isLoading">
           <div class="file-table-heading" role="rowgroup">
             <div class="commit-columns" role="row" :style="{ transform: `translateX(-${tableScrollLeft}px)` }">
               <span class="checkbox-cell" role="columnheader">
@@ -73,13 +73,13 @@
               </span>
               <span role="columnheader">{{ $t('commit.file') }}</span>
               <span class="status-cell" role="columnheader">{{ $t('commit.status') }}</span>
-              <span role="columnheader">{{ $t('commit.location') }}</span>
+              <span v-if="showLocation" role="columnheader">{{ $t('commit.location') }}</span>
               <span v-if="showFileSize" class="size-cell" role="columnheader">{{ $t('properties.size') }}</span>
               <span role="columnheader">{{ $t('common.action') }}</span>
             </div>
           </div>
           <VirtualViewport v-if="flatRows.length" ref="fileViewport" class="commit-files" role="rowgroup"
-            :item-count="flatRows.length" :row-height="30" :content-width="showFileSize ? 848 : 760"
+            :item-count="flatRows.length" :row-height="30"
             :reset-key="`${workspaceStore.currentPath}|${scope}|${searchQuery}|${filterMode}`"
             @scroll="tableScrollLeft = ($event.target as HTMLElement).scrollLeft" @keydown.self="handleRowKey($event, -1)">
             <template #default="{ start, end }">
@@ -117,7 +117,7 @@
                     {{ statusSymbol(row.node.entry) }}
                   </span>
                 </span>
-                <span class="file-location" role="gridcell" :title="parentLocation(row.node.path)">{{ parentLocation(row.node.path) }}</span>
+                <span v-if="showLocation" class="file-location" role="gridcell" :title="parentLocation(row.node.path)">{{ parentLocation(row.node.path) }}</span>
                 <span v-if="showFileSize" class="size-cell" role="gridcell" :title="exactFileSize(row.node.entry?.size)">{{ formatFileSize(row.node.entry?.size) }}</span>
                 <span class="diff-cell" role="gridcell">
                   <template v-if="row.node.entry">
@@ -226,7 +226,16 @@ const collapsedPaths = ref(new Set<string>())
 const activeRowPath = ref('')
 const selectionAnchorPath = ref('')
 const tableScrollLeft = ref(0)
-const showFileSize = computed(() => workspaceStore.repositoryKind !== 'git')
+const fileTable = ref<HTMLElement>()
+const tableWidth = ref(848)
+watch(fileTable, (element, _, cleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(([entry]) => { tableWidth.value = entry.contentRect.width })
+  observer.observe(element)
+  cleanup(() => observer.disconnect())
+})
+const showLocation = computed(() => tableWidth.value >= 720)
+const showFileSize = computed(() => workspaceStore.repositoryKind !== 'git' && tableWidth.value >= 848)
 const sizeUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
 const sizeNumber = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }))
 
@@ -739,8 +748,11 @@ const useRecentMessage = (message: string) => {
 .scope-bar .el-button { margin-left: auto; }
 .file-table-container { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; font-size: 12px; }
 .file-table-heading { flex-shrink: 0; overflow: hidden; border-bottom: 1px solid var(--commit-border); background: var(--commit-heading); color: var(--commit-text); font-weight: 600; }
-.commit-columns { display: grid; grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 88px 214px; align-items: center; min-width: 848px; }
-.without-size .commit-columns { grid-template-columns: 28px minmax(230px, 1.2fr) 76px minmax(200px, 1fr) 214px; min-width: 760px; }
+.commit-columns { display: grid; grid-template-columns: 28px minmax(0, 1.2fr) 76px minmax(0, 1fr) 88px 214px; align-items: center; }
+.without-size .commit-columns { grid-template-columns: 28px minmax(0, 1.2fr) 76px minmax(0, 1fr) 214px; }
+.compact .commit-columns { grid-template-columns: 28px minmax(0, 1fr) 56px 214px; }
+.compact .diff-cell { gap: 1px; }
+.compact .diff-link { padding-inline: 3px; }
 .file-table-heading .commit-columns { height: 30px; }
 .commit-columns > [role="columnheader"], .commit-columns > [role="gridcell"] { min-width: 0; padding: 0 8px; }
 .commit-files { background: var(--el-bg-color); }

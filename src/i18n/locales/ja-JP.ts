@@ -446,6 +446,7 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     moveUp: '上へ移動',
     moveDown: '下へ移動',
     lastScanned: '最終スキャン',
+    resizePreview: 'プレビューの高さを調整',
     resizeProjects: 'プロジェクト欄の幅を調整',
     operationRunning: '操作を実行中',
 
@@ -539,6 +540,7 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     commitDetails: 'コミット詳細',
     changedFiles: '変更ファイル',
     searchAuthor: '作者を検索',
+    moreFilters: '絞り込み',
     searchKeyword: 'キーワード検索',
     dateFrom: '開始日',
     dateTo: '終了日',
@@ -582,6 +584,12 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     committable: '変更済み',
   },
   update: {
+    specifyRevision: 'リビジョンを指定',
+    latest: '最新版に更新',
+    toRevision: 'r{revision} に更新',
+    selectAll: 'すべてのリビジョンを選択',
+    invalidRevision: '有効な0以上の整数のリビジョンを入力してください',
+
     badgeHint: '未更新のリビジョンが {count} 件あります',
     badgeFailed: '確認失敗。前回の確認では未更新のリビジョンが {count} 件ありました',
     showingIncoming: '未更新のリビジョン {total} 件中 {shown} 件を表示',

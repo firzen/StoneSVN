@@ -446,6 +446,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     moveUp: 'Move Up',
     moveDown: 'Move Down',
     lastScanned: 'Last scanned',
+    resizePreview: 'Resize preview',
     resizeProjects: 'Resize project sidebar',
     operationRunning: 'Operation in progress',
 
@@ -539,6 +540,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     commitDetails: 'Commit Details',
     changedFiles: 'Changed Files',
     searchAuthor: 'Search author',
+    moreFilters: 'Filters',
     searchKeyword: 'Search keyword',
     dateFrom: 'From date',
     dateTo: 'To date',
@@ -582,6 +584,12 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     committable: 'Modified',
   },
   update: {
+    specifyRevision: 'Specify revision',
+    latest: 'Update to latest',
+    toRevision: 'Update to r{revision}',
+    selectAll: 'Select all incoming revisions',
+    invalidRevision: 'Enter a valid nonnegative integer revision',
+
     badgeHint: '{count} incoming revisions',
     badgeFailed: 'Check failed; last check found {count} incoming revisions',
     showingIncoming: 'Showing {shown} of {total} incoming revisions',

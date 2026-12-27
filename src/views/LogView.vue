@@ -37,9 +37,11 @@
             {{ stacked ? t('common.diff') : t('log.compareSelected') }}
           </el-button>
         </div>
-        <div class="log-filters">
+        <div class="log-filters" :class="{ compact: compactFilters }">
           <el-select
+            v-show="!compactFilters || moreFilters"
             v-model="filters.author"
+            :aria-label="$t('log.searchAuthor')"
             :placeholder="$t('log.searchAuthor')"
             class="author-select"
             filterable
@@ -58,12 +60,13 @@
           </el-select>
           <el-input
             v-model="filters.keyword"
+            :aria-label="$t('log.searchKeyword')"
             @keyup.enter="queryLogs"
             :placeholder="$t('log.searchKeyword')"
             clearable
             size="small"
           />
-          <div class="date-field">
+          <div v-show="!compactFilters || moreFilters" class="date-field">
             <el-date-picker
               v-model="dateRange"
               type="daterange"
@@ -83,6 +86,8 @@
             />
           </div>
           <div class="filter-actions">
+            <el-button v-if="compactFilters" size="small" :aria-expanded="moreFilters" :type="extraCount ? 'primary' : 'default'"
+              plain @click="moreFilters = !moreFilters">{{ $t('log.moreFilters') }}{{ extraCount ? ' (' + extraCount + ')' : '' }}</el-button>
             <el-button type="primary" size="small" :loading="loading" @click="queryLogs">
               <el-icon v-if="!loading"><Search /></el-icon><span>{{ $t('log.query') }}</span>
             </el-button>
@@ -459,6 +464,9 @@ const getDefaultFilters = () => ({
 const filters = reactive({
   ...getDefaultFilters(),
 })
+const compactFilters = computed(() => timelineWidth.value <= 760)
+const moreFilters = ref(false)
+const extraCount = computed(() => Number(!!filters.author) + Number(!!(filters.dateFrom || filters.dateTo)))
 const hasActiveFilters = computed(() => {
   return Boolean(filters.author.trim() || filters.keyword.trim() || filters.dateFrom || filters.dateTo)
 })
@@ -1342,9 +1350,11 @@ onUnmounted(() => {
 
 @container (max-width: 760px) {
   .timeline-scope, .log-filters, .log-pagination { padding-inline: 8px; }
-  .log-filters { grid-template-columns: minmax(110px, 1fr) minmax(0, 1.1fr) auto; }
-  .log-filters > .el-input { grid-column: 2 / -1; }
-  .date-field { grid-column: 1 / 3; }
+  .log-filters.compact { grid-template-columns: minmax(0, 1fr) auto; }
+  .log-filters.compact > .el-input { grid-area: 1 / 1; }
+  .log-filters.compact .filter-actions { grid-area: 1 / 2; }
+  .log-filters.compact .date-field { grid-area: 2 / 2; min-width: 220px; }
+  .log-filters.compact .author-select { grid-area: 2 / 1; }
   .log-target { display: none; }
   .log-query-state { gap: 2px 6px; }
 }

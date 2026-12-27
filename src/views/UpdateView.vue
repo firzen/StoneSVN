@@ -6,9 +6,9 @@
           <el-icon><Refresh /></el-icon>
           {{ $t(checkState === 'unchecked' ? 'update.title' : 'update.recheck') }}
         </el-button>
-        <el-button :type="primaryAction === 'update' ? 'primary' : 'default'" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy">
+        <el-button :type="primaryAction === 'update' ? 'primary' : 'default'" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy || invalidTarget">
           <el-icon><RefreshRight /></el-icon>
-          {{ $t(gitRecovery ? 'git.continue' : 'common.update') }}
+          {{ updateLabel }}
         </el-button>
         <el-button v-if="gitRecovery" size="small" :disabled="updating || workspaceStore.operationBusy" @click="doUpdate('abort')">{{ $t('git.abort') }}</el-button>
       </div>
@@ -29,39 +29,57 @@
               {{ tab.label }} <span>{{ tab.count }}</span>
             </button>
           </div>
+          <div v-if="activeTab === 'incoming' && workspaceStore.repositoryKind === 'svn'" class="revision-options">
+            <el-button size="small" text :disabled="updating || workspaceStore.operationBusy" :aria-expanded="manual" @click="toggleManual">
+              {{ $t(manual ? 'common.cancel' : 'update.specifyRevision') }}
+            </el-button>
+            <el-input v-if="manual" size="small" inputmode="numeric" :model-value="targetRevision" :aria-label="$t('log.revision')"
+              :placeholder="$t('log.revision')" :disabled="updating || workspaceStore.operationBusy" :aria-invalid="invalidTarget"
+              aria-describedby="revision-error" @input="setTarget($event, true)" />
+            <span v-if="manual && invalidTarget" id="revision-error" role="alert">{{ $t('update.invalidRevision') }}</span>
+          </div>
           <div v-if="activeTab === 'incoming'" class="update-summary" aria-live="polite">
             <span>{{ $t('update.localRevision') }} <strong>{{ revisionText(localRevision) }}</strong></span>
             <span aria-hidden="true">→</span>
             <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' ? revisionText(remoteRevision) : '—' }}</strong></span>
           </div>
         </div>
-        <div v-show="!progress.state.active" id="update-panel" class="update-panel" role="tabpanel" :aria-labelledby="`update-tab-${activeTab}`">
+        <div v-show="!progress.state.active" id="update-panel" ref="panel" class="update-panel" role="tabpanel" :aria-labelledby="`update-tab-${activeTab}`">
           <template v-if="activeTab === 'incoming'">
             <p v-if="incoming.state.value && incoming.state.value.total !== null && incoming.state.value.total > incomingLogs.length" class="panel-hint">{{ $t('update.showingIncoming', { shown: incomingLogs.length, total: incoming.state.value.total }) }}</p>
             <p v-if="checkState !== 'ready' && incomingLogs.length" class="panel-hint" role="status">{{ incomingMessage }}</p>
             <template v-if="incomingLogs.length">
-              <div class="incoming-versions" :style="{ height: `${Math.min(incomingLogs.length || 1, 8) * 33 + 34}px` }">
+              <div class="incoming-versions">
                 <el-table :data="incomingLogs" :empty-text="incomingMessage" class="update-table version-table" row-key="revision"
-                  stripe highlight-current-row :current-row-key="selectedIncoming?.revision" height="100%"
+                  stripe highlight-current-row :current-row-key="selectedIncoming?.revision" :max-height="tableHeight"
                   @row-click="selectIncomingRevision" :row-style="{ cursor: 'pointer' }">
+                  <el-table-column v-if="workspaceStore.repositoryKind === 'svn'" width="44" align="center">
+                    <template #header>
+                      <el-checkbox :model-value="allIncluded" :indeterminate="!allIncluded && includedCount > 0"
+                        :aria-label="$t('update.selectAll')" :disabled="updating || workspaceStore.operationBusy" @change="toggleAll($event === true)" />
+                    </template>
+                    <template #default="{ row }">
+                      <el-checkbox :model-value="revisionIncluded(row.revision)" :aria-label="$t('log.revision') + ' ' + row.revision" :disabled="updating || workspaceStore.operationBusy" @click.stop @change="toggleRevision(row.revision, $event === true)" />
+                    </template>
+                  </el-table-column>
                   <el-table-column :label="$t('log.revision')" width="90" align="center">
                     <template #default="{ row }"><button type="button" class="revision-link" @click.stop="selectIncomingRevision(row)"><el-tag type="primary" size="small" effect="plain">{{ revisionText(row.revision) }}</el-tag></button></template>
                   </el-table-column>
-                  <el-table-column prop="author" :label="$t('log.author')" width="130" show-overflow-tooltip>
+                  <el-table-column v-if="panelWidth >= 400" prop="author" :label="$t('log.author')" width="108" show-overflow-tooltip>
                     <template #default="{ row }"><span class="version-meta"><el-icon><User /></el-icon>{{ row.author }}</span></template>
                   </el-table-column>
-                  <el-table-column :label="$t('log.date')" width="190">
+                  <el-table-column :label="$t('log.date')" width="180" v-if="panelWidth >= 670">
                     <template #default="{ row }"><span class="version-meta"><el-icon><Calendar /></el-icon>{{ formatDate(row.date) }}</span></template>
                   </el-table-column>
-                  <el-table-column prop="message" :label="$t('log.commitMessage')" min-width="220" show-overflow-tooltip />
-                  <el-table-column :label="$t('log.changedFiles')" width="110" align="center">
+                  <el-table-column prop="message" :label="$t('log.commitMessage')" min-width="100" show-overflow-tooltip />
+                  <el-table-column :label="$t('log.changedFiles')" width="98" v-if="panelWidth >= 510" align="center">
                     <template #default="{ row }"><el-tag size="small" effect="plain">{{ row.changed_paths?.length || 0 }}</el-tag></template>
                   </el-table-column>
                 </el-table>
               </div>
-              <div class="incoming-files-heading">
+              <div v-if="selectedIncoming" class="incoming-files-heading">
                 <strong>{{ $t('log.changedFiles') }}</strong>
-                <span v-if="selectedIncoming">{{ revisionText(selectedIncoming.revision) }} · {{ $t('update.changedItems', { count: incomingRows.length }) }}</span>
+                <span>{{ revisionText(selectedIncoming.revision) }} · {{ $t('update.changedItems', { count: incomingRows.length }) }}</span>
               </div>
               <UpdateFileList v-if="selectedIncoming" :key="selectedIncoming.revision" :rows="incomingRows" :empty-text="$t('common.noData')" @diff="viewIncomingDiff" />
             </template>
@@ -121,8 +139,34 @@ const workspaceStore = useWorkspaceStore()
 const { refreshStatusAfterMutation } = useWorkspace()
 const incoming = useIncomingUpdates()
 
+const panel = ref<HTMLElement>()
+const panelWidth = ref(1000)
+const tableHeight = ref(296)
+watch(panel, (element, _, cleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(([entry]) => {
+    panelWidth.value = entry.contentRect.width
+    tableHeight.value = Math.max(100, Math.min(296, Math.floor(entry.contentRect.height * 0.45)))
+  })
+  observer.observe(element)
+  cleanup(() => observer.disconnect())
+})
 const loading = computed(() => checkState.value === 'checking')
 const updating = ref(false)
+// undefined follows HEAD, an empty string explicitly selects nothing.
+const targetRevision = ref<string>()
+const manual = ref(false)
+const requestedRevision = computed(() => {
+  if (workspaceStore.repositoryKind !== 'svn' || targetRevision.value === undefined) return undefined
+  const value = targetRevision.value.trim()
+  return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null
+})
+const invalidTarget = computed(() => requestedRevision.value === null)
+const updateLabel = computed(() => {
+  if (workspaceStore.repositoryKind !== 'svn') return t(gitRecovery.value ? 'git.continue' : 'common.update')
+  if (invalidTarget.value) return t('common.update')
+  return requestedRevision.value === undefined ? t('update.latest') : t('update.toRevision', { revision: requestedRevision.value })
+})
 const gitRecovery = computed(() => workspaceStore.repositoryKind === 'git' ? workspaceStore.gitState?.update : null)
 const updatedFiles = ref<UpdatedFile[]>([])
 const updateCompleted = ref(false)
@@ -140,8 +184,41 @@ const visibleTabs = computed(() => [
   ...(updateCompleted.value ? [{ key: 'result', label: t('update.updatedTitle'), count: updateWarning.value ? '—' : updatedFiles.value.length }] : []),
 ])
 const selectedIncomingRevision = ref<Revision | null>(null)
-const selectedIncoming = computed(() => incomingLogs.value.find(log => log.revision === selectedIncomingRevision.value) || incomingLogs.value[0] || null)
+const selectedIncoming = computed(() => {
+  const match = incomingLogs.value.find(log => log.revision === selectedIncomingRevision.value)
+  if (match || manual.value) return match || null
+  return incomingLogs.value[0] || null
+})
 const selectIncomingRevision = (entry: SvnLogEntry) => { selectedIncomingRevision.value = entry.revision }
+function revisionIncluded(revision: Revision) {
+  const target = requestedRevision.value
+  return typeof revision === 'number' && (target === undefined || (target !== null && revision <= target))
+}
+const includedCount = computed(() => incomingLogs.value.filter(log => revisionIncluded(log.revision)).length)
+const allIncluded = computed(() => incomingLogs.value.length > 0 && includedCount.value === incomingLogs.value.length)
+function setTarget(value?: string, editing = false) {
+  manual.value = editing
+  targetRevision.value = value
+  selectedIncomingRevision.value = requestedRevision.value ?? null
+}
+let previousTarget: string | undefined
+function toggleManual() {
+  if (manual.value) return setTarget(previousTarget)
+  previousTarget = targetRevision.value
+  setTarget(targetRevision.value || String(remoteRevision.value || ''), true)
+}
+function toggleAll(checked: boolean) {
+  setTarget(checked ? undefined : '')
+}
+function toggleRevision(revision: Revision, checked: boolean) {
+  if (typeof revision !== 'number') return
+  if (checked) return setTarget(String(revision))
+  // SVN updates a continuous range. Remove this revision and all newer ones.
+  const earlier = incomingLogs.value.map(log => log.revision)
+    .filter((value): value is number => typeof value === 'number' && value < revision)
+  setTarget(earlier.length ? String(Math.max(...earlier)) : '')
+}
+
 const actionStatus = (action: string) => ({ A: 'added', M: 'modified', D: 'deleted', R: 'replaced', C: 'conflicted' } as Record<string, string>)[action] || 'unknown'
 const incomingRows = computed(() => (selectedIncoming.value?.changed_paths || []).map(file => ({ path: file.path, status: actionStatus(file.action) })))
 const viewIncomingDiff = (row: { path: string }) => {
@@ -228,6 +305,8 @@ const clearUpdateResult = () => {
 
 const doUpdate = async (action?: 'abort') => {
   if (!workspaceStore.currentPath || workspaceStore.operationBusy) return
+  const target = requestedRevision.value
+  if (target === null) return
   const requestedPath = workspaceStore.currentPath
   incoming.invalidate(requestedPath)
   const startRevision = localRevision.value
@@ -245,8 +324,9 @@ const doUpdate = async (action?: 'abort') => {
     progress.clear()
     const channel = workspaceStore.repositoryKind === 'svn' ? progress.start() : undefined
     const result = await operation.run(options =>
-      svnUpdate(requestedPath, undefined, { ...options, progress: channel }, recoveryAction, targets.length ? targets : undefined))
+      svnUpdate(requestedPath, target, { ...options, progress: channel }, recoveryAction, targets.length ? targets : undefined))
     if (workspaceStore.currentPath !== requestedPath) return
+    setTarget()
     updateStartRevision.value = startRevision
     updatedFiles.value = result.files
     if (isActive && workspaceStore.repositoryKind === 'svn') {
@@ -310,7 +390,7 @@ watch(
   (path) => {
     clearUpdateResult()
     progress.clear()
-    selectedIncomingRevision.value = null
+    setTarget()
     if (isActive && path) {
       loadUpdateState()
     }
@@ -327,7 +407,7 @@ watch(
 .header-actions { display: flex; align-items: center; gap: 8px; direction: ltr; }
 .header-actions .el-button + .el-button { margin-left: 0; }
 .update-content { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.update-navigation { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; padding: 0 12px; border-bottom: 1px solid var(--workbench-border); }
+.update-navigation { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 0 12px; border-bottom: 1px solid var(--workbench-border); }
 .update-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-left: auto; padding: 8px 0; color: var(--commit-muted); font-size: 11px; }
 .update-summary > span { white-space: nowrap; }
 .update-summary strong { margin-left: 4px; color: var(--commit-text); font-weight: 500; }
@@ -338,7 +418,7 @@ watch(
 .update-tabs button:focus-visible { outline: 2px solid var(--commit-accent); outline-offset: -3px; }
 .update-panel { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .panel-hint { margin: 0; padding: 6px 12px; color: var(--commit-muted); }
-.incoming-versions { flex: 0 1 auto; min-height: 96px; max-height: 38%; overflow: hidden; }
+.incoming-versions { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 .version-meta { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .incoming-files-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; padding: 6px 12px; border-top: 1px solid var(--workbench-border); border-bottom: 1px solid var(--workbench-border); background: var(--workbench-toolbar); }
 .incoming-files-heading span, .incoming-empty { color: var(--commit-muted); }
@@ -357,6 +437,10 @@ watch(
 .execution-details summary { cursor: pointer; color: var(--commit-muted); }
 .execution-details pre { max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .update-progress { display: flex; align-items: center; gap: 8px; padding: 6px 12px; color: var(--commit-accent); }
-@media (max-width: 900px) { .update-view, .update-card { min-height: 600px !important; } }
-@media (max-width: 600px) { .update-navigation { gap: 0 12px; } .update-tabs button { padding: 7px 8px; } }
+.revision-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 0; }
+.revision-options .el-input { width: 104px; }
+.revision-options [role="alert"] { color: var(--el-color-danger); font-size: 12px; }
+.version-table :deep(.el-checkbox) { height: 22px; vertical-align: middle; }
+.version-table :deep(.current-row > td:first-child) { box-shadow: inset 3px 0 var(--commit-accent); }
+@media (max-width: 600px) { .update-navigation { gap: 0 8px; } .update-tabs button { padding: 7px 8px; } }
 </style>

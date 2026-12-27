@@ -101,7 +101,8 @@ test('blame ignores stale reads and follows a pegged file to the selected revisi
   const row = { author: 'developer_longname', revision: 3, line: 'hello' }
   let resolve, timer, route, logArgs
   const a = load('src/components/BlameButton.vue', {
-    vue: { ...vue, onBeforeUnmount() {} },
+    vue: { ...vue, onBeforeUnmount() {}, onMounted() {} },
+    '@/utils/sourceLanguage': load('src/utils/sourceLanguage.ts', {}),
     'vue-i18n': { useI18n: () => ({ t: key => key }) },
     'vue-router': { useRouter: () => ({ push: value => { route = value } }) },
     '@/stores/workspace': { useWorkspaceStore: () => ({ currentPath: '/wc' }) },
