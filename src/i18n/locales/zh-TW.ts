@@ -787,6 +787,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     terminal: '終端機',
   },
   appUpdate: {
+    releaseNotes: '更新記錄',
     dialogTitle: '發現新版本',
     dialogVersions: '目前版本 v{current} · 最新版本 v{latest}',
     later: '稍後',

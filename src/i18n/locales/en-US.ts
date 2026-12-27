@@ -787,6 +787,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     terminal: 'Terminal',
   },
   appUpdate: {
+    releaseNotes: 'Release notes',
     dialogTitle: 'Update available',
     dialogVersions: 'Current version v{current} · Latest version v{latest}',
     later: 'Later',

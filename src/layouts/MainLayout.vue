@@ -91,10 +91,14 @@
     <el-dialog
       v-model="updateDialogOpen"
       :title="$t('appUpdate.dialogTitle')"
-      width="min(420px, 90vw)"
+      :width="releaseNotes ? 'min(640px, 90vw)' : 'min(420px, 90vw)'"
       append-to-body
     >
       <p>{{ $t('appUpdate.dialogVersions', { current: appVersion, latest: latestVersion }) }}</p>
+      <section v-if="releaseNotes" aria-labelledby="update-release-notes-title">
+        <h3 id="update-release-notes-title">{{ $t('appUpdate.releaseNotes') }}</h3>
+        <div class="update-release-notes" tabindex="0">{{ releaseNotes }}</div>
+      </section>
       <template #footer>
         <el-button @click="updateDialogOpen = false">{{ $t('appUpdate.later') }}</el-button>
         <el-button type="primary" @click="downloadUpdate">{{ $t('appUpdate.download') }}</el-button>
@@ -262,6 +266,7 @@ const {
   currentVersion: appVersion,
   state: updateState,
   latestVersion,
+  releaseNotes,
   checkAndShowUpdate,
   updateDialogOpen,
   openReleasePage,
@@ -630,6 +635,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.update-release-notes {
+  max-height: min(320px, 40vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .fork-shell {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) var(--app-size-statusbar);

@@ -11,6 +11,7 @@ export type UpdateCheckState = 'idle' | 'checking' | 'upToDate' | 'available' | 
 
 const state = ref<UpdateCheckState>('idle')
 const latestVersion = ref<string | null>(null)
+const releaseNotes = ref('')
 const releaseUrl = ref(RELEASES_PAGE)
 const updateDialogOpen = ref(false)
 const automaticallyShownVersions = new Set<string>()
@@ -26,10 +27,11 @@ async function fetchLatestRelease(): Promise<void> {
       signal: controller.signal,
     })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const release = await response.json() as { tag_name?: unknown; html_url?: unknown }
+    const release = await response.json() as { tag_name?: unknown; html_url?: unknown; body?: unknown }
     const tag = typeof release.tag_name === 'string' ? release.tag_name : ''
     if (isNewerVersion(tag, packageInfo.version)) {
       latestVersion.value = tag.replace(/^v/, '')
+      releaseNotes.value = typeof release.body === 'string' ? release.body.trim() : ''
       releaseUrl.value = typeof release.html_url === 'string' ? release.html_url : RELEASES_PAGE
       state.value = 'available'
     } else {
@@ -65,6 +67,7 @@ export function useUpdateCheck() {
     currentVersion: packageInfo.version,
     state: readonly(state),
     latestVersion: readonly(latestVersion),
+    releaseNotes: readonly(releaseNotes),
     checkAndShowUpdate,
     updateDialogOpen,
     openReleasePage,
