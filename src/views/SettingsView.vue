@@ -198,7 +198,7 @@
                 v-if="updateState !== 'checking'"
                 size="small"
                 link
-                @click="checkForUpdates"
+                @click="checkAndShowUpdate('manual')"
               >
                 {{ $t('appUpdate.check') }}
               </el-button>
@@ -261,7 +261,7 @@ watch(() => settings.svnPath, value => { svnPathDraft.value = value })
 const filterRulesDraft = ref(settings.filterRules)
 const removingServer = ref<string | null>(null)
 const { refreshStatusAfterMutation } = useWorkspace()
-const { currentVersion: appVersion, state: updateState, latestVersion, checkForUpdates, openReleasePage } = useUpdateCheck()
+const { currentVersion: appVersion, state: updateState, latestVersion, checkAndShowUpdate, openReleasePage } = useUpdateCheck()
 
 const languages = computed(() => [
   { label: t('language.zhCN'), value: 'zh-CN' },

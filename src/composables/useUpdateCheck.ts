@@ -12,6 +12,8 @@ export type UpdateCheckState = 'idle' | 'checking' | 'upToDate' | 'available' | 
 const state = ref<UpdateCheckState>('idle')
 const latestVersion = ref<string | null>(null)
 const releaseUrl = ref(RELEASES_PAGE)
+const updateDialogOpen = ref(false)
+const automaticallyShownVersions = new Set<string>()
 let pending: Promise<void> | null = null
 
 async function fetchLatestRelease(): Promise<void> {
@@ -47,13 +49,24 @@ export function useUpdateCheck() {
     return pending
   }
 
+  const checkAndShowUpdate = async (trigger: 'startup' | 'manual') => {
+    await checkForUpdates()
+    const version = latestVersion.value
+    if (state.value !== 'available' || !version) return
+    if (trigger === 'startup' && automaticallyShownVersions.has(version)) return
+
+    automaticallyShownVersions.add(version)
+    updateDialogOpen.value = true
+  }
+
   const openReleasePage = () => open(releaseUrl.value)
 
   return {
     currentVersion: packageInfo.version,
     state: readonly(state),
     latestVersion: readonly(latestVersion),
-    checkForUpdates,
+    checkAndShowUpdate,
+    updateDialogOpen,
     openReleasePage,
   }
 }

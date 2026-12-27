@@ -88,6 +88,18 @@
     <el-dialog :model-value="!!gitSetupPath" :title="$t('git.retryRuntime')" width="560px" append-to-body @close="cancelGitRuntime">
       <GitRuntimeSetup @ready="resumeGitWorkspace" />
     </el-dialog>
+    <el-dialog
+      v-model="updateDialogOpen"
+      :title="$t('appUpdate.dialogTitle')"
+      width="min(420px, 90vw)"
+      append-to-body
+    >
+      <p>{{ $t('appUpdate.dialogVersions', { current: appVersion, latest: latestVersion }) }}</p>
+      <template #footer>
+        <el-button @click="updateDialogOpen = false">{{ $t('appUpdate.later') }}</el-button>
+        <el-button type="primary" @click="downloadUpdate">{{ $t('appUpdate.download') }}</el-button>
+      </template>
+    </el-dialog>
     <SvnBranches ref="branchesDialog" />
     <SvnRelocateAction ref="relocateDialog" />
     <el-dialog v-model="moveDialogOpen" :title="$t('workspace.moveToGroup')" width="360px">
@@ -250,9 +262,19 @@ const {
   currentVersion: appVersion,
   state: updateState,
   latestVersion,
-  checkForUpdates,
+  checkAndShowUpdate,
+  updateDialogOpen,
   openReleasePage,
 } = useUpdateCheck()
+async function downloadUpdate() {
+  try {
+    await openReleasePage()
+    updateDialogOpen.value = false
+  } catch (error) {
+    ElMessage.error(String(error))
+  }
+}
+
 const gitSetupPath = ref('')
 const gitChallenge = ref<{ resume: () => void; cancel: () => void } | null>(null)
 const requestGitRuntime = (event: Event) => { const detail = (event as CustomEvent<{ path: string; resume: () => void; cancel: () => void }>).detail; gitChallenge.value = detail; gitSetupPath.value = detail.path }
@@ -569,7 +591,7 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', checkIncomingSilently)
   incomingTimer = window.setInterval(checkIncomingSilently, incomingCheckIntervalMs)
   checkIncomingSilently()
-  void checkForUpdates()
+  void checkAndShowUpdate('startup')
   if (onMac) {
     stopFinderListener = await listen('finder-action', () => {
       finderActionPending = true

@@ -787,6 +787,10 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     terminal: 'ターミナル',
   },
   appUpdate: {
+    dialogTitle: '新しいバージョンがあります',
+    dialogVersions: '現在のバージョン v{current} · 最新バージョン v{latest}',
+    later: '後で',
+    download: 'ダウンロードページへ',
     available: '新しいバージョン v{version}',
     check: '更新を確認',
     checking: '確認中…',

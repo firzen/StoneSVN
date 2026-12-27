@@ -787,6 +787,10 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     terminal: '터미널',
   },
   appUpdate: {
+    dialogTitle: '새 버전이 있습니다',
+    dialogVersions: '현재 버전 v{current} · 최신 버전 v{latest}',
+    later: '나중에',
+    download: '다운로드 페이지 열기',
     available: '새 버전 v{version}',
     check: '업데이트 확인',
     checking: '확인 중…',
