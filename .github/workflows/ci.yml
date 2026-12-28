@@ -119,13 +119,17 @@ jobs:
       - name: Run checks
         run: npm run check
 
+      - name: Exercise Explorer class factories and submenu enumeration
+        if: runner.os == 'Windows'
+        run: cargo test --locked --manifest-path src-tauri/explorer/Cargo.toml
+
       - name: Build and verify Windows installer with SVN
         if: inputs.bundled_svn && runner.os == 'Windows'
         shell: pwsh
         run: |
           $runtime = Join-Path $env:RUNNER_TEMP 'svn-runtime'
           $null = & ./scripts/stage-windows-svn.ps1 -Destination $runtime
-          npm run build:with-svn -- $runtime --config src-tauri/tauri.ci.conf.json --bundles nsis
+          npm run build:with-svn -- $runtime --config src-tauri/tauri.ci.conf.json --bundles 'nsis,msi'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installer = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
           if ($installer.Count -ne 1) { throw 'Expected one Windows installer' }
@@ -134,6 +138,23 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
           node scripts/check-bundled-svn.cjs "$destination/svn-runtime/svn.exe" (Get-Command svnadmin.exe).Source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Isolate the COM host so Windows can unload the DLL before uninstall.
+          powershell.exe -NoProfile -File scripts/check-windows-explorer.ps1 -Directory $destination
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $process = Start-Process "$destination/uninstall.exe" -ArgumentList "/S _?=$destination" -Wait -PassThru
+          if ($process.ExitCode) { throw 'NSIS uninstall failed' }
+          ./scripts/check-windows-explorer.ps1 -Directory $destination -Removed
+          $msi = @(Get-ChildItem src-tauri/target/release/bundle/msi/*.msi)
+          if ($msi.Count -ne 1) { throw 'Expected one MSI' }
+          $process = Start-Process msiexec.exe -ArgumentList "/i `"$($msi[0].FullName)`" /qn /norestart" -Wait -PassThru
+          if ($process.ExitCode) { throw "MSI install failed: $($process.ExitCode)" }
+          $installed = (Get-ItemProperty 'HKLM:\Software\Classes\StoneSVN.Explorer').Directory.TrimEnd('\')
+          powershell.exe -NoProfile -File scripts/check-windows-explorer.ps1 -Directory $installed -Machine
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $process = Start-Process msiexec.exe -ArgumentList "/x `"$($msi[0].FullName)`" /qn /norestart" -Wait -PassThru
+          if ($process.ExitCode) { throw 'MSI uninstall failed' }
+          ./scripts/check-windows-explorer.ps1 -Directory $installed -Machine -Removed
 
       - name: Build and verify macOS app with SVN
         if: inputs.bundled_svn && runner.os == 'macOS'

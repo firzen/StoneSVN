@@ -53,6 +53,8 @@ StoneSVN 适合以工作副本审阅、选择提交和临时保存修改为主�
 
 从 [GitHub Releases](https://github.com/firzen/StoneSVN/releases) 下载 Windows、macOS 或 Linux 安装包。
 
+在 Windows 资源管理器中，右键单击工作副本内的文件、文件夹或文件夹空白处。经典菜单提供 **SVN 更新…**、**SVN 提交…** 和 **StoneSVN** 子菜单。Windows 11 用户先选择 **显示更多选项**。在设置中关闭 **资源管理器右键菜单** 可以隐藏这些命令。
+
 macOS 安装包按芯片类型区分：Intel Mac 选择文件名含 `x64` 的 DMG；M 系列 Mac 选择 `aarch64`。可在「关于本机」确认芯片类型。
 
 macOS 版本采用免费的 Ad-hoc 签名，未经过苹果公证。将 StoneSVN 拖入「应用程序」后，首次打开若被阻止，请进入「系统设置 → 隐私与安全性 → 仍要打开」，再确认「打开」。公司管理的 Mac 可能需要 IT 放行。详见 [macOS 构建与分发说明](docs/macos-distribution.zh-CN.md)。

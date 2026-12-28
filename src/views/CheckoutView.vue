@@ -128,7 +128,7 @@ import { computed, ref, reactive, watch } from 'vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { ElTree } from 'element-plus/es/components/tree/index'
 import type { LoadFunction } from 'element-plus/es/components/tree/src/tree.type'
-import { useRouter, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import SvnProgressPanel from '@/components/SvnProgressPanel.vue'
 import { useSvnProgress } from '@/composables/useSvnProgress'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
@@ -152,6 +152,14 @@ const form = reactive({
   path: '',
   revision: undefined as number | undefined
 })
+
+const route = useRoute()
+watch(() => route.query.request, () => {
+  if (route.name === 'checkout' && typeof route.query.destination === 'string') {
+    repositoryType.value = 'svn'
+    form.path = route.query.destination
+  }
+}, { immediate: true })
 
 interface DirectoryNode { url: string; label: string; isLeaf: boolean }
 const roots = ref<DirectoryNode[]>([])

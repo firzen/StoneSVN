@@ -1,0 +1,32 @@
+param([Parameter(Mandatory)][string]$Directory, [switch]$Machine, [switch]$Removed)
+$ErrorActionPreference = 'Stop'
+$classes = if ($Machine) { 'HKLM:\Software\Classes' } else { 'HKCU:\Software\Classes' }
+$dll = Join-Path $Directory 'explorer\stonesvn_explorer.dll'
+if (!$Removed -and !(Test-Path -LiteralPath $dll)) { throw "Missing $dll" }
+foreach ($id in 0..2) {
+    $clsid = "{7910b70a-56cf-41b8-aac2-65679fa1410$id}"
+    $key = "$classes\CLSID\$clsid\InprocServer32"
+    foreach ($kind in '*','Directory','Directory\Background') {
+        $verb = "$classes\$kind\shell\StoneSVN$id"
+        if ($Removed) {
+            if (Test-Path -LiteralPath $verb) { throw "Stale verb $verb" }
+        } elseif ((Get-ItemProperty -LiteralPath $verb).ExplorerCommandHandler -ne $clsid) {
+            throw "Wrong command for $verb"
+        }
+    }
+    if ($Removed) {
+        if (Test-Path -LiteralPath $key) { throw "Stale COM registration $key" }
+        continue
+    }
+    if ((Get-Item -LiteralPath $key).GetValue('') -ne $dll) { throw "Wrong module for $clsid" }
+    $command = [Activator]::CreateInstance([type]::GetTypeFromCLSID([guid]$clsid))
+    $unknown = [Runtime.InteropServices.Marshal]::GetIUnknownForObject($command)
+    $iid = [guid]'a08ce4d0-fa25-44ab-b57c-c7b1c323e0b9'
+    $result = [IntPtr]::Zero
+    if ([Runtime.InteropServices.Marshal]::QueryInterface($unknown,[ref]$iid,[ref]$result) -ne 0) {
+        throw "$clsid does not implement IExplorerCommand"
+    }
+    [void][Runtime.InteropServices.Marshal]::Release($result)
+    [void][Runtime.InteropServices.Marshal]::Release($unknown)
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($command)
+}

@@ -514,10 +514,10 @@ const applyRouteSelection = () => {
   const requested = new Set(routeSelectedFiles.value)
   if (!scope.value && requested.size === 0 && route.query.finder !== '1') return
   selectedFiles.value = allChangedFiles.value
-    .filter(file => scope.value ? file.status_code !== 'unversioned' : requested.has(file.path))
+    .filter(file => scope.value ? file.status_code !== 'unversioned' : requested.has(file.path) || requested.has(normalizePath(file.path)))
     .map(file => file.path)
 }
-watch([scope, () => route.query.files, () => route.query.finder], applyRouteSelection)
+watch([scope, () => route.query.files, () => route.query.finder, () => route.query.request], applyRouteSelection)
 watch(allChangedFiles, () => {
   if (workspaceStore.statusIsStale) return
   const available = new Set(allChangedFiles.value.map(file => file.path))

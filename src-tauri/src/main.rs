@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod explorer;
 mod external_diff;
 #[cfg(target_os = "macos")]
 mod finder;
@@ -202,6 +205,9 @@ enum OpenTarget {
 /// Workspace directory passed on the command line, e.g. `stonesvn <path>`.
 #[tauri::command]
 fn launch_workspace_path() -> Option<String> {
+    if env::args_os().nth(1).is_some_and(|arg| arg == "--explorer") {
+        return None;
+    }
     launch_workspace_arg(
         env::args_os().skip(1).map(PathBuf::from),
         &env::current_dir().ok()?,
@@ -1016,7 +1022,7 @@ async fn svn_status(
     path: String,
     force: Option<bool>,
 ) -> Result<Vec<SvnStatus>, String> {
-    svn::cached_status(
+    let entries = svn::cached_status(
         &path,
         force.unwrap_or(false),
         app.path()
@@ -1025,7 +1031,10 @@ async fn svn_status(
             .map(|path| path.join("workspace-status")),
     )
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    explorer::publish_status(&path, &entries);
+    Ok(entries)
 }
 
 #[tauri::command]
@@ -1826,7 +1835,16 @@ mod file_filter_tests {
 fn main() {
     tracing_subscriber::fmt::init();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = {
+        let args: Vec<_> = env::args().skip(1).collect();
+        if args.first().is_some_and(|s| s == "--explorer") {
+            explorer::enqueue(args);
+        }
+        builder.plugin(tauri_plugin_single_instance::init(explorer::receive))
+    };
+    builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -1862,6 +1880,12 @@ fn main() {
             finder::set_finder_workspaces,
             #[cfg(target_os = "macos")]
             finder::take_finder_action,
+            #[cfg(windows)]
+            explorer::take_explorer_action,
+            #[cfg(windows)]
+            explorer::set_explorer_enabled,
+            #[cfg(windows)]
+            explorer::explorer_enabled,
             external_diff::choose_diff_tool,
             external_diff::diff_tool_path,
             external_diff::open_external_diff,

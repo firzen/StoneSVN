@@ -55,6 +55,8 @@ Right-click an SVN project to create branches or tags and switch branches. Rever
 
 Download installers for Windows, macOS, and Linux from [GitHub Releases](https://github.com/firzen/StoneSVN/releases).
 
+On Windows, right-click a working-copy file, folder, or folder background for **SVN Update…**, **SVN Commit…**, and the **StoneSVN** submenu. On Windows 11, choose **Show more options** first. To hide these commands, turn off **File Explorer context menu** in Settings.
+
 For macOS, choose the `x64` DMG for an Intel Mac or `aarch64` for an Apple Silicon Mac. Check About This Mac if unsure.
 
 macOS builds use free ad-hoc signing and are not notarized by Apple. Drag StoneSVN into Applications. If the first launch is blocked, go to System Settings → Privacy & Security → Open Anyway, then confirm Open. Managed Macs may require IT approval. See the [macOS build and distribution guide](docs/macos-distribution.md).

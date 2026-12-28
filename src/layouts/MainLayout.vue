@@ -225,6 +225,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
+import { useExplorer } from '@/composables/useExplorer'
 import { useSettings } from '@/composables/useSettings'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
@@ -515,6 +516,7 @@ const refreshStatusSilently = async () => {
   await refreshStatusIfStale(statusRefreshIntervalMs)
 }
 
+const startExplorer = /^Win/.test(navigator.platform) ? useExplorer() : null
 const onMac = /^Mac/.test(navigator.platform)
 let stopFinderListener: UnlistenFn | undefined
 let finderReady = false
@@ -607,7 +609,7 @@ onMounted(async () => {
       return
     }
   }
-  if (!onMac || !(await openFinderAction())) {
+  if (!(onMac && await openFinderAction()) && !(startExplorer && await startExplorer())) {
     const launchPath = await launchWorkspacePath().catch(() => null)
     if (!launchPath || !(await loadWorkspace(launchPath))) await restoreLastWorkspace()
   }

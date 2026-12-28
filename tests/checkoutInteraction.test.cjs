@@ -7,11 +7,12 @@ const vue = require('vue')
 
 function harness(checkout, cleanup = async () => ({ success: true })) {
   const calls = [], routes = []
+  const route = vue.reactive({ name: 'checkout', query: {} })
   let guard
   const store = vue.reactive({ operationBusy: false, setOperationBusy(value) { this.operationBusy = value }, setCurrentPath(path) { this.currentPath = path } })
   const mocks = {
     vue,
-    'vue-router': { useRouter: () => ({ push: route => routes.push(route) }), onBeforeRouteLeave: fn => { guard = fn } },
+    'vue-router': { useRoute: () => route, useRouter: () => ({ push: route => routes.push(route) }), onBeforeRouteLeave: fn => { guard = fn } },
     'vue-i18n': { useI18n: () => ({ t: key => key === 'common.error' ? '错误' : key }) },
     '@/composables/useWorkspace': { useWorkspace: () => ({ loadWorkspace: async path => { store.setCurrentPath(path); return true } }) },
     '@/stores/workspace': { useWorkspaceStore: () => store },
@@ -28,7 +29,7 @@ function harness(checkout, cleanup = async () => ({ success: true })) {
   const h = context.exports.actions
   h.form.url = 'https://example.test/repo'
   h.form.path = '/target'
-  return { ...h, store, calls, routes, guard: () => guard() }
+  return { ...h, store, route, calls, routes, guard: () => guard() }
 }
 
 test('checkout errors in Chinese and structured failures remain failures and retain input', async () => {
@@ -153,4 +154,14 @@ test('Git initialization accepts a destination without a remote URL', async () =
   await h.doCheckout()
   assert.equal(h.calls[0][0], '')
   assert.equal(h.calls[0][4], 'git')
+})
+
+test('Explorer preselects the SVN destination without starting checkout', async () => {
+  const h = harness(() => assert.fail('Unexpected checkout'))
+  h.repositoryType.value = 'git'
+  h.route.query = { request: '1', destination: 'C:/项目 @/new folder' }
+  await vue.nextTick()
+  assert.equal(h.form.path, h.route.query.destination)
+  assert.equal(h.repositoryType.value, 'svn')
+  assert.equal(h.calls.length, 0)
 })

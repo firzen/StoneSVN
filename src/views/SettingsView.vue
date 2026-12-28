@@ -134,6 +134,10 @@
             <el-switch v-model="settings.finderIntegration" />
           </el-form-item>
 
+          <el-form-item v-if="onWindows" :label="$t('settings.explorerIntegration')" class="form-item">
+            <el-switch v-model="explorerEnabled" :before-change="toggleExplorer" :disabled="!explorerReady" />
+          </el-form-item>
+
           <el-form-item :label="$t('settings.gitignore')" class="form-item">
             <div class="file-filter-settings">
               <el-switch v-model="settings.gitignoreEnabled" :aria-label="$t('settings.gitignore')" @change="handleGitignoreChange" />
@@ -211,6 +215,7 @@
 </template>
 
 <script setup lang="ts">
+import { invoke } from '@tauri-apps/api/core'
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus/es/components/message/index'
@@ -246,6 +251,24 @@ async function testTool() {
   } catch (error) {
     ElMessage.error(externalDiffError(error, t))
   } finally { testingTool.value = false }
+}
+const onWindows = /^Win/.test(navigator.platform)
+const explorerEnabled = ref(true)
+const explorerReady = ref(false)
+if (onWindows) {
+  invoke<boolean>('explorer_enabled').then(enabled => {
+    explorerEnabled.value = enabled
+    explorerReady.value = true
+  }).catch(error => ElMessage.error(String(error)))
+}
+async function toggleExplorer() {
+  try {
+    await invoke('set_explorer_enabled', { enabled: !explorerEnabled.value })
+    return true
+  } catch (error) {
+    ElMessage.error(String(error))
+    return false
+  }
 }
 const onMac = /^Mac/.test(navigator.platform)
 const { runtime, configure } = useSvnRuntime()

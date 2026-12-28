@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "resources": {
+      "target/explorer/stonesvn_explorer.dll": "explorer/stonesvn_explorer.dll"
+    },
+    "windows": {
+      "wix": {
+        "fragmentPaths": [
+          "installer/explorer.wxs"
+        ],
+        "componentRefs": [
+          "StoneExplorer"
+        ]
+      }
+    }
+  }
+}
