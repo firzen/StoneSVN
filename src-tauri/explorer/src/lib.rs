@@ -437,7 +437,6 @@ extern "system" fn DllCanUnloadNow() -> HRESULT {
 mod tests {
     use super::*;
 
-    #[test]
     fn submenu_uses_parent_state_without_item_array() -> Result<()> {
         let selection = Rc::new(RefCell::new(MenuSelection::default()));
         let child = Menu::create(3, None, selection.clone());
@@ -454,6 +453,7 @@ mod tests {
 
     #[test]
     fn classic_classes_and_submenu() -> Result<()> {
+        submenu_uses_parent_state_without_item_array()?;
         unsafe {
             for id in 0..3 {
                 let mut raw = std::ptr::null_mut();
