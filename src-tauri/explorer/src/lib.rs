@@ -177,7 +177,12 @@ impl Menu {
             }
             // Directory background commands receive a site instead of a selection.
             let site = self.site.borrow().clone().ok_or(Error::from(E_FAIL))?;
-            let view: IFolderView = IUnknown_QueryService(&site, &IFolderView::IID)?;
+            let view: IFolderView =
+                IUnknown_QueryService(&site, &IFolderView::IID).or_else(|_| {
+                    let browser: IShellBrowser =
+                        IUnknown_QueryService(&site, &SID_STopLevelBrowser)?;
+                    browser.QueryActiveShellView()?.cast()
+                })?;
             let folder: IPersistFolder2 = view.GetFolder()?;
             let pidl = folder.GetCurFolder()?;
             let item = SHCreateItemFromIDList(pidl);
@@ -212,7 +217,10 @@ impl IExplorerCommand_Impl for Menu_Impl {
         Err(E_NOTIMPL.into())
     }
     fn GetIcon(&self, _: Ref<IShellItemArray>) -> Result<PWSTR> {
-        unsafe { SHStrDupW(&HSTRING::from(format!("{},0", executable()?.display()))) }
+        let icon = executable()?
+            .with_file_name("explorer")
+            .join("StoneSVN.ico");
+        unsafe { SHStrDupW(&HSTRING::from(format!("{},0", icon.display()))) }
     }
     fn GetCanonicalName(&self) -> Result<GUID> {
         Ok(GUID::from_u128(BASE + self.id as u128))

@@ -14,6 +14,7 @@
             <RegistryKey Root="HKLM" Key="Software\Classes\$(var.kind)\shell\StoneSVN$(var.id)">
               <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="$(var.clsid)"/>
               <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+              <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\StoneSVN.ico,0"/>
             </RegistryKey>
           <?endforeach?>
           <?undef clsid?>

@@ -10,6 +10,7 @@
 !macro StoneVerb KIND ID
   WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN${ID}" "ExplorerCommandHandler" "{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}"
   WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN${ID}" "MultiSelectModel" "Player"
+  WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN${ID}" "Icon" "$INSTDIR\explorer\StoneSVN.ico,0"
 !macroend
 
 !macro StoneRemove ID

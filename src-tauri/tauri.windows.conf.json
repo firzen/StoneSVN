@@ -1,7 +1,8 @@
 {
   "bundle": {
     "resources": {
-      "target/explorer/stonesvn_explorer.dll": "explorer/stonesvn_explorer.dll"
+      "target/explorer/stonesvn_explorer.dll": "explorer/stonesvn_explorer.dll",
+      "icons/icon.ico": "explorer/StoneSVN.ico"
     },
     "windows": {
       "wix": {
