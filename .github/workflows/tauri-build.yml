@@ -244,6 +244,9 @@ jobs:
           fs.mkdirSync('src-tauri/target', { recursive: true })
           const config = JSON.parse(fs.readFileSync('src-tauri/tauri.ci.conf.json', 'utf8'))
           config.bundle = { resources: { [runtime]: 'svn-runtime/' } }
+          if (process.platform === 'linux') {
+            config.bundle.linux = { rpm: { compression: { type: 'zstd', level: 19 } } }
+          }
           fs.writeFileSync('src-tauri/target/svn-bundle.conf.json', JSON.stringify(config))
           JS
       - name: Build installers before creating a tag
@@ -256,6 +259,21 @@ jobs:
           retryAttempts: 2
           # npm run check already built and type-checked dist in this checkout.
           args: --config src-tauri/target/svn-bundle.conf.json ${{ matrix.platform == 'macos-15-intel' && '--target x86_64-apple-darwin --verbose' || matrix.platform == 'macos-15' && '--target aarch64-apple-darwin --verbose' || '--verbose' }}
+
+      - name: Compress macOS disk image with LZMA
+        if: startsWith(matrix.platform, 'macos-')
+        shell: bash
+        run: |
+          target=aarch64-apple-darwin
+          if [[ "${{ matrix.platform }}" == "macos-15-intel" ]]; then target=x86_64-apple-darwin; fi
+          images=("src-tauri/target/$target/release/bundle/dmg/"*.dmg)
+          test "${#images[@]}" = 1
+          image="${images[0]}"
+          work="$(mktemp -d "$(dirname "$image")/.repack.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          hdiutil convert "$image" -format ULMO -o "$work/StoneSVN.dmg"
+          hdiutil verify "$work/StoneSVN.dmg"
+          mv "$work/StoneSVN.dmg" "$image"
 
       - name: Verify macOS ad-hoc signature
         if: startsWith(matrix.platform, 'macos-')
@@ -311,7 +329,22 @@ jobs:
             echo "Checking bundled SVN in $format"
             destination="$RUNNER_TEMP/StoneSVN-$format"
             case "$format" in
-              deb) dpkg-deb -x "$bundle"/deb/*.deb "$destination" ;;
+              deb)
+                packages=("$bundle"/deb/*.deb)
+                test "${#packages[@]}" = 1
+                package="${packages[0]}"
+                work="$(mktemp -d "$bundle/deb/.repack.XXXXXX")"
+                trap 'rm -rf "$work"' EXIT
+                # Preserve the Debian package version and control archive byte for byte.
+                dpkg-deb --fsys-tarfile "$package" | xz -T2 -6 -c > "$work/data.tar.xz"
+                cp "$package" "$work/StoneSVN.deb"
+                ar d "$work/StoneSVN.deb" data.tar.gz
+                ar r "$work/StoneSVN.deb" "$work/data.tar.xz"
+                dpkg-deb -x "$work/StoneSVN.deb" "$destination"
+                mv "$work/StoneSVN.deb" "$package"
+                rm -rf "$work"
+                trap - EXIT
+                ;;
               rpm)
                 mkdir -p "$destination"
                 bsdtar -xf "$bundle"/rpm/*.rpm -C "$destination"
@@ -322,6 +355,24 @@ jobs:
                 image="${images[0]}"
                 offset="$("$image" --appimage-offset)"
                 unsquashfs -no-progress -o "$offset" -d "$destination" "$image"
+
+                # Let the host Mesa driver load the matching system Wayland client (#15).
+                rm -f "$destination/usr/lib/libwayland-client.so.0"
+
+                # Preserve the AppImage runtime and recompress only its filesystem.
+                work="$(mktemp -d "$bundle/appimage/.repack.XXXXXX")"
+                trap 'rm -rf "$work"' EXIT
+                mksquashfs "$destination" "$work/filesystem.squashfs" \
+                  -noappend -no-progress -all-root -comp zstd -Xcompression-level 19 -b 1M
+                head -c "$offset" "$image" > "$work/StoneSVN.AppImage"
+                cat "$work/filesystem.squashfs" >> "$work/StoneSVN.AppImage"
+                chmod --reference="$image" "$work/StoneSVN.AppImage"
+                test "$("$work/StoneSVN.AppImage" --appimage-offset)" = "$offset"
+                unsquashfs -no-progress -o "$offset" -d "$work/verified" "$work/StoneSVN.AppImage"
+                diff -qr --no-dereference "$destination" "$work/verified"
+                echo "AppImage bytes: $(stat -c %s "$image") -> $(stat -c %s "$work/StoneSVN.AppImage")"
+                mv "$work/StoneSVN.AppImage" "$image"
+                destination="$work/verified"
                 ;;
             esac
             client="$(find "$destination" -path '*/svn-runtime/svn' -print)"
