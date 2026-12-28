@@ -5,6 +5,7 @@ use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
     path::PathBuf,
+    rc::Rc,
     sync::atomic::{AtomicUsize, Ordering},
 };
 use windows::{
@@ -152,18 +153,51 @@ impl Drop for Lease {
     }
 }
 
+// Explorer can query children with no item array and without retrying E_PENDING.
+#[derive(Default)]
+struct MenuSelection {
+    paths: Vec<PathBuf>,
+    enabled: [bool; VIEWS.len()],
+}
+
+impl MenuSelection {
+    fn new(paths: Vec<PathBuf>) -> Self {
+        let mut enabled = [false; VIEWS.len()];
+        if let Some(first) = paths.first().filter(|path| valid(path)) {
+            let svn = working_copy(first).is_some();
+            let directory = first.is_dir();
+            let hint = svn.then(status_hint).flatten();
+            for (id, view) in VIEWS.iter().enumerate() {
+                let view = if id == 0 { "workspace" } else { view };
+                enabled[id] = applicable(view, svn, directory, paths.len())
+                    && (!matches!(view, "add" | "revert")
+                        || hint
+                            .as_ref()
+                            .is_none_or(|snapshot| suggested(view, &paths, snapshot)));
+            }
+        }
+        Self { paths, enabled }
+    }
+}
+
 #[implement(IExplorerCommand, IObjectWithSite)]
 struct Menu {
     _lease: Lease,
     id: usize,
     site: RefCell<Option<IUnknown>>,
+    selection: Rc<RefCell<MenuSelection>>,
 }
 impl Menu {
-    fn create(id: usize, site: Option<IUnknown>) -> IExplorerCommand {
+    fn create(
+        id: usize,
+        site: Option<IUnknown>,
+        selection: Rc<RefCell<MenuSelection>>,
+    ) -> IExplorerCommand {
         Self {
             _lease: Lease::new(),
             id,
             site: RefCell::new(site),
+            selection,
         }
         .into()
     }
@@ -194,6 +228,9 @@ impl Menu {
 impl IObjectWithSite_Impl for Menu_Impl {
     fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
         self.site.replace(site.cloned());
+        if self.id == 0 {
+            self.selection.replace(MenuSelection::default());
+        }
         Ok(())
     }
     fn GetSite(&self, iid: *const GUID, out: *mut *mut c_void) -> Result<()> {
@@ -241,30 +278,34 @@ impl IExplorerCommand_Impl for Menu_Impl {
         if disabled_marker().is_some_and(|p| p.exists()) {
             return Ok(ECS_HIDDEN.0 as u32);
         }
-        if !slow.as_bool() {
-            return Err(HRESULT(0x8000000a_u32 as i32).into());
-        }
-        let Ok(paths) = self.paths(items) else {
-            return Ok(ECS_HIDDEN.0 as u32);
+        let visible = if self.id >= 3 {
+            self.selection.borrow().enabled[self.id]
+        } else {
+            if !slow.as_bool() {
+                return Err(HRESULT(0x8000000a_u32 as i32).into());
+            }
+            let selection = MenuSelection::new(self.paths(items).unwrap_or_default());
+            let visible = selection.enabled[self.id];
+            if self.id == 0 {
+                self.selection.replace(selection);
+            }
+            visible
         };
-        let visible = paths.first().is_some_and(|p| {
-            let view = if self.id == 0 {
-                "workspace"
-            } else {
-                VIEWS[self.id]
-            };
-            valid(p)
-                && applicable(view, working_copy(p).is_some(), p.is_dir(), paths.len())
-                && (!matches!(view, "add" | "revert")
-                    || status_hint().is_none_or(|snapshot| suggested(view, &paths, &snapshot)))
-        });
         Ok(if visible { ECS_ENABLED } else { ECS_HIDDEN }.0 as u32)
     }
     fn Invoke(&self, items: Ref<IShellItemArray>, _: Ref<IBindCtx>) -> Result<()> {
         if self.id == 0 {
             return Err(E_NOTIMPL.into());
         }
-        let paths = self.paths(items)?;
+        let paths = if self.id >= 3 {
+            let selection = self.selection.borrow();
+            if !selection.enabled[self.id] {
+                return Err(E_FAIL.into());
+            }
+            selection.paths.clone()
+        } else {
+            self.paths(items)?
+        };
         std::process::Command::new(executable()?)
             .args(["--explorer", VIEWS[self.id]])
             .args(paths)
@@ -280,6 +321,7 @@ impl IExplorerCommand_Impl for Menu_Impl {
             _lease: Lease::new(),
             next: Cell::new(3),
             site: self.site.borrow().clone(),
+            selection: self.selection.clone(),
         }
         .into())
     }
@@ -289,6 +331,7 @@ struct Commands {
     _lease: Lease,
     next: Cell<usize>,
     site: Option<IUnknown>,
+    selection: Rc<RefCell<MenuSelection>>,
 }
 impl IEnumExplorerCommand_Impl for Commands_Impl {
     fn Next(&self, n: u32, out: *mut Option<IExplorerCommand>, fetched: *mut u32) -> HRESULT {
@@ -298,8 +341,11 @@ impl IEnumExplorerCommand_Impl for Commands_Impl {
         let count = (n as usize).min(VIEWS.len() - self.next.get());
         unsafe {
             for i in 0..count {
-                out.add(i)
-                    .write(Some(Menu::create(self.next.get() + i, self.site.clone())));
+                out.add(i).write(Some(Menu::create(
+                    self.next.get() + i,
+                    self.site.clone(),
+                    self.selection.clone(),
+                )));
             }
             if !fetched.is_null() {
                 *fetched = count as u32;
@@ -326,6 +372,7 @@ impl IEnumExplorerCommand_Impl for Commands_Impl {
             _lease: Lease::new(),
             next: self.next.clone(),
             site: self.site.clone(),
+            selection: self.selection.clone(),
         }
         .into())
     }
@@ -345,7 +392,7 @@ impl IClassFactory_Impl for Factory_Impl {
         if outer.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let menu = Menu::create(self.class, None);
+        let menu = Menu::create(self.class, None, Rc::default());
         unsafe { menu.query(iid, out).ok() }
     }
     fn LockServer(&self, lock: BOOL) -> Result<()> {
@@ -389,6 +436,21 @@ extern "system" fn DllCanUnloadNow() -> HRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn submenu_uses_parent_state_without_item_array() -> Result<()> {
+        let selection = Rc::new(RefCell::new(MenuSelection::default()));
+        let child = Menu::create(3, None, selection.clone());
+        selection.borrow_mut().enabled[3] = true;
+        unsafe {
+            if !disabled_marker().is_some_and(|path| path.exists()) {
+                assert_eq!(child.GetState(None, false)?, ECS_ENABLED.0 as u32);
+            }
+            selection.borrow_mut().enabled[3] = false;
+            assert_eq!(child.GetState(None, false)?, ECS_HIDDEN.0 as u32);
+        }
+        Ok(())
+    }
 
     #[test]
     fn classic_classes_and_submenu() -> Result<()> {
