@@ -10,13 +10,21 @@
             <RegistryValue Type="string" Value="[INSTALLDIR]explorer\stonesvn_explorer.dll"/>
             <RegistryValue Type="string" Name="ThreadingModel" Value="Apartment"/>
           </RegistryKey>
+          <?if $(var.id) = 0 ?>
+            <?define menuIcon="StoneSVN" ?>
+          <?elseif $(var.id) = 1 ?>
+            <?define menuIcon="update" ?>
+          <?else?>
+            <?define menuIcon="commit" ?>
+          <?endif?>
           <?foreach kind in *;Directory;Directory\Background ?>
             <RegistryKey Root="HKLM" Key="Software\Classes\$(var.kind)\shell\StoneSVN$(var.id)">
               <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="$(var.clsid)"/>
               <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
-              <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\StoneSVN.ico,0"/>
+              <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\$(var.menuIcon).ico,0"/>
             </RegistryKey>
           <?endforeach?>
+          <?undef menuIcon?>
           <?undef clsid?>
         <?endforeach?>
       </Component>

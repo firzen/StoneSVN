@@ -217,9 +217,14 @@ impl IExplorerCommand_Impl for Menu_Impl {
         Err(E_NOTIMPL.into())
     }
     fn GetIcon(&self, _: Ref<IShellItemArray>) -> Result<PWSTR> {
+        let filename = if self.id == 0 {
+            "StoneSVN"
+        } else {
+            VIEWS[self.id]
+        };
         let icon = executable()?
             .with_file_name("explorer")
-            .join("StoneSVN.ico");
+            .join(format!("{filename}.ico"));
         unsafe { SHStrDupW(&HSTRING::from(format!("{},0", icon.display()))) }
     }
     fn GetCanonicalName(&self) -> Result<GUID> {

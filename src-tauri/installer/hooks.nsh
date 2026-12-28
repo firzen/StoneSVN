@@ -1,16 +1,16 @@
 ; These classes are per user. Do not remove another installation's registration.
-!macro StoneCommand ID
+!macro StoneCommand ID ICON
   WriteRegStr HKCU "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "" "$INSTDIR\explorer\stonesvn_explorer.dll"
   WriteRegStr HKCU "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "ThreadingModel" "Apartment"
-  !insertmacro StoneVerb "*" ${ID}
-  !insertmacro StoneVerb "Directory" ${ID}
-  !insertmacro StoneVerb "Directory\Background" ${ID}
+  !insertmacro StoneVerb "*" ${ID} ${ICON}
+  !insertmacro StoneVerb "Directory" ${ID} ${ICON}
+  !insertmacro StoneVerb "Directory\Background" ${ID} ${ICON}
 !macroend
 
-!macro StoneVerb KIND ID
+!macro StoneVerb KIND ID ICON
   WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN${ID}" "ExplorerCommandHandler" "{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}"
   WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN${ID}" "MultiSelectModel" "Player"
-  WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN${ID}" "Icon" "$INSTDIR\explorer\StoneSVN.ico,0"
+  WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN${ID}" "Icon" "$INSTDIR\explorer\${ICON}.ico,0"
 !macroend
 
 !macro StoneRemove ID
@@ -34,9 +34,9 @@
 ; Register the install directory in the per-user PATH so `stonesvn` works from a new terminal.
 !macro NSIS_HOOK_POSTINSTALL
   SetRegView 64
-  !insertmacro StoneCommand 0
-  !insertmacro StoneCommand 1
-  !insertmacro StoneCommand 2
+  !insertmacro StoneCommand 0 StoneSVN
+  !insertmacro StoneCommand 1 update
+  !insertmacro StoneCommand 2 commit
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   nsExec::Exec `powershell -NoProfile -ExecutionPolicy Bypass -Command "$$d='$INSTDIR'; $$p=[Environment]::GetEnvironmentVariable('Path','User'); $$parts=@(); if ($$p) { $$parts=$$p.Split(';') | Where-Object { $$_ -and $$_.TrimEnd('\') -ne $$d.TrimEnd('\') } }; [Environment]::SetEnvironmentVariable('Path', (@($$parts) + $$d) -join ';', 'User')"`
 !macroend

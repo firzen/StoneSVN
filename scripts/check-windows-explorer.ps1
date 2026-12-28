@@ -3,6 +3,12 @@ $ErrorActionPreference = 'Stop'
 $classes = if ($Machine) { 'HKLM:\Software\Classes' } else { 'HKCU:\Software\Classes' }
 $dll = Join-Path $Directory 'explorer\stonesvn_explorer.dll'
 if (!$Removed -and !(Test-Path -LiteralPath $dll)) { throw "Missing $dll" }
+if (!$Removed) {
+    foreach ($name in 'StoneSVN','update','commit','workspace','log','diff','revert','add','cleanup','properties','checkout') {
+        $icon = Join-Path $Directory "explorer\$name.ico"
+        if (!(Test-Path -LiteralPath $icon -PathType Leaf)) { throw "Missing $icon" }
+    }
+}
 foreach ($id in 0..2) {
     $clsid = "{7910b70a-56cf-41b8-aac2-65679fa1410$id}"
     $key = "$classes\CLSID\$clsid\InprocServer32"
