@@ -9,15 +9,25 @@ if (!$Removed) {
         if (!(Test-Path -LiteralPath $icon -PathType Leaf)) { throw "Missing $icon" }
     }
 }
-foreach ($id in 0..2) {
-    $clsid = "{7910b70a-56cf-41b8-aac2-65679fa1410$id}"
+foreach ($id in 0..10) {
+    $suffix = $id.ToString("x")
+    $clsid = "{7910b70a-56cf-41b8-aac2-65679fa1410$suffix}"
     $key = "$classes\CLSID\$clsid\InprocServer32"
-    foreach ($kind in '*','Directory','Directory\Background') {
-        $verb = "$classes\$kind\shell\StoneSVN$id"
+    $verbs = if ($id -lt 3) {
+        foreach ($kind in '*','Directory','Directory\Background') { "$classes\$kind\shell\StoneSVN$suffix" }
+    } else { "$classes\StoneSVN.Menu\shell\StoneSVN$suffix" }
+    foreach ($verb in $verbs) {
         if ($Removed) {
             if (Test-Path -LiteralPath $verb) { throw "Stale verb $verb" }
-        } elseif ((Get-ItemProperty -LiteralPath $verb).ExplorerCommandHandler -ne $clsid) {
-            throw "Wrong command for $verb"
+        } else {
+            $entry = Get-ItemProperty -LiteralPath $verb
+            if ($id -eq 0) {
+                if ($entry.CommandStateHandler -ne $clsid -or $entry.ExtendedSubCommandsKey -ne 'StoneSVN.Menu' -or $entry.ExplorerCommandHandler) {
+                    throw "Wrong cascading menu for $verb"
+                }
+            } elseif ($entry.ExplorerCommandHandler -ne $clsid) {
+                throw "Wrong command for $verb"
+            }
         }
     }
     if ($Removed) {

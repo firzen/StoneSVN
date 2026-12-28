@@ -4,29 +4,70 @@
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="StoneExplorer" Guid="4627652D-EDF7-4459-9D52-7F094EE0AC61" Win64="yes">
         <RegistryValue Root="HKLM" Key="Software\Classes\StoneSVN.Explorer" Name="Directory" Value="[INSTALLDIR]" Type="string" KeyPath="yes"/>
-        <?foreach id in 0;1;2 ?>
-          <?define clsid="{7910b70a-56cf-41b8-aac2-65679fa1410$(var.id)}" ?>
-          <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\$(var.clsid)\InprocServer32">
+        <?foreach id in 0;1;2;3;4;5;6;7;8;9;a ?>
+          <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410$(var.id)}\InprocServer32">
             <RegistryValue Type="string" Value="[INSTALLDIR]explorer\stonesvn_explorer.dll"/>
             <RegistryValue Type="string" Name="ThreadingModel" Value="Apartment"/>
           </RegistryKey>
-          <?if $(var.id) = 0 ?>
-            <?define menuIcon="StoneSVN" ?>
-          <?elseif $(var.id) = 1 ?>
-            <?define menuIcon="update" ?>
-          <?else?>
-            <?define menuIcon="commit" ?>
-          <?endif?>
-          <?foreach kind in *;Directory;Directory\Background ?>
-            <RegistryKey Root="HKLM" Key="Software\Classes\$(var.kind)\shell\StoneSVN$(var.id)">
-              <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="$(var.clsid)"/>
-              <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
-              <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\$(var.menuIcon).ico,0"/>
-            </RegistryKey>
-          <?endforeach?>
-          <?undef menuIcon?>
-          <?undef clsid?>
         <?endforeach?>
+        <?foreach kind in *;Directory;Directory\Background ?>
+          <RegistryKey Root="HKLM" Key="Software\Classes\$(var.kind)\shell\StoneSVN0">
+            <RegistryValue Type="string" Name="MUIVerb" Value="StoneSVN"/>
+            <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\StoneSVN.ico,0"/>
+            <RegistryValue Type="string" Name="CommandStateHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14100}"/>
+            <RegistryValue Type="string" Name="ExtendedSubCommandsKey" Value="StoneSVN.Menu"/>
+          </RegistryKey>
+          <RegistryKey Root="HKLM" Key="Software\Classes\$(var.kind)\shell\StoneSVN1">
+            <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14101}"/>
+            <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+            <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\update.ico,0"/>
+          </RegistryKey>
+          <RegistryKey Root="HKLM" Key="Software\Classes\$(var.kind)\shell\StoneSVN2">
+            <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14102}"/>
+            <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+            <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\commit.ico,0"/>
+          </RegistryKey>
+        <?endforeach?>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVN3">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14103}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\workspace.ico,0"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVN4">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14104}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\log.ico,0"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVN5">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14105}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\diff.ico,0"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVN6">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14106}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\revert.ico,0"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVN7">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14107}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\add.ico,0"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVN8">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14108}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\cleanup.ico,0"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVN9">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa14109}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\properties.ico,0"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\StoneSVN.Menu\shell\StoneSVNa">
+          <RegistryValue Type="string" Name="ExplorerCommandHandler" Value="{7910b70a-56cf-41b8-aac2-65679fa1410a}"/>
+          <RegistryValue Type="string" Name="MultiSelectModel" Value="Player"/>
+          <RegistryValue Type="string" Name="Icon" Value="[INSTALLDIR]explorer\checkout.ico,0"/>
+        </RegistryKey>
       </Component>
     </DirectoryRef>
   </Fragment>
