@@ -2,8 +2,17 @@
   "bundle": {
     "resources": {
       "target/explorer/stonesvn_explorer.dll": "explorer/stonesvn_explorer.dll",
-      "icons/icon.ico": "explorer/StoneSVN.ico",
-      "explorer/icons/*.ico": "explorer/"
+      "explorer/icons/StoneSVN.ico": "explorer/StoneSVN.ico",
+      "explorer/icons/add.ico": "explorer/add.ico",
+      "explorer/icons/checkout.ico": "explorer/checkout.ico",
+      "explorer/icons/cleanup.ico": "explorer/cleanup.ico",
+      "explorer/icons/commit.ico": "explorer/commit.ico",
+      "explorer/icons/diff.ico": "explorer/diff.ico",
+      "explorer/icons/log.ico": "explorer/log.ico",
+      "explorer/icons/properties.ico": "explorer/properties.ico",
+      "explorer/icons/revert.ico": "explorer/revert.ico",
+      "explorer/icons/update.ico": "explorer/update.ico",
+      "explorer/icons/workspace.ico": "explorer/workspace.ico"
     },
     "windows": {
       "wix": {
