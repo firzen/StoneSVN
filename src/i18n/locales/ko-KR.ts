@@ -498,6 +498,8 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     selectedFiles: '{count}개 파일 선택됨',
     markDeleted: '삭제 표시',
     viewDiff: '파일 비교 보기',
+    statusVerifying: '파일 상태 확인 중…',
+    statusVerificationFailed: '확인에 실패했습니다. 다시 시도하세요.',
     cachedStatus: '이전 상태 표시 중 · 확인 대기 중',
     revertFileConfirm: '이 대상의 SVN 변경 사항을 되돌리시겠습니까? 커밋하지 않은 내용 또는 속성 변경이 손실될 수 있으며 SVN으로 복구할 수 없습니다.',
     deleteUnversionedConfirm: '이 버전 관리되지 않은 파일 또는 디렉터리를 영구 삭제하시겠습니까? 디렉터리의 모든 내용도 삭제됩니다. 휴지통으로 이동하지 않으며 되돌릴 수 없습니다.',

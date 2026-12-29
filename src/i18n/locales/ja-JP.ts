@@ -498,6 +498,8 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     selectedFiles: '{count} 個のファイルを選択中',
     markDeleted: '削除としてマーク',
     viewDiff: 'ファイル差分を表示',
+    statusVerifying: 'ファイルの状態を確認中…',
+    statusVerificationFailed: '確認に失敗しました。再試行してください。',
     cachedStatus: '前回の状態を表示中・検証待ち',
     revertFileConfirm: 'この対象の SVN 変更を元に戻しますか？未コミットの内容や属性の変更が失われ、SVN では復元できない場合があります。',
     deleteUnversionedConfirm: 'この未管理のファイルまたはディレクトリを完全に削除しますか？ディレクトリ内のすべての内容も削除されます。ごみ箱には移動されず、元に戻せません。',

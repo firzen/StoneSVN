@@ -43,8 +43,8 @@ function harness(entries, options = {}) {
     '@/utils/changeTree': treeContext.exports,
   }
   const script = fs.readFileSync('src/views/CommitView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const context = { exports: {}, Element: class {}, sessionStorage: { setItem() {}, getItem() {}, removeItem() {} }, setTimeout() {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewTimeline, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
+  const context = { exports: {}, Element: class {}, sessionStorage: { setItem() {}, getItem() {}, removeItem() {} }, setTimeout: options.setTimeout || (() => {}), clearTimeout: options.clearTimeout || (() => {}), require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { showStatusVerification, statusVerificationFailed, deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewTimeline, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context)
   return { ...context.exports.actions, store, deletions, commits, opened, routes, reverts, previews, confirmations, refreshes: () => refreshes }
@@ -349,4 +349,41 @@ test('Commit route selections include files discovered by the opening scan', asy
   })
   await mount()
   assert.deepEqual([...h.selectedFiles.value], ['external.txt'])
+})
+
+
+test('commit verification delays brief scans, cancels pending hints, and immediately reports failures', async () => {
+  const timers = new Map()
+  let nextTimer = 0
+  const h = harness([], {
+    setTimeout(fn, delay) { assert.equal(delay, 300); timers.set(++nextTimer, fn); return nextTimer },
+    clearTimeout(id) { timers.delete(id) },
+  })
+  h.store.statusIsStale = true
+  h.store.isLoading = true
+  await vue.nextTick()
+  assert.equal(h.showStatusVerification.value, false)
+  h.store.statusIsStale = false
+  h.store.isLoading = false
+  await vue.nextTick()
+  assert.equal(timers.size, 0)
+  h.store.statusIsStale = true
+  h.store.isLoading = true
+  await vue.nextTick()
+  for (const fn of timers.values()) fn()
+  assert.equal(h.showStatusVerification.value, true)
+  h.store.statusIsStale = false
+  h.store.isLoading = false
+  await vue.nextTick()
+  assert.equal(h.showStatusVerification.value, false)
+  h.store.statusIsStale = true
+  h.store.error = 'scan failed'
+  await vue.nextTick()
+  assert.equal(h.statusVerificationFailed.value, true)
+  assert.equal(h.showStatusVerification.value, true)
+  h.store.currentPath = '/other'
+  h.store.error = null
+  h.store.isLoading = true
+  await vue.nextTick()
+  assert.equal(h.showStatusVerification.value, false)
 })

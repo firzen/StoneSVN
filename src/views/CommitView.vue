@@ -9,9 +9,6 @@
     </div>
 
     <div v-else class="commit-content">
-      <el-alert v-if="workspaceStore.statusIsStale" :title="$t('workspace.cachedStatus')"
-        type="warning" :closable="false" show-icon class="commit-warning" />
-
       <el-alert v-if="pendingUpload" :title="$t('git.pending')" :description="pendingUploadDescription" type="warning" :closable="false" show-icon class="commit-warning" />
       <section class="message-panel" aria-labelledby="commit-message-heading">
         <div class="section-toolbar">
@@ -45,6 +42,14 @@
           <strong class="selection-count" aria-live="polite" :title="$t('commit.selectedCount', { count: selectedFiles.length })">
             {{ selectedFiles.length }}<span> / {{ allChangedFiles.length }}</span>
           </strong>
+          <span class="status-verification-slot" role="status" aria-live="polite">
+            <span class="status-verification" :class="{ visible: showStatusVerification, failed: statusVerificationFailed }"
+              :title="statusVerificationFailed ? workspaceStore.error || '' : t('workspace.cachedStatus')"
+              :aria-hidden="!showStatusVerification">
+              <el-icon :class="{ 'is-loading': workspaceStore.isLoading }"><Loading v-if="workspaceStore.isLoading" /><InfoFilled v-else /></el-icon>
+              <span>{{ t(statusVerificationFailed ? 'workspace.statusVerificationFailed' : workspaceStore.isLoading ? 'workspace.statusVerifying' : 'workspace.cachedStatus') }}</span>
+            </span>
+          </span>
           <el-input v-model="searchQuery" :placeholder="$t('commit.searchFiles')" :aria-label="$t('commit.searchFiles')"
             :disabled="loading" clearable class="search-input" size="small">
             <template #prefix><el-icon><Search /></el-icon></template>
@@ -198,6 +203,22 @@ const operation = useSvnOperation()
 const route = useRoute()
 const workspaceStore = useWorkspaceStore()
 const { openWorkspace: openWorkspaceDialog, refreshStatus, refreshStatusAfterMutation } = useWorkspace()
+
+const showStatusVerification = ref(false)
+const statusVerificationFailed = computed(() => workspaceStore.statusIsStale && !workspaceStore.isLoading && !!workspaceStore.error)
+let statusVerificationTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => [workspaceStore.currentPath, workspaceStore.statusIsStale, workspaceStore.isLoading, workspaceStore.error] as const, (current, previous) => {
+  clearTimeout(statusVerificationTimer)
+  if (previous && current[0] !== previous[0]) showStatusVerification.value = false
+  if (!workspaceStore.statusIsStale) {
+    showStatusVerification.value = false
+  } else if (statusVerificationFailed.value) {
+    showStatusVerification.value = true
+  } else if (!showStatusVerification.value) {
+    statusVerificationTimer = setTimeout(() => { showStatusVerification.value = true }, 300)
+  }
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(statusVerificationTimer))
 
 interface RecentCommitMessage {
   id: string
@@ -743,6 +764,13 @@ const useRecentMessage = (message: string) => {
 .changes-panel { min-width: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .changes-toolbar { min-height: 42px; flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--commit-border); }
 .selection-count { color: var(--el-text-color-primary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.status-verification-slot { flex: 0 1 180px; min-width: 0; height: 20px; overflow: hidden; }
+.status-verification { display: flex; align-items: center; gap: 5px; height: 100%; color: var(--commit-muted); font-size: 11px; opacity: 0; transition: opacity 150ms ease; }
+.status-verification.visible { opacity: 1; }
+.status-verification.failed { color: var(--el-color-warning); }
+.status-verification > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-verification .el-icon { flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) { .status-verification { transition: none; } }
 .selection-count span { color: var(--commit-muted); font-weight: 400; }
 .search-input :deep(.el-input__wrapper) { min-height: 28px; height: 28px; border-radius: var(--app-radius-sm); }
 .search-input { width: 210px; max-width: 40%; margin-left: auto; }
