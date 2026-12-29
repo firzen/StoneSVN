@@ -5,7 +5,7 @@ const ts = require('typescript')
 const vm = require('node:vm')
 const vue = require('vue')
 
-function harness(fetch, { save, open, propertyDetails, exportRevision, messages, live = false } = {}) {
+function harness(fetch, { save, open, propertyDetails, exportRevision, messages, live = false, lifecycle = {} } = {}) {
   const calls = [], routes = [], menus = []
   const route = vue.reactive({ name: 'log', query: {} })
   const paths = { exports: {} }
@@ -26,7 +26,7 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
     },
     '@/utils/workspacePath': paths.exports,
     '@/utils/revision': require('./helpers/revision.cjs'),
-    vue: { ...vue, watch: live ? vue.watch : () => {}, onActivated() {}, onUnmounted() {} },
+    vue: { ...vue, watch: live ? vue.watch : () => {}, onActivated(fn) { lifecycle.activate = fn }, onUnmounted() {} },
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/api/svn': {
       svnLog: async (...args) => { calls.push(args); return fetch(...args) },
@@ -40,7 +40,7 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
     'vue-router': { useRoute: () => route, useRouter: () => ({ push: next => routes.push(next) }) },
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const context = { exports: {}, sessionStorage: { removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const context = { exports: {}, defineExpose(value) { lifecycle.exposed = value }, sessionStorage: { getItem() {}, removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
   const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, loadMore, recordScroll, checkViewport, logs, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection, clickRevision, clickDetails, openRevisionMenu };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   vm.runInNewContext(code, context)
   return { ...context.exports.state, calls, store, routes, route, menus }
@@ -359,4 +359,22 @@ test('right-click preserves a selected comparison pair and replaces it for an un
   assert.deepEqual([...h.selection.value], [296])
   assert.deepEqual(h.menus, [300, 296])
   assert.equal(prevented, 2)
+})
+
+
+test('Timeline activation and exposed refresh bypass cached HEAD results', async () => {
+  const lifecycle = {}
+  let head = 300
+  const h = harness(() => [{ ...entries[0], revision: head }], { lifecycle })
+  await h.reloadLogs()
+  lifecycle.activate() // Initial activation shares the initial query.
+  assert.equal(h.calls.length, 1)
+  head = 302
+  lifecycle.activate()
+  await new Promise(setImmediate)
+  assert.equal(h.logs.value[0].revision, 302)
+  head = 304
+  await lifecycle.exposed.refresh()
+  assert.equal(h.logs.value[0].revision, 304)
+  assert.equal(h.calls.length, 3)
 })

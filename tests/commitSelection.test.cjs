@@ -19,7 +19,7 @@ function harness(entries, options = {}) {
     '@/utils/diffSession': { saveDiffSession() {}, clearDiffSession() {} },
     '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, getCurrentInstance() {}, onMounted(fn) { options.onMount?.(fn) }, onBeforeUnmount() {} },
-    'vue-router': { useRouter: () => ({ push(route) { routes.push(route) }, replace() {} }), useRoute: () => ({ query: {} }), onBeforeRouteLeave() {} },
+    'vue-router': { useRouter: () => ({ push(route) { routes.push(route) }, replace() {} }), useRoute: () => ({ query: options.query || {} }), onBeforeRouteLeave() {} },
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm: async (...args) => {
       confirmations.push(args)
       if (options.cancel) throw 'cancel'
@@ -38,7 +38,7 @@ function harness(entries, options = {}) {
       svnRevert: async (...args) => { reverts.push(args); return { success: true, output: 'reverted' } },
     },
     '@/composables/useSvnStatus': {},
-    '@/composables/useWorkspace': { useWorkspace: () => ({ refreshStatusAfterMutation: async () => { refreshes++ } }) },
+    '@/composables/useWorkspace': { useWorkspace: () => ({ refreshStatus: async () => { refreshes++; return options.refresh ? options.refresh(store) : true }, refreshStatusAfterMutation: async () => { refreshes++ } }) },
     '@/composables/useSettings': { useSettings: () => ({ settings: { gitignoreEnabled: false } }) },
     '@/utils/changeTree': treeContext.exports,
   }
@@ -318,4 +318,35 @@ test('commit history is fetched only when the recent messages menu opens', async
   assert.equal(calls, 0)
   await Promise.all([h.loadRecentMessages(true), h.loadRecentMessages(true)])
   assert.equal(calls, 1)
+})
+
+
+test('opening Commit refreshes external changes while retaining the draft selection', async () => {
+  let mount, finish
+  const h = harness([entry('a.txt')], {
+    onMount(fn) { mount = fn },
+    refresh: store => new Promise(resolve => { finish = () => { store.statusList = [entry('a.txt'), entry('external.txt')]; resolve(true) } }),
+  })
+  h.store.commitDrafts['/wc'] = { message: 'Keep draft', files: ['a.txt'], search: '', filter: 'all' }
+  const pending = mount()
+  assert.equal(h.refreshes(), 1)
+  assert.equal(h.commitMessage.value, 'Keep draft')
+  finish()
+  await pending
+  await vue.nextTick()
+  assert.ok(h.fullTree.value.some(node => node.path === 'external.txt'))
+  assert.deepEqual([...h.selectedFiles.value], ['a.txt'])
+  assert.equal(h.commitMessage.value, 'Keep draft')
+})
+
+
+test('Commit route selections include files discovered by the opening scan', async () => {
+  let mount
+  const h = harness([], {
+    query: { files: 'external.txt' },
+    onMount(fn) { mount = fn },
+    refresh: async store => { store.statusList = [entry('external.txt')]; return true },
+  })
+  await mount()
+  assert.deepEqual([...h.selectedFiles.value], ['external.txt'])
 })

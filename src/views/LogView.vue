@@ -970,7 +970,14 @@ watch(
   scheduleFilterReload
 )
 
+// The cached view must query HEAD again after returning from another page.
+let activatedOnce = false
+const refresh = () => reloadLogs(true, true)
+defineExpose({ refresh })
+
 onActivated(() => {
+  if (activatedOnce) void refresh()
+  activatedOnce = true
   void nextTick(() => checkViewport())
   const saved = sessionStorage.getItem('orca_log_selection')
   if (saved && !dialogVisible.value) {

@@ -301,6 +301,7 @@ const refreshCurrentView = async () => {
   const path = workspaceStore.currentPath
   try {
     if (routeName.value === 'properties') await routeView.value?.refresh?.()
+    else if (routeName.value === 'log') await Promise.all([refreshStatus(), routeView.value?.refresh?.()])
     else await refreshStatus()
   } finally {
     if (routeName.value === 'properties' && path && workspaceStore.currentPath === path) void incoming.check(path, true, true)
@@ -311,6 +312,27 @@ const checkIncomingSilently = () => {
   void incoming.check(workspaceStore.currentPath)
 }
 watch(() => [workspaceStore.currentPath, workspaceStore.isLoading, workspaceStore.operationBusy], checkIncomingSilently)
+// Coalesce visibility/focus events and defer scans until mutations finish.
+let activationRefreshPending = false
+let activationRefreshTimer: number | undefined
+const flushActivationRefresh = () => {
+  if (!activationRefreshPending || document.hidden || workspaceStore.isLoading || workspaceStore.operationBusy) return
+  activationRefreshPending = false
+  if (workspaceStore.currentPath) void refreshCurrentView()
+}
+const refreshOnActivation = () => {
+  if (document.hidden) return
+  activationRefreshPending = true
+  if (activationRefreshTimer !== undefined) window.clearTimeout(activationRefreshTimer)
+  activationRefreshTimer = window.setTimeout(() => {
+    activationRefreshTimer = undefined
+    flushActivationRefresh()
+    checkIncomingSilently()
+  }, 100)
+}
+watch(() => [workspaceStore.isLoading, workspaceStore.operationBusy], () => {
+  if (activationRefreshTimer === undefined) flushActivationRefresh()
+})
 let incomingTimer: number | undefined
 const handleRefreshShortcut = (event: KeyboardEvent) => {
   const isF5 = event.key === 'F5' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
@@ -594,8 +616,8 @@ if (onMac) {
 onMounted(async () => {
   window.addEventListener('stonesvn-git-runtime-required', requestGitRuntime)
   window.addEventListener('keydown', handleRefreshShortcut, true)
-  window.addEventListener('focus', checkIncomingSilently)
-  document.addEventListener('visibilitychange', checkIncomingSilently)
+  window.addEventListener('focus', refreshOnActivation)
+  document.addEventListener('visibilitychange', refreshOnActivation)
   incomingTimer = window.setInterval(checkIncomingSilently, incomingCheckIntervalMs)
   checkIncomingSilently()
   void checkAndShowUpdate('startup')
@@ -624,11 +646,12 @@ onMounted(async () => {
 
 onUnmounted(() => {
   disposed = true
+  if (activationRefreshTimer !== undefined) window.clearTimeout(activationRefreshTimer)
   stopFinderListener?.()
   window.removeEventListener('stonesvn-git-runtime-required', requestGitRuntime)
   window.removeEventListener('keydown', handleRefreshShortcut, true)
-  window.removeEventListener('focus', checkIncomingSilently)
-  document.removeEventListener('visibilitychange', checkIncomingSilently)
+  window.removeEventListener('focus', refreshOnActivation)
+  document.removeEventListener('visibilitychange', refreshOnActivation)
   if (incomingTimer !== undefined) window.clearInterval(incomingTimer)
   if (statusRefreshTimer !== undefined) {
     window.clearInterval(statusRefreshTimer)

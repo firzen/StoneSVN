@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Automatic view refresh fixes",
+    "items": [
+      "Refresh working copy status when StoneSVN regains focus.",
+      "Reload Timeline history when returning to the view or application.",
+      "Scan the latest working copy status when opening Commit, preserving drafts and valid file selections."
+    ]
+  },
+  "zh-CN": {
+    "title": "修复页面自动刷新",
+    "items": [
+      "恢复窗口焦点时刷新工作区状态。",
+      "返回时间线页面或应用时重新读取日志。",
+      "打开提交页面时扫描最新状态，保留草稿和有效文件选择。"
+    ]
+  },
+  "zh-TW": {
+    "title": "修復頁面自動重新整理",
+    "items": [
+      "視窗恢復焦點時重新整理工作區狀態。",
+      "返回時間軸頁面或應用程式時重新讀取記錄。",
+      "開啟提交頁面時掃描最新狀態，保留草稿和有效的檔案選取。"
+    ]
+  },
+  "ja": {
+    "title": "画面の自動更新を修正",
+    "items": [
+      "ウィンドウに戻ると作業コピーの状態を更新します。",
+      "タイムライン画面やアプリに戻ると履歴を再取得します。",
+      "コミット画面を開くと最新の状態を確認し、下書きと有効なファイル選択を保持します。"
+    ]
+  },
+  "ko": {
+    "title": "화면 자동 새로 고침 수정",
+    "items": [
+      "창으로 돌아오면 작업 사본 상태를 새로 고칩니다.",
+      "타임라인 화면이나 앱으로 돌아오면 이력을 다시 불러옵니다.",
+      "커밋 화면을 열 때 최신 상태를 확인하고 초안과 유효한 파일 선택을 유지합니다."
+    ]
+  }
+}

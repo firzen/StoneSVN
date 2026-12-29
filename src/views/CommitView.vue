@@ -197,7 +197,7 @@ const router = useRouter()
 const operation = useSvnOperation()
 const route = useRoute()
 const workspaceStore = useWorkspaceStore()
-const { openWorkspace: openWorkspaceDialog, refreshStatusAfterMutation } = useWorkspace()
+const { openWorkspace: openWorkspaceDialog, refreshStatus, refreshStatusAfterMutation } = useWorkspace()
 
 interface RecentCommitMessage {
   id: string
@@ -554,11 +554,11 @@ watch(() => workspaceStore.currentPath, (path, previousPath) => {
   recentMessagesRequest++
   loadingRecentMessages.value = false
 }, { flush: 'sync' })
-onBeforeUnmount(() => { recentMessagesRequest++; saveDraft() })
+let disposed = false
+onBeforeUnmount(() => { disposed = true; recentMessagesRequest++; saveDraft() })
 
-onMounted(() => {
+onMounted(async () => {
   restoreDraft(workspaceStore.currentPath)
-  if (scope.value || routeSelectedFiles.value.length || route.query.finder === '1') applyRouteSelection()
   const saved = sessionStorage.getItem('orca_commit_form')
   if (saved && route.query.finder !== '1') {
     try {
@@ -572,6 +572,9 @@ onMounted(() => {
     } catch { /* ignore invalid saved state */ }
     sessionStorage.removeItem('orca_commit_form')
   }
+  const path = workspaceStore.currentPath
+  if (workspaceStore.operationBusy) return
+  if (await refreshStatus() && !disposed && workspaceStore.currentPath === path) applyRouteSelection()
 })
 onBeforeRouteLeave((to) => {
   if (loading.value) return false
