@@ -30,7 +30,7 @@ test('merge preview distinguishes property and tree conflicts and retains spaces
 
 function timeline(source, options = {}) {
   const vue = require('vue')
-  const store = { currentPath: '/wc', setOperationBusy(value) { this.operationBusy = value } }
+  const store = { currentPath: '/wc', mergeMessages: {}, setOperationBusy(value) { this.operationBusy = value } }
   let fresh = { head: 2, eligible: [8193, 8242] }
   const calls = []
   const mocks = {
@@ -46,7 +46,10 @@ function timeline(source, options = {}) {
       ...options,
       svnMerge: async (path, plan, revisions, preview) => {
         calls.push([plan.head, revisions, preview])
-        if (!preview) throw new Error('MERGE_DIRTY')
+        if (!preview) {
+          if (options.sourceLog) return { plan, output: 'U    example', source_log: options.sourceLog }
+          throw new Error('MERGE_DIRTY')
+        }
         if (fresh.head === 4) return { plan: fresh, output: '', missing: ['logs/file.log'], source_log: [{ revision: 8242 }] }
         return { plan: fresh, output: options.output ?? 'U    example' }
       },
@@ -54,10 +57,10 @@ function timeline(source, options = {}) {
   }
   const script = fs.readFileSync('src/components/TimelineMerge.vue', 'utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
   const code = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  const props = vue.reactive({ workspace: '/wc', source, rows: [], info: { repository_root: 'repo' } })
+  const props = vue.reactive({ workspace: '/wc', source, rows: [], info: { repository_root: 'repo', url: 'repo/trunk' } })
   const ui = new Function('require', 'exports', 'defineProps', 'defineExpose', 'localStorage', code +
     '\nreturn { plan, input, failure, preview, previewSelected, previewMenuAction, allRevisions, revisionCount, affectedCount, needsConfirmation, confirmed, execute, sourceLog, loadPlan, eligible, merged, selectRevisions, selected }')(name => mocks[name], {}, () => props, () => {}, { getItem() {}, setItem() {} })
-  return { ui, props, calls, update(plan) { fresh = plan } }
+  return { ui, props, calls, store, update(plan) { fresh = plan } }
 }
 
 test('eligible rows are selectable before lazy history resolves and old history cannot replace a refresh', async () => {
@@ -154,4 +157,25 @@ test('conflicts require fresh confirmation for both selected and full merges', a
     await ui.execute()
     assert.deepEqual(calls[2], [2, [8193], false])
   }
+})
+
+test('merge message retains its header and full original messages in revision order', () => {
+  const header = 'Merge r3,5 from ^/feature into ^/trunk'
+  assert.equal(api.mergeCommitMessage(header, [
+    { revision: 5, message: 'Second\n\nDetails' },
+    { revision: 4, message: '' },
+    { revision: 3, message: 'First' },
+  ]), header + '\n\nFirst\n-----\nSecond\n\nDetails')
+  assert.equal(api.mergeCommitMessage(header, []), header)
+})
+
+test('successful merge stores complete original messages from execution, beyond loaded rows', async () => {
+  const { ui, store } = timeline('^/messages', { sourceLog: [
+    { revision: 8242, message: 'Later\nDetails' }, { revision: 8193, message: 'Earlier' },
+  ] })
+  await ui.loadPlan()
+  await ui.previewMenuAction('all')
+  await ui.execute()
+  assert.match(store.mergeMessages['/wc'], /^Merge r8193,8242 from \^\/messages into /)
+  assert.ok(store.mergeMessages['/wc'].endsWith('\n\nEarlier\n-----\nLater\nDetails'))
 })

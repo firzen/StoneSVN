@@ -6,7 +6,7 @@ const vm = require('node:vm')
 const vue = require('vue')
 
 function harness(fetch, { save, open, propertyDetails, exportRevision, messages, live = false } = {}) {
-  const calls = [], routes = []
+  const calls = [], routes = [], menus = []
   const route = vue.reactive({ name: 'log', query: {} })
   const paths = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/workspacePath.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, paths)
@@ -16,6 +16,7 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
     setOperationBusy(busy) { this.operationBusy = busy },
   })
   const mocks = {
+    '@/composables/useRowMenu': { useRowMenu: () => ({ clear() {}, open: (_event, row) => menus.push(row.revision) }) },
     '@/utils/diffSession': { saveDiffSession() {}, clearDiffSession() {} },
     '@/components/TimelineMerge.vue': {},
     '@/components/SvnOperationProgress.vue': {},
@@ -40,9 +41,9 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, sessionStorage: { removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, loadMore, recordScroll, checkViewport, logs, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, loadMore, recordScroll, checkViewport, logs, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection, clickRevision, clickDetails, openRevisionMenu };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   vm.runInNewContext(code, context)
-  return { ...context.exports.state, calls, store, routes, route }
+  return { ...context.exports.state, calls, store, routes, route, menus }
 }
 const entries = Array.from({ length: 50 }, (_, index) => ({
   revision: 300 - index * 2, author: index % 2 ? 'alice' : 'bob', message: 'change', date: '', changed_paths: [],
@@ -329,4 +330,33 @@ test('a repeating cursor response cannot trigger endless auto-fill', async () =>
   await h.loadMore()
   assert.equal(h.logs.value.length, 20)
   assert.equal(h.hasMore.value, false)
+})
+
+test('Command and Control clicks toggle revisions without opening details', async () => {
+  const h = harness(query)
+  await h.reloadLogs()
+  h.clickDetails(entries[0], { metaKey: true })
+  h.clickRevision(entries[1], undefined, { ctrlKey: true })
+  assert.deepEqual([...h.selection.value], [300, 298])
+  assert.ok(!h.selectedLog.value)
+  h.clickDetails(entries[0], { metaKey: true })
+  assert.deepEqual([...h.selection.value], [298])
+  h.store.operationBusy = true
+  h.clickRevision(entries[2], undefined, { metaKey: true })
+  assert.deepEqual([...h.selection.value], [298])
+})
+
+test('right-click preserves a selected comparison pair and replaces it for an unrelated row', async () => {
+  const h = harness(query)
+  await h.reloadLogs()
+  h.toggleRevision(entries[0], false)
+  h.toggleRevision(entries[1], false)
+  let prevented = 0
+  const event = { preventDefault() { prevented++ } }
+  h.openRevisionMenu(entries[0], undefined, event)
+  assert.deepEqual([...h.selection.value], [300, 298])
+  h.openRevisionMenu(entries[2], undefined, event)
+  assert.deepEqual([...h.selection.value], [296])
+  assert.deepEqual(h.menus, [300, 296])
+  assert.equal(prevented, 2)
 })

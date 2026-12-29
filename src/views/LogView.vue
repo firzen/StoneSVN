@@ -106,6 +106,9 @@
           :element-loading-text="$t('log.querying')"
           style="width: 100%"
           @row-dblclick="showDetails"
+          @row-click="clickRevision"
+          @row-contextmenu="openRevisionMenu"
+          :row-class-name="revisionRowClass"
           row-key="revision"
           :stripe="!branch"
           highlight-current-row
@@ -135,7 +138,7 @@
           </el-table-column>
           <el-table-column prop="revision" :label="$t('log.revision')" :width="stacked ? 96 : spacious ? 116 : 102" sortable align="center" label-class-name="revision-header">
             <template #default="{ row }">
-              <button class="detail-link revision-link" type="button" :title="String(row.revision)" @click.stop="showDetails(row)" @dblclick.stop>
+              <button class="detail-link revision-link" type="button" :title="String(row.revision)" @click.stop="clickDetails(row, $event)" @dblclick.stop>
                 {{ !spacious && typeof row.revision === 'string' ? row.revision.slice(0, 8) : revisionText(row.revision) }}
               </button>
               <div v-if="branch && stacked" class="merge-label">
@@ -164,7 +167,7 @@
           <el-table-column prop="message" :label="$t('log.commitMessage')" min-width="100">
             <template #default="{ row }">
               <button type="button" class="message-text detail-link" :title="row.message"
-                @click.stop="showDetails(row)" @dblclick.stop>{{ row.message || '—' }}</button>
+                @click.stop="clickDetails(row, $event)" @dblclick.stop>{{ row.message || '—' }}</button>
               <div v-if="stacked" class="row-author" :title="row.author">{{ row.author || '—' }}</div>
             </template>
           </el-table-column>
@@ -193,6 +196,12 @@
             </el-empty>
           </template>
         </el-table>
+        <el-dropdown v-if="menuTarget" ref="revisionMenu" virtual-triggering :virtual-ref="menuAnchor" trigger="contextmenu"
+          placement="bottom-start" popper-class="app-context-menu" :show-arrow="false" @visible-change="menuVisibility" @command="menuCommand">
+          <template #dropdown><el-dropdown-menu>
+            <el-dropdown-item command="diff" :disabled="selection.size !== 2 || loading || comparing || workspaceStore.operationBusy">{{ t('common.diff') }}</el-dropdown-item>
+          </el-dropdown-menu></template>
+        </el-dropdown>
         <div class="log-pagination">
           <div class="log-query-state">
             <span v-if="logTarget && !branch" class="log-target" :title="logTarget">{{ $t('finder.targets') }} {{ logTarget }}</span>
@@ -291,6 +300,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRowMenu } from '@/composables/useRowMenu'
 import BlameButton from '@/components/BlameButton.vue'
 import { saveDiffSession, clearDiffSession } from '@/utils/diffSession'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
@@ -744,10 +754,36 @@ function toggleRevision(row: SvnLogEntry, range: boolean) {
   }
 }
 
+function revisionRowClass({ row }: { row: SvnLogEntry }) {
+  return selection.value.has(row.revision) ? 'revision-selected' : ''
+}
+function clickRevision(row: SvnLogEntry, _column: unknown, event: MouseEvent) {
+  if (workspaceStore.operationBusy) return
+  if (event.metaKey || event.ctrlKey) toggleRevision(row, event.shiftKey)
+}
+function clickDetails(row: SvnLogEntry, event: MouseEvent) {
+  if (event.metaKey || event.ctrlKey) clickRevision(row, undefined, event)
+  else showDetails(row)
+}
+const { menu: revisionMenu, target: menuTarget, anchor: menuAnchor, open: openMenu,
+  visibility: menuVisibility, command: menuCommand, clear: clearMenu } = useRowMenu<SvnLogEntry>(action => {
+  if (action === 'diff') void compareSelected()
+})
+function openRevisionMenu(row: SvnLogEntry, _column: unknown, event: MouseEvent) {
+  event.preventDefault()
+  if (workspaceStore.operationBusy) return
+  if (!selection.value.has(row.revision)) {
+    clearSelection()
+    toggleRevision(row, false)
+  }
+  void openMenu(event, row)
+}
+watch([logTarget, () => workspaceStore.currentPath, () => route.name], clearMenu)
+
 async function compareSelected() {
   const workspace = workspaceStore.currentPath
   const scope = logTarget.value
-  if (!workspace || selection.value.size !== 2 || comparing.value) return
+  if (!workspace || selection.value.size !== 2 || comparing.value || loading.value || workspaceStore.operationBusy) return
   const pair = [...selection.value]
   pair.sort((a, b) => {
     if (typeof a === 'number' && typeof b === 'number') return a - b
@@ -1019,7 +1055,17 @@ onUnmounted(() => {
 .log-filters > * { min-width: 0; }
 .date-field :deep(.el-date-editor.el-range-editor) { width: 100%; min-width: 0; box-sizing: border-box; }
 .date-field :deep(.el-range-input) { min-width: 0; }
-.branch-log .timeline-scope { align-items: flex-end; }
+.branch-log .timeline-scope {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(294px, 36%, 410px) auto;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+.branch-log .timeline-scope > .el-button { grid-column: 3; grid-row: 1; }
+@container (max-width: 860px) {
+  .branch-log .timeline-scope { grid-template-columns: minmax(0, 1fr) auto; }
+  .branch-log .timeline-scope > .el-button { grid-column: 2; grid-row: 2; }
+}
 .log-table :deep(.el-table__header .el-checkbox) { height: 22px; }
 .log-table :deep(th.el-table__cell) { padding-block: 3px; }
 .filter-actions { display: flex; gap: 6px; justify-content: flex-end; }
@@ -1032,6 +1078,7 @@ onUnmounted(() => {
 .log-table :deep(.changed-files-column .el-button) { padding: 0 4px; height: 23px; min-height: 23px; }
 .path-count, .row-author, .merge-label { color: var(--commit-muted); }
 .merge-state { display: inline-flex; vertical-align: middle; align-items: center; }
+.log-table :deep(.revision-selected) { --el-table-tr-bg-color: var(--el-color-primary-light-9); }
 .selection-placeholder { visibility: hidden; }
 .revision-check { width:14px; height:14px; vertical-align:middle; cursor:pointer; accent-color:var(--el-color-primary); }
 .selection-count { color:var(--el-color-primary); white-space:nowrap; }

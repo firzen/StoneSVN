@@ -155,6 +155,28 @@ pub async fn run(
         check_working_copy(path).await?;
     }
     let peg = format!("{}@{}", current.source, current.head);
+    // Read every message before changing the working copy. Chunk explicit picks
+    // to keep command lines bounded even for large merge-all operations.
+    let mut source_log = Vec::new();
+    if !preview {
+        let picks: Vec<_> = selected
+            .as_ref()
+            .unwrap_or(&current.eligible)
+            .iter()
+            .copied()
+            .collect();
+        for chunk in picks.chunks(100) {
+            let changes = chunk
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            let xml =
+                execute_svn(&["log", "--xml", "-c", &changes, "--", &peg], Some(path)).await?;
+            source_log.extend(parse_log_xml(&xml)?);
+        }
+        source_log.sort_by_key(|entry| entry.revision);
+    }
     let mut args = vec!["merge", "--accept", "postpone"];
     if preview {
         args.push("--dry-run")
@@ -177,7 +199,7 @@ pub async fn run(
             plan: current,
             output,
             missing: vec![],
-            source_log: vec![],
+            source_log,
         }),
         Err(SvnError::CommandFailed(message)) if preview && message.contains("E195016:") => {
             // SVN refuses even a dry run with missing versioned nodes. Never
@@ -271,6 +293,13 @@ mod tests {
             svn(&["add", &file]);
             svn(&["ci", "src", "-m", name]);
         }
+        svn(&[
+            "copy",
+            &format!("{url}feature"),
+            &format!("{url}tag"),
+            "-m",
+            "tag",
+        ]);
         svn(&["co", &format!("{url}dev"), "dest"]);
         fs::write(root.join("dest/tracked.log"), "local").unwrap();
         svn(&["add", "dest/tracked.log"]);
@@ -295,6 +324,21 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+        // A tag created after both selected revisions must follow copy history.
+        let historical = crate::svn::comparison_paths(path, "^/tag", 3, 5)
+            .await
+            .unwrap();
+        assert_eq!(historical.len(), 2);
+        assert!(historical.iter().all(|e| e.target.contains("/feature/")));
+        let b = historical
+            .iter()
+            .find(|e| e.target.contains("/b@"))
+            .unwrap();
+        let contents = crate::svn::compare_contents(path, &b.target, Some(3), Some(5))
+            .await
+            .unwrap();
+        assert_eq!(contents.original, "");
+        assert_eq!(contents.modified, "b");
         // The same scope must resolve to the new URL immediately after svn switch.
         svn(&["switch", &format!("{url}feature"), "dest"]);
         assert_eq!(
@@ -340,7 +384,15 @@ mod tests {
         let preview = run(path, old, selected.clone(), true).await.unwrap();
         assert!(preview.output.contains('a') && preview.output.contains('c'));
         assert!(!dest.join("a").exists());
-        run(path, preview.plan, selected, false).await.unwrap();
+        let result = run(path, preview.plan, selected, false).await.unwrap();
+        assert_eq!(
+            result
+                .source_log
+                .iter()
+                .map(|e| (e.revision, e.message.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(3, "a"), (5, "c")]
+        );
         assert!(dest.join("a").exists() && dest.join("c").exists() && !dest.join("b").exists());
         let dirty = run(path, get().await.unwrap(), Some(vec![4]), true)
             .await
@@ -364,7 +416,15 @@ mod tests {
             .await
             .unwrap()
             .contains(&3));
-        run(path, remaining, None, false).await.unwrap();
+        let result = run(path, remaining, None, false).await.unwrap();
+        assert_eq!(
+            result
+                .source_log
+                .iter()
+                .map(|e| (e.revision, e.message.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(4, "b")]
+        );
         assert!(dest.join("b").exists());
         svn(&["ci", "dest", "-m", "remaining"]);
         svn(&["up", "dest"]);

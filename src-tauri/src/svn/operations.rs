@@ -894,11 +894,34 @@ pub async fn comparison_paths(
     let url = comparison_url(workspace, scope).await?;
     let range = format!("{old}:{new}");
     let target = format!("{url}@{new}");
-    let xml = execute_svn(
-        &["diff", "--summarize", "--xml", "-r", &range, "--", &target],
-        Some(workspace),
-    )
-    .await?;
+    let summarize = |target: String| {
+        let range = &range;
+        async move {
+            execute_svn(
+                &["diff", "--summarize", "--xml", "-r", &range, "--", &target],
+                Some(workspace),
+            )
+            .await
+        }
+    };
+    let xml = match summarize(target).await {
+        Ok(xml) => xml,
+        Err(error) if error.to_string().contains("E160013") => {
+            // Log history crosses copies. The current branch URL may not yet
+            // exist at either selected revision. Resolve its historical URL
+            // through the current node's peg before summarizing that history.
+            let peg = format!("{url}@HEAD");
+            let revision = new.to_string();
+            let xml = execute_svn(
+                &["info", "--xml", "-r", &revision, "--", &peg],
+                Some(workspace),
+            )
+            .await?;
+            let historical = parse_info_xml(&xml)?.url;
+            summarize(format!("{historical}@{new}")).await?
+        }
+        Err(error) => return Err(error),
+    };
     super::parser::comparison_paths(&xml, old, new)
 }
 

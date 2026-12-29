@@ -22,7 +22,7 @@
       <div class="merge-actions">
         <el-input v-model="input" clearable size="small" :disabled="busy" :placeholder="t('merge.revisions')"
           :aria-label="t('merge.revisions')" :aria-invalid="!!problem" />
-        <el-button size="small" type="primary" :disabled="busy || !plan || reading || !selected.size || !!problem" @click="previewSelected">
+        <el-button size="small" type="primary" :disabled="!canMergeSelected" @click="previewSelected">
           {{ t('merge.selected', { count: selected.size }) }}
         </el-button>
         <el-dropdown trigger="click" :disabled="busy || !eligible.size" @command="previewMenuAction">
@@ -125,7 +125,7 @@ import { useI18n } from 'vue-i18n'
 import { mergeDirectories, mergePlan, mergedHistory, svnMerge, type MergePlan } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
-import { formatRevisions, parseRevisions, mergeNotifications, cachedMergePlan, rememberMergePlan } from '@/utils/merge'
+import { mergeCommitMessage, formatRevisions, parseRevisions, mergeNotifications, cachedMergePlan, rememberMergePlan } from '@/utils/merge'
 import type { SvnInfo, SvnLogEntry } from '@/types'
 
 const props = defineProps<{ workspace: string; source: string; info: SvnInfo; rows: SvnLogEntry[] }>()
@@ -207,9 +207,9 @@ function branchName(path: string) {
 const input = ref('')
 const parsed = computed(() => parseRevisions(input.value))
 const selected = computed(() => new Set(parsed.value ?? []))
-const problem = computed(() => !plan.value ? '' : !parsed.value ? t('merge.range')
-  : parsed.value.filter(r => !eligible.value.has(r)).length
-    ? t('merge.unavailable', { revisions: formatRevisions(parsed.value.filter(r => !eligible.value.has(r))) }) : '')
+const problem = computed(() => plan.value && !parsed.value ? t('merge.range') : '')
+const canMergeSelected = computed(() => !busy.value && !!plan.value && !reading.value
+  && !!parsed.value?.length && parsed.value.every(revision => eligible.value.has(revision)))
 function selectRevisions(revisions: number[], select: boolean) {
   const next = new Set(parsed.value ?? [])
   for (const revision of revisions) {
@@ -268,7 +268,7 @@ function previewMenuAction(command: string) {
   if (command === 'all' && eligible.value.size) return preview(null)
 }
 function previewSelected() {
-  if (!plan.value || reading.value || problem.value || !selected.value.size) return
+  if (!canMergeSelected.value) return
   return preview([...selected.value])
 }
 async function preview(revisions: number[] | null) {
@@ -319,7 +319,8 @@ async function execute() {
     const result = await svnMerge(workspace, review.plan, review.revisions, false)
     output.value = result.output
     input.value = ''
-    store.mergeMessages[workspace] = 'Merge r' + summary.value + ' from ' + props.source + ' into ' + target.value
+    store.mergeMessages[workspace] = mergeCommitMessage(
+      'Merge r' + summary.value + ' from ' + props.source + ' into ' + target.value, result.source_log)
   } catch (e) { failure.value = reason(e) }
   finally {
     try {
@@ -353,12 +354,8 @@ function go(name: string) {
 .merge-tools:not(.active) { flex:0 0 auto; }
 .merge-tools:not(.active)::after { content:''; height:16px; border-right:1px solid var(--workbench-border); }
 .branch-picker .el-icon { font-size:15px; }
-.merge-tools.active {
-  flex:1;
-  display:grid;
-  grid-template-columns:minmax(0, 1fr) clamp(294px, 41%, 410px);
-  column-gap:16px;
-}
+/* Share the timeline grid with the comparison button, including when a warning wraps. */
+.merge-tools.active { display:contents; }
 .direction { gap:6px; }
 .direction .icon-action { flex:none; width:28px; padding:0; color:var(--commit-muted); }
 .direction .el-icon { flex:none; font-size:15px; }
@@ -406,9 +403,9 @@ function go(name: string) {
 .conflict-warning .el-checkbox { height:auto; margin-top:8px; white-space:normal; }
 .merge-tools .el-button { margin:0; }
 .merge-actions { font-variant-numeric:tabular-nums; }
-.merge-tools > .warning { grid-column:1 / -1; }
+.merge-tools > .warning { grid-column:2 / -1; font-size:var(--app-font-size-label); }
 @container (max-width: 860px) {
-  .merge-tools.active { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .direction, .merge-tools > .warning { grid-column:1 / -1; }
   .merge-actions > .el-button { min-width:0; }
   .merge-actions { gap:5px; }
   .direction .source { max-width: 58%; }

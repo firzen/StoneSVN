@@ -222,9 +222,10 @@ Select Relocate Repository URL from workspace repository information and enter t
 
 1. Open the destination working copy. You can preview with local changes. Before applying the merge, save your changes separately, resolve conflicts and update the working copy.
 2. In **Timeline → Branches**, choose a source directory in the same repository and open its timeline. Browsing leaves the working copy on its current branch.
-3. Check revisions or paste a list such as `1256,1258,1260-1265`. Remove ineligible revisions and choose **Merge selected**. To merge every eligible revision on the source branch, choose **⋯ → Merge all**. This ignores filters, pagination and selection.
+3. Check revisions, use Command-click (macOS) or Ctrl-click (Windows/Linux), or paste a list such as `1256,1258,1260-1265`. Remove ineligible revisions and choose **Merge selected**. To merge every eligible revision on the source branch, choose **⋯ → Merge all**. This ignores filters, pagination and selection.
+   To compare two selected revisions, right-click a selected row and choose **Diff**, or use the existing comparison button.
 4. Review the direction, revisions and affected paths. If the preview reports conflicts, check the confirmation box before proceeding. The merge changes only the local working copy.
-5. Check skipped paths and resolve conflicts. In **Commit**, review the changes including the root's `svn:mergeinfo` property. Choose **Use merge message** to insert an editable draft.
+5. Check skipped paths and resolve conflicts. In **Commit**, review the changes including the root's `svn:mergeinfo` property. Choose **Use merge message** to insert an editable draft. The draft keeps the summary line and appends the original commit messages in ascending revision order, separated by `-----`.
 
 Open **Properties** on the workspace root to revisit branches recorded in its explicit merge history. Use the SVN CLI for Switch and reverse merges.
 

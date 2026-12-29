@@ -51,3 +51,11 @@ export function rememberMergePlan(key: string, plan?: DisplayPlan) {
   if (recentPlans.size >= 12) recentPlans.delete(recentPlans.keys().next().value!)
   recentPlans.set(key, { time: Date.now(), plan })
 }
+
+export function mergeCommitMessage(header: string, entries: { revision: number | string; message: string }[]): string {
+  const messages = [...entries]
+    .sort((a, b) => Number(a.revision) - Number(b.revision))
+    .map(entry => entry.message)
+    .filter(message => message.trim())
+  return messages.length ? header + '\n\n' + messages.join('\n-----\n') : header
+}
