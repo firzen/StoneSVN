@@ -27,9 +27,9 @@ pub use branching::{create_branch, switch_branch};
 pub use update_result::{run_update, UpdateResult};
 pub use working_copy::{move_target, relocate, revert_preview, revert_reviewed};
 
-pub use executor::{configure_credentials, configure_svn_executable, SvnRuntimeInfo};
+pub use executor::{configure_credentials, configure_svn_executable, SvnError, SvnRuntimeInfo};
 pub use file_filter::FileFilter;
-pub use incoming::{incoming_logs, incoming_state, IncomingState};
+pub use incoming::{incoming_logs, HistoryCache, IncomingState};
 pub use operations::*;
 pub use preview::{
     compare_bytes, compare_contents, file_preview, CompareContents, FilePreviewResult,

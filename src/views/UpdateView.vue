@@ -6,6 +6,7 @@
           <el-icon><Refresh /></el-icon>
           {{ $t(checkState === 'unchecked' ? 'update.title' : 'update.recheck') }}
         </el-button>
+        <el-button v-if="loading" size="small" @click="workspaceStore.currentPath && incoming.cancel(workspaceStore.currentPath)">{{ $t('common.cancel') }}</el-button>
         <el-button :type="primaryAction === 'update' ? 'primary' : 'default'" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy || invalidTarget">
           <el-icon><RefreshRight /></el-icon>
           {{ updateLabel }}
@@ -41,12 +42,12 @@
           <div v-if="activeTab === 'incoming'" class="update-summary" aria-live="polite">
             <span>{{ $t('update.localRevision') }} <strong>{{ revisionText(localRevision) }}</strong></span>
             <span aria-hidden="true">→</span>
-            <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' ? revisionText(remoteRevision) : '—' }}</strong></span>
+            <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' || (loading && incoming.state.value?.remote) ? revisionText(remoteRevision) : '—' }}</strong></span>
           </div>
         </div>
         <div v-show="!progress.state.active" id="update-panel" ref="panel" class="update-panel" role="tabpanel" :aria-labelledby="`update-tab-${activeTab}`">
           <template v-if="activeTab === 'incoming'">
-            <p v-if="incoming.state.value && incoming.state.value.total !== null && incoming.state.value.total > incomingLogs.length" class="panel-hint">{{ $t('update.showingIncoming', { shown: incomingLogs.length, total: incoming.state.value.total }) }}</p>
+            <p v-if="incoming.state.value && incoming.state.value.total !== null && incoming.state.value.total > incomingLogs.length" class="panel-hint">{{ $t('update.showingIncoming', { shown: incomingLogs.length, total: incoming.count.value }) }}</p>
             <p v-if="checkState !== 'ready' && incomingLogs.length" class="panel-hint" role="status">{{ incomingMessage }}</p>
             <template v-if="incomingLogs.length">
               <div class="incoming-versions">
@@ -73,15 +74,15 @@
                   </el-table-column>
                   <el-table-column prop="message" :label="$t('log.commitMessage')" min-width="100" show-overflow-tooltip />
                   <el-table-column :label="$t('log.changedFiles')" width="98" v-if="panelWidth >= 510" align="center">
-                    <template #default="{ row }"><el-tag size="small" effect="plain">{{ row.changed_paths?.length || 0 }}</el-tag></template>
+                    <template #default="{ row }"><el-tag size="small" effect="plain">{{ incoming.state.value?.counts?.[row.revision] ?? row.changed_paths?.length ?? 0 }}</el-tag></template>
                   </el-table-column>
                 </el-table>
               </div>
               <div v-if="selectedIncoming" class="incoming-files-heading">
                 <strong>{{ $t('log.changedFiles') }}</strong>
-                <span>{{ revisionText(selectedIncoming.revision) }} · {{ $t('update.changedItems', { count: incomingRows.length }) }}</span>
+                <span>{{ revisionText(selectedIncoming.revision) }} · {{ detailMessage || $t('update.changedItems', { count: incomingRows.length }) }}</span>
               </div>
-              <UpdateFileList v-if="selectedIncoming" :key="selectedIncoming.revision" :rows="incomingRows" :empty-text="$t('common.noData')" @diff="viewIncomingDiff" />
+              <UpdateFileList v-if="selectedIncoming && !detailMessage" :key="selectedIncoming.revision" :rows="incomingRows" :page-size="100" :empty-text="$t('common.noData')" @diff="viewIncomingDiff" />
             </template>
             <div v-else class="incoming-empty" role="status">
               <el-icon v-if="checkState === 'ready'"><CircleCheck /></el-icon>
@@ -96,7 +97,7 @@
               <time v-if="completedAt" :datetime="completedAt">{{ formatDate(completedAt) }}</time>
             </div>
             <el-alert v-if="updateWarning" class="result-warning" :title="$t('update.resultFailed')" :description="updateWarning" type="warning" :closable="false" />
-            <UpdateFileList v-if="!updateWarning || updatedRows.length" ref="resultList" key="result" :rows="updatedRows" :empty-text="updateWarning ? $t('update.resultFailed') : $t('update.noUpdatedFiles')" @diff="openUpdatedRow" />
+            <UpdateFileList v-if="!updateWarning || updatedRows.length" ref="resultList" key="result" :page-size="100" :rows="updatedRows" :empty-text="updateWarning ? $t('update.resultFailed') : $t('update.noUpdatedFiles')" @diff="openUpdatedRow" />
             <div v-else class="result-unavailable"></div>
             <details v-if="updateOutput" class="execution-details"><summary>{{ $t('update.executionDetails') }}</summary><pre>{{ updateOutput }}</pre></details>
           </template>
@@ -111,12 +112,12 @@ import SvnProgressPanel from '@/components/SvnProgressPanel.vue'
 import { useSvnProgress } from '@/composables/useSvnProgress'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { useSvnOperation, operationCancelled } from '@/composables/useSvnOperation'
-import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ElMessage } from 'element-plus/es/components/message/index'
-import { svnFilePreview, svnUpdate } from '@/api/svn'
+import { svnFilePreview, svnIncomingPaths, svnUpdate } from '@/api/svn'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { useIncomingUpdates } from '@/composables/useIncomingUpdates'
@@ -151,6 +152,9 @@ watch(panel, (element, _, cleanup) => {
   observer.observe(element)
   cleanup(() => observer.disconnect())
 })
+const incomingLogs = computed(() => incoming.state.value?.logs || [])
+const remoteRevision = computed(() => incoming.state.value?.remote || incoming.state.value?.revision || 0)
+const checkState = computed(() => incoming.state.value?.status || 'unchecked')
 const loading = computed(() => checkState.value === 'checking')
 const updating = ref(false)
 // undefined follows HEAD, an empty string explicitly selects nothing.
@@ -180,7 +184,7 @@ const updateOutput = ref('')
 const workspaceConflicts = computed(() => workspaceStore.statusList.filter(isConflicted))
 const hasUpdateConflicts = computed(() => updatedFiles.value.some(file => file.action === 'C') || workspaceConflicts.value.length > 0)
 const visibleTabs = computed(() => [
-  { key: 'incoming', label: t('update.incomingTitle'), count: incoming.state.value?.total ?? '—' },
+  { key: 'incoming', label: t('update.incomingTitle'), count: incoming.count.value },
   ...(updateCompleted.value ? [{ key: 'result', label: t('update.updatedTitle'), count: updateWarning.value ? '—' : updatedFiles.value.length }] : []),
 ])
 const selectedIncomingRevision = ref<Revision | null>(null)
@@ -220,13 +224,32 @@ function toggleRevision(revision: Revision, checked: boolean) {
 }
 
 const actionStatus = (action: string) => ({ A: 'added', M: 'modified', D: 'deleted', R: 'replaced', C: 'conflicted' } as Record<string, string>)[action] || 'unknown'
-const incomingRows = computed(() => (selectedIncoming.value?.changed_paths || []).map(file => ({ path: file.path, status: actionStatus(file.action) })))
+const detailPaths = shallowRef<SvnLogEntry['changed_paths']>([])
+const detailStatus = ref<'ready' | 'loading' | 'failed'>('ready')
+const detailMessage = computed(() => detailStatus.value === 'loading' ? t('common.loading')
+  : detailStatus.value === 'failed' ? t('update.detailFailed') : '')
+const showDetails = ref(false)
+watch([() => showDetails.value && activeTab.value === 'incoming' && incoming.state.value?.snapshot,
+  () => selectedIncoming.value?.revision] as const, async ([snapshot, revision], _, onCleanup) => {
+  detailPaths.value = []
+  detailStatus.value = 'ready'
+  if (!snapshot || revision == null) return
+  let current = true
+  onCleanup(() => { current = false })
+  detailStatus.value = 'loading'
+  const paths = await svnIncomingPaths(snapshot, revision).catch(() => null)
+  if (!current) return
+  detailStatus.value = paths ? 'ready' : 'failed'
+  detailPaths.value = paths || []
+})
+const incomingPaths = computed(() => incoming.state.value?.snapshot ? detailPaths.value : selectedIncoming.value?.changed_paths || [])
+const incomingRows = computed(() => incomingPaths.value.map(file => ({ path: file.path, status: actionStatus(file.action) })))
 const viewIncomingDiff = (row: { path: string }) => {
   const entry = selectedIncoming.value
   if (entry && workspaceStore.repositoryKind === 'git') { router.push({ name: 'diff', query: { path: row.path, revision: String(entry.revision) } }); return }
   const repositoryRoot = workspaceStore.svnInfo?.repository_root?.replace(/\/$/, '')
   if (!entry || !repositoryRoot) return
-  const file = entry.changed_paths.find(file => file.path === row.path)
+  const file = incomingPaths.value.find(file => file.path === row.path)
   if (!file) return
   const pegRevision = file.action === 'D' ? typeof entry.revision === 'number' ? Math.max(0, entry.revision - 1) : entry.revision : entry.revision
   const repositoryPath = row.path.startsWith('/') ? row.path : `/${row.path}`
@@ -256,20 +279,20 @@ const navigateTabs = (event: KeyboardEvent, key: string) => {
   activeTab.value = tabs[next].key
   document.getElementById(`update-tab-${activeTab.value}`)?.focus()
 }
-const incomingLogs = computed(() => incoming.state.value?.logs || [])
-const remoteRevision = computed(() => incoming.state.value?.revision || 0)
-const checkState = computed(() => incoming.state.value?.status || 'unchecked')
 const resultList = ref<InstanceType<typeof UpdateFileList> | null>(null)
 const primaryAction = computed(() => {
   if (gitRecovery.value || updating.value) return 'update'
   if (activeTab.value === 'result' && hasUpdateConflicts.value) return 'conflicts'
-  return checkState.value === 'ready' && incomingLogs.value.length ? 'update' : 'check'
+  return (checkState.value === 'ready' || (loading.value && incoming.state.value?.partial)) && incomingLogs.value.length ? 'update' : 'check'
 })
 const checkAgain = () => {
   activeTab.value = 'incoming'
   return loadUpdateState(true)
 }
 const incomingMessage = computed(() => {
+  if (checkState.value === 'cancelled') return t('update.checkCancelled')
+  if (checkState.value === 'checking' && incoming.state.value?.partial) return t('update.counting')
+  if (checkState.value === 'checking' && incoming.state.value?.remote) return t('update.fetchingIncoming')
   if (checkState.value === 'failed') return t('update.checkFailed')
   if (checkState.value === 'checking') return t('common.loading')
   if (checkState.value === 'unchecked') return t('update.notChecked')
@@ -380,10 +403,11 @@ const viewUpdatedDiff = (file: UpdatedFile) => {
 }
 
 onActivated(() => {
+  showDetails.value = true
   isActive = true
   void loadUpdateState()
 })
-onDeactivated(() => { isActive = false })
+onDeactivated(() => { showDetails.value = false; isActive = false })
 
 watch(
   () => workspaceStore.currentPath,

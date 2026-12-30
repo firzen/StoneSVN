@@ -99,11 +99,11 @@ pub async fn configure(custom: Option<&str>) -> Result<String, String> {
     Err("GIT_RUNTIME_REQUIRED".into())
 }
 
-pub(super) async fn run_env(
+pub(super) fn repository_command(
     path: &Path,
     args: &[&str],
     index: Option<&Path>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Command, String> {
     let executable = EXECUTABLE
         .get()
         .ok_or("GIT_RUNTIME_REQUIRED")?
@@ -140,10 +140,49 @@ pub(super) async fn run_env(
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }
-    let output = timeout(Duration::from_secs(180), command.output())
-        .await
-        .map_err(|_| "Git timed out; refresh before retrying".to_string())?
-        .map_err(|e| e.to_string())?;
+    Ok(command)
+}
+
+pub(super) async fn run_env(
+    path: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+) -> Result<Vec<u8>, String> {
+    run_with_input(path, args, index, None).await
+}
+
+pub(super) async fn run_with_input(
+    path: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
+    let mut command = repository_command(path, args, index)?;
+    let output = timeout(Duration::from_secs(180), async {
+        let Some(input) = input else {
+            return command.output().await;
+        };
+        use tokio::io::AsyncWriteExt;
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stdin = child.stdin.take().unwrap();
+        // Drain both output pipes while feeding the bounded list of object IDs.
+        let (written, output) = tokio::join!(
+            async move { stdin.write_all(input).await },
+            child.wait_with_output()
+        );
+        let output = output?;
+        if output.status.success() {
+            written?;
+        }
+        Ok(output)
+    })
+    .await
+    .map_err(|_| "Git timed out; refresh before retrying".to_string())?
+    .map_err(|e| e.to_string())?;
     if output.status.success()
         || (args.first() == Some(&"diff")
             && args.contains(&"--no-index")

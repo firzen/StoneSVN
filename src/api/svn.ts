@@ -1,4 +1,4 @@
-import type { Channel } from '@tauri-apps/api/core'
+import { Channel } from '@tauri-apps/api/core'
 import type { SvnProgressEvent } from '@/composables/useSvnProgress'
 import { invoke as invokeNative } from '@tauri-apps/api/core'
 import { invokeWithConnectionPrompt as invokeSvnWithConnectionPrompt } from './connection'
@@ -110,9 +110,10 @@ export async function svnLog(
   author?: string,
   dateFrom?: string,
   dateTo?: string,
-  target?: string
+  target?: string,
+  options?: { signal?: AbortSignal; messagesOnly?: boolean }
 ): Promise<SvnLogEntry[]> {
-  return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_log', { path, limit, startRev, endRev, keyword, author, dateFrom, dateTo, target })
+  return cancellableRead<SvnLogEntry[]>('svn_log', { path, limit, startRev, endRev, keyword, author, dateFrom, dateTo, target, messagesOnly: options?.messagesOnly }, options?.signal)
 }
 
 export async function svnCurrentUser(path: string): Promise<SvnAuthUser | null> {
@@ -131,12 +132,16 @@ export async function svnIncomingLogs(path: string, limit?: number): Promise<Svn
   return invokeWithConnectionPrompt<SvnLogEntry[]>('svn_incoming_logs', { path, limit })
 }
 
-export interface IncomingState { revision: Revision; logs: SvnLogEntry[]; total: number }
+export interface IncomingState { revision: Revision; logs: SvnLogEntry[]; total: number; snapshot?: string; counts?: Record<string, number> }
 
-export async function svnIncomingState(path: string, limit?: number, interactive = true): Promise<IncomingState> {
-  return interactive
-    ? invokeWithConnectionPrompt<IncomingState>('svn_incoming_state', { path, limit })
-    : invoke<IncomingState>('svn_incoming_state', { path, limit })
+export function svnIncomingState(path: string, limit: number, interactive: boolean, signal: AbortSignal,
+  previous: string | undefined, preview: (state: IncomingState) => void): Promise<IncomingState> {
+  const args = isGitRepository(path) ? { path, limit } : { path, limit, previous, progress: new Channel<IncomingState>(preview) }
+  return cancellableRead<IncomingState>('svn_incoming_state', args, signal, interactive)
+}
+
+export function svnIncomingPaths(snapshot: string, revision: Revision) {
+  return invokeNative<SvnLogEntry['changed_paths'] | null>('svn_incoming_paths', { snapshot, revision })
 }
 
 export async function svnRemoteInfo(path: string): Promise<SvnInfo> {
@@ -144,7 +149,7 @@ export async function svnRemoteInfo(path: string): Promise<SvnInfo> {
 }
 
 // Keep cancellation scoped to one navigation, including connection retries.
-async function comparisonRead<T>(command: string, args: Record<string, unknown>, signal?: AbortSignal, interactive = true) {
+async function cancellableRead<T>(command: string, args: Record<string, unknown>, signal?: AbortSignal, interactive = true) {
   if (!signal) return invokeRepository<T>(command, args, interactive)
   const operationId = crypto.randomUUID()
   const cancel = () => { void invokeNative('svn_cancel_operation', { operationId }).catch(() => {}) }
@@ -160,7 +165,7 @@ async function comparisonRead<T>(command: string, args: Record<string, unknown>,
 }
 
 export function svnComparisonProperties(workspacePath: string, file: string, oldRev: Revision, newRev: Revision, signal?: AbortSignal) {
-  return comparisonRead<string>('svn_comparison_properties', { workspacePath, file, oldRev, newRev }, signal)
+  return cancellableRead<string>('svn_comparison_properties', { workspacePath, file, oldRev, newRev }, signal)
 }
 
 export interface ComparisonPath {
@@ -171,7 +176,7 @@ export interface ComparisonPath {
 }
 
 export function svnComparisonPaths(workspacePath: string, scope: string, oldRev: Revision, newRev: Revision, signal?: AbortSignal) {
-  return comparisonRead<ComparisonPath[]>('svn_comparison_paths', { workspacePath, scope, oldRev, newRev }, signal)
+  return cancellableRead<ComparisonPath[]>('svn_comparison_paths', { workspacePath, scope, oldRev, newRev }, signal)
 }
 
 export async function svnDiff(
@@ -205,7 +210,7 @@ export async function svnFilePreview(
 ): Promise<FilePreviewResult> {
   const args = { workspacePath, file, oldRev, newRev }
   const read = async () => {
-    const result = await comparisonRead<FilePreviewResult>('svn_file_preview', args, signal, !silent)
+    const result = await cancellableRead<FilePreviewResult>('svn_file_preview', args, signal, !silent)
     return { ...result, compare_old: oldRev, compare_new: newRev }
   }
   if (isGitRepository(workspacePath) || typeof oldRev !== 'number' ||
@@ -423,7 +428,7 @@ export function svnCompareContents(workspacePath: string, file: string, oldRev?:
   if (signal) pendingComparisons.set(signal, reads)
   const pending = reads.get(key)
   if (pending) return pending
-  const request = comparisonRead<CompareContents>('svn_compare_contents', args, signal)
+  const request = cancellableRead<CompareContents>('svn_compare_contents', args, signal)
     .then(pair => {
       if (!isGitRepository(workspacePath) && typeof oldRev === 'number' && file.includes('://') && /@\d+$/.test(file)
           && (newRev === undefined || typeof newRev === 'number') && pair.original.length + pair.modified.length <= 2_000_000) {

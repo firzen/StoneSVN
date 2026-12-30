@@ -128,7 +128,7 @@ Delete permanently removes the local target and directory contents without using
 
 Commit sends selected local changes to the repository and creates a revision. Ordinary unselected edits remain local.
 
-Write the message at the top; Recent Commit Messages can refill previous text. The tree lists files, states, and relative locations. Hover over short status marks for their meaning. The bottom action area stays fixed while the file list scrolls.
+Write the message at the top; Recent Commit Messages loads messages in batches without fetching file lists. Closing the menu stops the search. The tree lists files, states, and relative locations. Hover over short status marks for their meaning. The bottom action area stays fixed while the file list scrolls.
 
 The header checkbox selects or clears the entire current scope, including items hidden by search or filters. Selected/Total shows the count, and a bottom notice identifies hidden selections. Scrolling and collapsing nodes do not deselect them.
 
@@ -174,6 +174,8 @@ An update can continue after you change pages. Completion refreshes the shared l
 
 The page shows local/remote revisions and tabs for incoming revisions and the latest update result. Select an incoming revision to review its files. File lists support status and path filters, directory grouping, and path copying.
 
+For large SVN backlogs, the page shows the remote revision and the first matching commits while counting continues. A count such as `100+` is a lower bound. You can update immediately or cancel the check without changing the working copy. Select a revision to load its file list from memory. Both tabs show up to 100 files per page. Search and status filters cover the full file list. Automatic checks reuse matching history. Check again forces a fresh read.
+
 1. Select Check and review remote commits and local changes.
 2. Back up or stash supported unfinished work when needed.
 3. Select Update and wait.
@@ -184,7 +186,7 @@ Incoming commits are selected from actual remote file and property changes using
 
 The Update toolbar badge shares incoming-check results with this page. If a check fails, its last known count may remain visible with a failure hint; it does not prove that no updates exist. Use F5 or macOS Command-R to refresh local state without reloading the application.
 
-The remote commit count refers to the currently listed records, not the entire history. Update may merge local edits or produce conflicts; it does not commit local work.
+The final count includes all incoming revisions, even when the list shows only the newest entries. Update may merge local edits or produce conflicts; it does not commit local work.
 
 ## Compare changes
 
@@ -225,6 +227,8 @@ Use the − / + buttons beside diff search to adjust text from 10 to 28 pixels. 
 ## Browse commit history
 
 Timeline loads 20 commits at a time. It automatically fetches more when you scroll near the bottom or the list does not fill the window. You can also select Load more to retry a failed request. Combine author, keyword and date filters and select Query. Select Reset to clear them.
+
+Select Cancel to stop a running query. A new search or leaving Timeline stops the previous query. The revision dialog shows up to 100 changed paths per page. Paging does not limit the files available to compare or export.
 
 Check a revision, then Shift-click another checkbox to select the intervening rows in the displayed order. The footer counts all selected revisions and those outside the current page. Use the header checkbox to clear the selection. In branch history, a previously merged revision can be compared. **Merge selected** requires every selected revision to be eligible.
 

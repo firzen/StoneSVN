@@ -620,6 +620,12 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     resultFailed: 'Update succeeded, but the file list could not be loaded',
 
     title: 'Check for Updates',
+    previousPage: 'Previous page',
+    nextPage: 'Next page',
+    fetchingIncoming: 'Loading incoming revisions…',
+    counting: 'Counting incoming revisions. Partial results are shown. You can update now.',
+    checkCancelled: 'Check cancelled. Check again to confirm incoming revisions.',
+    detailFailed: 'Could not load files. Check again.',
     checkFailed: 'Update check failed. Retry to determine whether updates are available.',
     notChecked: 'Check for remote updates first',
     recheck: 'Check again',

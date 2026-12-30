@@ -41,7 +41,7 @@ function harness(status = 'modified', path = 'file.ts') {
   }
   const script = fs.readFileSync('src/views/WorkspaceView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const code = ts.transpileModule(script + '\nexports.actions = { handleFileAction, fileActionLabel, pendingFileAction, selectFile, selectedFile, diffResult, isLoadingDiff, showDiffLoading, workspaceFiles, changedFileCount, filteredFiles, setFilter };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
-  const context = { exports: {}, setTimeout, clearTimeout, document: { removeEventListener() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const context = { exports: {}, AbortController, setTimeout, clearTimeout, document: { removeEventListener() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
   vm.runInNewContext(code, context)
   return { ...context.exports.actions, file, store, confirmation, dialogs, operations, previews,
     refreshes: () => refreshes, setOperation: fn => { operation = fn }, unmount: () => unmount() }
@@ -82,6 +82,7 @@ test('rapid preview switching runs only the active and latest requests, with no 
   await h.selectFile({ path: 'b.ts' })
   await h.selectFile({ path: 'c.ts' })
   assert.equal(h.previews.length, 1)
+  assert.equal(h.previews[0].args[5].aborted, true)
   assert.equal(h.selectedFile.value, 'c.ts')
   assert.equal(h.showDiffLoading.value, false)
   h.previews[0].resolve({ path: 'a.ts', diff: '+old' })
@@ -125,7 +126,8 @@ test('workspace changes discard queued previews and late active results', async 
   h.previews[0].resolve({ path: 'a.ts', diff: '+old' })
   await new Promise(setImmediate)
   assert.equal(h.previews.length, 2)
-  assert.deepEqual(h.previews[1].args, ['/other', 'new.ts'])
+  assert.deepEqual(h.previews[1].args.slice(0, 2), ['/other', 'new.ts'])
+  assert.equal(h.previews[1].args[5].aborted, false)
   h.previews[1].resolve({ path: 'new.ts', diff: '+new' })
   await first
   assert.equal(h.diffResult.value.path, 'new.ts')

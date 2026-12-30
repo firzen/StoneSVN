@@ -620,6 +620,12 @@ restoreRevisionConfirm: "{file} を {oid} の内容に復元しますか？ロ�
     resultFailed: '更新は成功しましたが、ファイル一覧を取得できませんでした',
 
     title: '更新を確認',
+    previousPage: '前のページ',
+    nextPage: '次のページ',
+    fetchingIncoming: '更新対象のリビジョンを読み込み中…',
+    counting: '更新対象を集計中です。一部の結果を表示しています。今すぐ更新できます。',
+    checkCancelled: '確認をキャンセルしました。再確認してください。',
+    detailFailed: 'ファイル一覧を取得できません。再確認してください。',
     checkFailed: '更新の確認に失敗しました。再試行して更新の有無を確認してください。',
     notChecked: 'リモートの更新はまだ確認していません',
     recheck: '再確認',

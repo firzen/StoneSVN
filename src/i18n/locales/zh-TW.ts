@@ -620,6 +620,12 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     resultFailed: '更新成功，但無法讀取檔案清單',
 
     title: '檢查更新',
+    previousPage: '上一頁',
+    nextPage: '下一頁',
+    fetchingIncoming: '正在讀取待更新版本…',
+    counting: '正在統計待更新版本，目前顯示部分結果。可以直接更新。',
+    checkCancelled: '已取消檢查。請重新檢查以確認待更新版本。',
+    detailFailed: '無法讀取檔案清單，請重新檢查。',
     checkFailed: '檢查更新失敗，請重試後確認是否需要更新',
     notChecked: '尚未檢查遠端更新',
     recheck: '重新檢查',

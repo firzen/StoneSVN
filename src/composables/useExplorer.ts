@@ -33,10 +33,13 @@ export function useExplorer() {
 
   async function mutate(view: 'add' | 'revert' | 'cleanup', path: string, files: string[]) {
     const targets = files.length ? files : ['.']
-    if (view === 'add' && targets.some(file => !store.statusList.some(entry =>
-      entry.status_code === 'unversioned' && entry.path.replace(/\\/g, '/') === file))) {
-      ElMessage.warning(t('settings.explorerAdd'))
-      return
+    if (view === 'add') {
+      const unversioned = new Set(store.statusList.filter(entry => entry.status_code === 'unversioned')
+        .map(entry => entry.path.replace(/\\/g, '/')))
+      if (targets.some(file => !unversioned.has(file))) {
+        ElMessage.warning(t('settings.explorerAdd'))
+        return
+      }
     }
     const previews = []
     if (view === 'revert') {

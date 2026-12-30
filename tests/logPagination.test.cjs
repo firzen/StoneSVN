@@ -26,7 +26,7 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
     },
     '@/utils/workspacePath': paths.exports,
     '@/utils/revision': require('./helpers/revision.cjs'),
-    vue: { ...vue, watch: live ? vue.watch : () => {}, onActivated(fn) { lifecycle.activate = fn }, onUnmounted() {} },
+    vue: { ...vue, watch: live ? vue.watch : () => {}, onActivated(fn) { lifecycle.activate = fn }, onDeactivated(fn) { lifecycle.deactivate = fn }, onUnmounted() {} },
     '@/stores/workspace': { useWorkspaceStore: () => store },
     '@/api/svn': {
       svnLog: async (...args) => { calls.push(args); return fetch(...args) },
@@ -40,8 +40,8 @@ function harness(fetch, { save, open, propertyDetails, exportRevision, messages,
     'vue-router': { useRoute: () => route, useRouter: () => ({ push: next => routes.push(next) }) },
   }
   const script = fs.readFileSync('src/views/LogView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const context = { exports: {}, defineExpose(value) { lifecycle.exposed = value }, sessionStorage: { getItem() {}, removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  const code = ts.transpileModule(script + '\nexports.state = { logTable, reloadLogs, loadMore, recordScroll, checkViewport, logs, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection, clickRevision, clickDetails, openRevisionMenu };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const context = { exports: {}, AbortController, defineExpose(value) { lifecycle.exposed = value }, sessionStorage: { getItem() {}, removeItem() {} }, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const code = ts.transpileModule(script + '\nexports.state = { detailOffset, showDetails, cancelLogQuery, logTable, reloadLogs, loadMore, recordScroll, checkViewport, logs, hasMore, loading, filters, selectedLog, detailFiles, exportRevision, exporting, canExportRevision, logTarget, pathInput, applyPath, browseFile, openFileDiff, clearTarget, toggleRevision, selection, offPage, clearSelection, clickRevision, clickDetails, openRevisionMenu };', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   vm.runInNewContext(code, context)
   return { ...context.exports.state, calls, store, routes, route, menus }
 }
@@ -113,6 +113,7 @@ test('late response from a superseded query cannot replace the new page', async 
   const old = h.reloadLogs()
   h.filters.keyword = 'new'
   await h.reloadLogs(true, true)
+  assert.equal(h.calls[0][9].signal.aborted, true)
   finish([entries[0]])
   await old
   assert.equal(h.logs.value[0].revision, entries[1].revision)
@@ -377,4 +378,32 @@ test('Timeline activation and exposed refresh bypass cached HEAD results', async
   await lifecycle.exposed.refresh()
   assert.equal(h.logs.value[0].revision, 304)
   assert.equal(h.calls.length, 3)
+})
+
+test('cancelling a timeline read ignores late rows and lets the next search complete', async () => {
+  let finish
+  const h = harness(() => new Promise(resolve => { finish = resolve }))
+  const first = h.reloadLogs()
+  h.cancelLogQuery()
+  assert.equal(h.calls[0][9].signal.aborted, true)
+  assert.equal(h.loading.value, false)
+  finish(entries)
+  await first
+  assert.equal(h.logs.value.length, 0)
+  const next = h.reloadLogs()
+  finish([entries[1]])
+  await next
+  assert.equal(h.logs.value.length, 1)
+})
+
+test('large revision dialogs page only the visible rows while retaining every diff and export path', () => {
+  const h = harness(query)
+  const paths = Array.from({ length: 10001 }, (_, i) => ({ path: '/dir/' + i, action: 'M' }))
+  h.showDetails({ revision: 111, changed_paths: paths })
+  assert.equal(h.detailFiles.value.length, 100)
+  h.detailOffset.value = 10000
+  assert.equal(h.detailFiles.value[0].name, '10000')
+  assert.equal(h.selectedLog.value.changed_paths.length, 10001)
+  h.showDetails({ revision: 112, changed_paths: paths.slice(0, 1) })
+  assert.equal(h.detailFiles.value[0].name, '0')
 })

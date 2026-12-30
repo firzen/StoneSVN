@@ -23,7 +23,7 @@
         <span class="toolbar-divider" aria-hidden="true"></span>
         <button class="tool-button" :class="{ active: routeName === 'update' }" :aria-current="routeName === 'update' ? 'page' : undefined" :title="incomingTitle" :aria-label="incomingTitle" :disabled="workspaceStore.operationBusy" @click="navigateTo('update')">
           <el-icon><RefreshRight /></el-icon><span>{{ $t('menu.update') }}</span>
-          <span v-if="incomingTotal > 0" class="incoming-badge" aria-hidden="true">{{ incomingTotal > 99 ? '99+' : incomingTotal }}</span>
+          <span v-if="incomingTotal > 0" class="incoming-badge" aria-hidden="true">{{ incomingTotal > 99 ? '99+' : incoming.count.value }}</span>
         </button>
         <button class="tool-button" :class="{ active: routeName === 'commit' }" :aria-current="routeName === 'commit' ? 'page' : undefined" :title="$t('menu.commit')" :disabled="workspaceStore.operationBusy" @click="navigateTo('commit')">
           <el-icon><Upload /></el-icon><span>{{ $t('menu.commit') }}</span>
@@ -294,8 +294,8 @@ const incomingTotal = computed(() => incoming.state.value?.total || 0)
 const incomingTitle = computed(() => {
   const state = incoming.state.value
   if (state?.status === 'failed') return state.total !== null
-    ? t('update.badgeFailed', { count: state.total }) : t('update.checkFailed')
-  return incomingTotal.value > 0 ? t('update.badgeHint', { count: incomingTotal.value }) : t('menu.update')
+    ? t('update.badgeFailed', { count: incoming.count.value }) : t('update.checkFailed')
+  return incomingTotal.value > 0 ? t('update.badgeHint', { count: incoming.count.value }) : t('menu.update')
 })
 const refreshCurrentView = async () => {
   const path = workspaceStore.currentPath
@@ -311,6 +311,12 @@ const checkIncomingSilently = () => {
   if (document.hidden || !workspaceStore.currentPath || workspaceStore.isLoading || workspaceStore.operationBusy) return
   void incoming.check(workspaceStore.currentPath)
 }
+watch(() => workspaceStore.currentPath, (_, previous) => {
+  if (previous) incoming.invalidate(previous)
+}, { flush: 'sync' })
+watch(() => workspaceStore.operationBusy, busy => {
+  if (busy && workspaceStore.currentPath) incoming.invalidate(workspaceStore.currentPath)
+}, { flush: 'sync' })
 watch(() => [workspaceStore.currentPath, workspaceStore.isLoading, workspaceStore.operationBusy], checkIncomingSilently)
 // Coalesce visibility/focus events and defer scans until mutations finish.
 let activationRefreshPending = false

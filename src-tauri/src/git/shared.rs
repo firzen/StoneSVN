@@ -59,49 +59,60 @@ async fn statuses(path: &Path) -> Result<Value, String> {
     }
     Ok(Value::Array(result))
 }
-async fn changed_paths(path: &Path, commit: &str) -> Result<Value, String> {
-    let bytes = run_env(
-        path,
-        &[
-            "diff-tree",
-            "--root",
-            "--no-commit-id",
-            "--first-parent",
-            "-m",
-            "--no-renames",
-            "-r",
-            "--name-status",
-            "-z",
-            commit,
-            "--",
-        ],
-        None,
-    )
-    .await?;
-    let mut parts = bytes.split(|b| *b == 0).filter(|p| !p.is_empty());
-    let mut changes = vec![];
-    while let Some(action) = parts.next() {
-        let file = parts.next().ok_or("Invalid Git change list")?;
-        changes.push(json!({"action":String::from_utf8_lossy(action),"path":String::from_utf8(file.to_vec()).map_err(|_| "Non-UTF-8 Git path")?}));
+
+// A NUL-delimited diff-tree stream alternates actions and paths. Only
+// action positions can introduce a new commit, even for SHA-shaped names.
+fn change_batches(bytes: &[u8]) -> Result<std::collections::HashMap<&str, Vec<Value>>, String> {
+    let mut changes = std::collections::HashMap::<_, Vec<Value>>::new();
+    let mut parts = bytes.split(|b| *b == 0).filter(|field| !field.is_empty());
+    let mut current = None;
+    while let Some(field) = parts.next() {
+        let action = std::str::from_utf8(field).map_err(|_| "Invalid Git action")?;
+        if matches!(action.len(), 40 | 64) && action.bytes().all(|b| b.is_ascii_hexdigit()) {
+            current = Some(action);
+            continue;
+        }
+        let file = std::str::from_utf8(parts.next().ok_or("Invalid Git change list")?)
+            .map_err(|_| "Non-UTF-8 Git path")?;
+        changes
+            .entry(current.ok_or("Missing Git commit")?)
+            .or_default()
+            .push(json!({"action":action,"path":file}));
     }
-    Ok(Value::Array(changes))
+    Ok(changes)
 }
-async fn logs(path: &Path, args: &Value, incoming: bool) -> Result<Value, String> {
-    if run(path, &["rev-parse", "--verify", "HEAD"]).await.is_err() {
-        return Ok(json!([]));
-    }
+
+// Read one record at a time. A cursor may be on either side of a merge, so
+// keep Git's topological order instead of restarting history at cursor^.
+async fn history_page(
+    path: &Path,
+    args: &Value,
+    incoming: bool,
+) -> Result<Vec<super::LogEntry>, String> {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
     let range = if incoming {
         "HEAD..@{upstream}"
     } else {
         "HEAD"
     };
-    let mut command = vec![
-        "log",
-        "--topo-order",
-        "--format=%H%x00%an%x00%aI%x00%B%x00",
-        range,
-        "--",
-    ];
+    let cursor = string(args, "startRev");
+    let limit = args["limit"].as_u64().unwrap_or(100).clamp(1, 1000) as usize;
+    let keyword = string(args, "keyword").to_lowercase();
+    let author = string(args, "author");
+    let from = string(args, "dateFrom");
+    let to = string(args, "dateTo");
+    let mut command = vec!["log", "--topo-order", "--format=%H%x00%an%x00%aI%x00%B%x00"];
+    let count = format!("--max-count={limit}");
+    let bounded = cursor.is_empty()
+        && keyword.is_empty()
+        && author.is_empty()
+        && from.is_empty()
+        && to.is_empty();
+    if bounded {
+        command.push(&count);
+    }
+    command.extend([range, "--"]);
     let target = args["target"]
         .as_str()
         .unwrap_or_else(|| string(args, "file"));
@@ -109,45 +120,121 @@ async fn logs(path: &Path, args: &Value, incoming: bool) -> Result<Value, String
         valid_files(&[target.into()])?;
         command.push(target);
     }
-    let entries = super::parser::parse_history(&run_env(path, &command, None).await?)?;
-    let cursor = string(args, "startRev");
-    let mut after_cursor = cursor.is_empty();
-    let limit = args["limit"].as_u64().unwrap_or(100).min(1000) as usize;
-    let mut result = vec![];
-    for entry in entries {
-        if !after_cursor {
-            if entry.oid == cursor {
-                after_cursor = true;
+    let mut child = repository_command(path, &command, None)?
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut stderr = child.stderr.take().unwrap();
+    let mut errors = Vec::new();
+    let mut rows = Vec::new();
+    let read = async {
+        let mut after_cursor = cursor.is_empty();
+        let mut record = Vec::new();
+        loop {
+            record.clear();
+            for index in 0..4 {
+                let n = stdout
+                    .read_until(0, &mut record)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if n == 0 || record.last() != Some(&0) {
+                    if index == 0 && record.iter().all(u8::is_ascii_whitespace) {
+                        return Ok::<_, String>(false);
+                    }
+                    return Err("Truncated Git history".into());
+                }
             }
-            continue;
+            let entry = super::parser::parse_history(&record)?
+                .pop()
+                .ok_or("Invalid Git history")?;
+            if !after_cursor {
+                after_cursor = entry.oid == cursor;
+                continue;
+            }
+            if (!keyword.is_empty() && !entry.message.to_lowercase().contains(&keyword))
+                || (!author.is_empty() && entry.author != author)
+                || (!from.is_empty() && entry.date.as_str() < from)
+                || (!to.is_empty() && entry.date.get(..10).unwrap_or("") > to)
+            {
+                continue;
+            }
+            rows.push(entry);
+            if !bounded && rows.len() == limit {
+                // Stop the producer before joining the stderr drain.
+                let _ = child.start_kill();
+                return Ok(true);
+            }
         }
-        if !string(args, "keyword").is_empty()
-            && !entry
-                .message
-                .to_lowercase()
-                .contains(&string(args, "keyword").to_lowercase())
-        {
-            continue;
+    };
+    let (full, _) = tokio::try_join!(read, async {
+        stderr
+            .read_to_end(&mut errors)
+            .await
+            .map_err(|e| e.to_string())
+    })?;
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    if !full && !status.success() {
+        return Err(String::from_utf8_lossy(&errors).trim().to_string());
+    }
+    Ok(rows)
+}
+
+async fn logs(path: &Path, args: &Value, incoming: bool) -> Result<Value, String> {
+    if run(path, &["rev-parse", "--verify", "HEAD"]).await.is_err() {
+        return Ok(json!([]));
+    }
+    let entries = tokio::time::timeout(
+        std::time::Duration::from_secs(180),
+        history_page(path, args, incoming),
+    )
+    .await
+    .map_err(|_| "Git history timed out")??;
+    let bytes = if entries.is_empty() || args["messagesOnly"] == true {
+        Vec::new()
+    } else {
+        let mut ids = String::new();
+        for entry in &entries {
+            if !matches!(entry.oid.len(), 40 | 64)
+                || !entry.oid.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err("Invalid Git commit identifier".into());
+            }
+            ids.push_str(&entry.oid);
+            ids.push('\n');
         }
-        if !string(args, "author").is_empty() && entry.author != string(args, "author") {
-            continue;
-        }
-        if !string(args, "dateFrom").is_empty() && entry.date.as_str() < string(args, "dateFrom") {
-            continue;
-        }
-        if !string(args, "dateTo").is_empty()
-            && entry.date.get(..10).unwrap_or("") > string(args, "dateTo")
-        {
-            continue;
-        }
-        let paths = changed_paths(path, &entry.oid).await?;
-        result.push(json!({"revision":entry.oid,"author":entry.author,"date":entry.date,"message":entry.message,"changed_paths":paths}));
-        if result.len() >= limit {
-            break;
-        }
+        run_with_input(
+            path,
+            &[
+                "diff-tree",
+                "--stdin",
+                "--root",
+                "--first-parent",
+                "-m",
+                "--no-renames",
+                "--no-abbrev",
+                "-r",
+                "--name-status",
+                "-z",
+            ],
+            None,
+            Some(ids.as_bytes()),
+        )
+        .await?
+    };
+    let mut changes = change_batches(&bytes)?;
+    let mut result = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let paths = changes.remove(entry.oid.as_str()).unwrap_or_default();
+        result.push(json!({
+            "revision":entry.oid, "author":entry.author, "date":entry.date,
+            "message":entry.message, "changed_paths":paths
+        }));
     }
     Ok(Value::Array(result))
 }
+
 fn checked_target(root: &Path, file: &str) -> Result<std::path::PathBuf, String> {
     if file != "." {
         valid_files(&[file.to_owned()])?;

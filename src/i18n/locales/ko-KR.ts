@@ -620,6 +620,12 @@ restoreRevisionConfirm: "{file}을 {oid}의 내용으로 복원할까요? 로컬
     resultFailed: '업데이트에 성공했지만 파일 목록을 불러오지 못했습니다',
 
     title: '업데이트 확인',
+    previousPage: '이전 페이지',
+    nextPage: '다음 페이지',
+    fetchingIncoming: '업데이트할 리비전 불러오는 중…',
+    counting: '리비전 수를 계산 중입니다. 일부 결과를 표시합니다. 지금 업데이트할 수 있습니다.',
+    checkCancelled: '확인을 취소했습니다. 업데이트할 리비전을 다시 확인하세요.',
+    detailFailed: '파일 목록을 불러올 수 없습니다. 다시 확인하세요.',
     checkFailed: '업데이트 확인에 실패했습니다. 다시 시도하여 업데이트 여부를 확인하세요.',
     notChecked: '원격 업데이트를 아직 확인하지 않았습니다',
     recheck: '다시 확인',

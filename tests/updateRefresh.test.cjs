@@ -11,7 +11,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => logs, updated = [], warning = null, updateRequest = async () => {}, confirm = async () => {} } = {}) {
+function harness({ logs = [], pathsRequest, remoteRevision = 2, incomingRequest = async () => logs, updated = [], warning = null, updateRequest = async () => {}, confirm = async () => {} } = {}) {
   const update = deferred(), refresh = deferred(), calls = [], updateArgs = [], lifecycle = {}, timers = new Set()
   const store = vue.reactive({
     currentPath: '/wc', isLoading: true, svnInfo: { revision: 1, repository_root: 'https://svn.example.com/repo' }, statusList: [],
@@ -21,7 +21,7 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
   const mocks = {
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm } },
     vue: {
-      ...vue, watch() {}, onUnmounted() {},
+      ...vue, watch(source, ...args) { if (Array.isArray(source)) return vue.watch(source, ...args) }, onUnmounted() {},
       onActivated(fn) { lifecycle.activate = fn },
       onDeactivated(fn) { lifecycle.deactivate = fn },
     },
@@ -48,10 +48,11 @@ function harness({ logs = [], remoteRevision = 2, incomingRequest = async () => 
     '@/api/svn': {
       svnFilePreview: async (...args) => { calls.push(['preview', ...args]) },
       svnUpdate: async (...args) => { updateArgs.push(args); calls.push('update'); await update.promise; await updateRequest(); return { files: updated, warning } },
-      svnIncomingState: async () => { calls.push('incoming'); const result = await incomingRequest(); return { revision: remoteRevision, logs: [...result], total: result.length } },
+      svnIncomingPaths: pathsRequest,
+      svnIncomingState: async () => { calls.push('incoming'); const result = await incomingRequest(); return { snapshot: pathsRequest ? 'snapshot' : undefined, revision: remoteRevision, logs: [...result], total: result.length } },
     },
   }
-  const sharedContext = { exports: {}, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const sharedContext = { exports: {}, AbortController, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/composables/useIncomingUpdates.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, sharedContext)
   mocks['@/composables/useIncomingUpdates'] = sharedContext.exports
   // Activation starts the global silent check; settle it before exercising mutations.
@@ -395,4 +396,30 @@ test('SVN range selection follows the preview, preserves explicit browsing and b
   h.update.resolve()
   await h.doUpdate()
   assert.equal(h.updateArgs[0][1], undefined)
+})
+
+test('only the selected incoming revision loads paths and late replies cannot replace the selection', async () => {
+  const first = deferred(), requests = []
+  const h = harness({
+    logs: [{ revision: 9 }, { revision: 8 }],
+    pathsRequest: async (snapshot, revision) => {
+      requests.push([snapshot, revision])
+      return revision === 9 ? first.promise : [{ path: '/current', action: 'D' }]
+    },
+  })
+  h.lifecycle.activate()
+  h.refresh.resolve()
+  await h.loadUpdateState(true)
+  await vue.nextTick()
+  assert.deepEqual(requests, [['snapshot', 9]])
+  h.selectIncomingRevision(h.incomingLogs.value[1])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.incomingRows.value[0].path, '/current')
+  first.resolve([{ path: '/stale', action: 'A' }])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.incomingRows.value[0].path, '/current')
+  assert.deepEqual(requests, [['snapshot', 9], ['snapshot', 8]])
+  h.viewIncomingDiff(h.incomingRows.value[0])
+  assert.equal(h.calls.at(-1).query.path, 'https://svn.example.com/repo/current@7')
+  assert.equal(h.calls.at(-1).query.revision, '8')
 })

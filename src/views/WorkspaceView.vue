@@ -266,6 +266,7 @@ const diffResult = ref<FilePreviewResult | null>(null)
 let diffRequestGeneration = 0
 let pendingDiff: { workspacePath: string; path: string; generation: number } | null = null
 let diffRequestRunning = false
+let previewRequest: AbortController | undefined
 let fileActionWorkspaceGeneration = 0
 const pendingFileAction = ref<string | null>(null)
 const fileViewport = ref<InstanceType<typeof VirtualViewport> | null>(null)
@@ -308,6 +309,7 @@ const selectFile = async (file: SvnStatus) => {
   if (selectedFile.value === file.path && isLoadingDiff.value) return
   selectedFile.value = file.path
   if (file.status_code === 'conflicted' || file.prop_status === 'conflicted') {
+    previewRequest?.abort()
     diffRequestGeneration += 1
     pendingDiff = null
     diffResult.value = null
@@ -324,7 +326,10 @@ const loadDiff = async (path: string) => {
   isLoadingDiff.value = true
   diffResult.value = null
   pendingDiff = { workspacePath, path, generation }
-  if (diffRequestRunning) return
+  if (diffRequestRunning) {
+    previewRequest?.abort()
+    return
+  }
   diffRequestRunning = true
   try {
     // One active request plus the latest selection avoids starting SVN for
@@ -336,11 +341,13 @@ const loadDiff = async (path: string) => {
         && workspaceStore.currentPath === request.workspacePath
         && selectedFile.value === request.path
       try {
-        const result = await svnFilePreview(request.workspacePath, request.path)
+        previewRequest = new AbortController()
+        const result = await svnFilePreview(request.workspacePath, request.path, undefined, undefined, false, previewRequest.signal)
         if (isCurrent()) diffResult.value = result
       } catch {
         if (isCurrent()) diffResult.value = null
       } finally {
+        previewRequest = undefined
         if (isCurrent()) isLoadingDiff.value = false
       }
     }
@@ -421,6 +428,7 @@ watch(() => workspaceStore.currentPath, (path, previousPath) => {
   if (previousPath) projectViewStates.set(previousPath, { filter: filter.value, selected: selectedFile.value, scroll: fileViewport.value?.element?.scrollTop || 0 })
   filter.value = path ? projectViewStates.get(path)?.filter || 'all' : 'all'
   fileActionWorkspaceGeneration += 1
+  previewRequest?.abort()
   diffRequestGeneration += 1
   pendingDiff = null
   selectedFile.value = null
@@ -442,6 +450,7 @@ watch(() => workspaceStore.statusIsStale, async (stale) => {
 })
 
 onBeforeUnmount(() => {
+  previewRequest?.abort()
   diffRequestGeneration += 1
   pendingDiff = null
   clearTimeout(diffLoadingTimer)
@@ -504,6 +513,8 @@ const handleFileAction = async (file: SvnStatus) => {
     if (!isCurrent()) return
     await refreshStatusAfterMutation()
     if (isCurrent() && selectedFile.value === path) {
+      previewRequest?.abort()
+      pendingDiff = null
       diffRequestGeneration += 1
       selectedFile.value = null
       diffResult.value = null

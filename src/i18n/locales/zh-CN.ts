@@ -620,6 +620,12 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     resultFailed: '更新成功，但无法读取文件列表',
 
     title: '检查更新',
+    previousPage: '上一页',
+    nextPage: '下一页',
+    fetchingIncoming: '正在读取待更新版本…',
+    counting: '正在统计待更新版本，当前显示部分结果。可以直接更新。',
+    checkCancelled: '已取消检查。请重新检查以确认待更新版本。',
+    detailFailed: '无法读取文件列表，请重新检查。',
     checkFailed: '检查更新失败，请重试后确认是否需要更新',
     notChecked: '尚未检查远端更新',
     recheck: '重新检查',

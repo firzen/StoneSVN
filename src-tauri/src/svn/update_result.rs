@@ -212,10 +212,12 @@ async fn snapshot_changed(path: &str, output: &str) -> Result<BTreeMap<String, N
         return Ok(BTreeMap::new());
     }
     let mut targets = std::collections::BTreeSet::from([".".to_string()]);
+    let mut visited = std::collections::HashSet::new();
     for file in changed.keys() {
         let mut candidate = std::path::Path::new(file).to_path_buf();
         loop {
-            if candidate.as_os_str().is_empty() {
+            // A previously visited directory already covered its ancestors.
+            if candidate.as_os_str().is_empty() || !visited.insert(candidate.clone()) {
                 break;
             }
             if std::fs::symlink_metadata(std::path::Path::new(path).join(&candidate)).is_ok() {

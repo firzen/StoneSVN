@@ -15,6 +15,9 @@
       "explorer/icons/workspace.ico": "explorer/workspace.ico"
     },
     "windows": {
+      "nsis": {
+        "installMode": "perMachine"
+      },
       "wix": {
         "fragmentPaths": [
           "installer/explorer.wxs"

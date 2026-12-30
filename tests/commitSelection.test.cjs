@@ -43,7 +43,7 @@ function harness(entries, options = {}) {
     '@/utils/changeTree': treeContext.exports,
   }
   const script = fs.readFileSync('src/views/CommitView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  const context = { exports: {}, Element: class {}, sessionStorage: { setItem() {}, getItem() {}, removeItem() {} }, setTimeout: options.setTimeout || (() => {}), clearTimeout: options.clearTimeout || (() => {}), require: name => { assert.ok(name in mocks, name); return mocks[name] } }
+  const context = { exports: {}, AbortController, Element: class {}, sessionStorage: { setItem() {}, getItem() {}, removeItem() {} }, setTimeout: options.setTimeout || (() => {}), clearTimeout: options.clearTimeout || (() => {}), require: name => { assert.ok(name in mocks, name); return mocks[name] } }
   vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { showStatusVerification, statusVerificationFailed, deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewTimeline, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context)
@@ -386,4 +386,30 @@ test('commit verification delays brief scans, cancels pending hints, and immedia
   h.store.isLoading = true
   await vue.nextTick()
   assert.equal(h.showStatusVerification.value, false)
+})
+
+test('large selections collapse descendants without excluding similarly named siblings', () => {
+  const rows = Array.from({ length: 10000 }, (_, i) => entry('dir/' + i))
+  rows.push({ ...entry('dir'), directory: true }, entry('dir2/a'), entry('dir\\nested\\file'))
+  const h = harness(rows)
+  h.selectedFiles.value = rows.map(row => row.path)
+  assert.deepEqual(Array.from(h.deleteTargets.value, row => row.path), ['dir', 'dir2/a'])
+})
+
+test('recent message batches show early results and stop when the menu closes', async () => {
+  let finish, signal
+  const h = harness([], { svnLog: async (...args) => {
+    assert.equal(args[9].messagesOnly, true)
+    signal = args[9].signal
+    if (args[2] == null) return Array.from({ length: 50 }, (_, i) => ({ revision: 100 - i, message: 'same' }))
+    return new Promise(resolve => { finish = resolve })
+  } })
+  const pending = h.loadRecentMessages()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.recentMessages.value[0].message, 'same')
+  await h.loadRecentMessages(false)
+  assert.equal(signal.aborted, true)
+  finish([{ revision: 50, message: 'late' }])
+  await pending
+  assert.equal(h.recentMessages.value.length, 1)
 })

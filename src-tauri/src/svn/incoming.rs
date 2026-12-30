@@ -2,12 +2,19 @@ use super::executor::{execute_svn, SvnError};
 use super::operations::{info, url_for_path};
 use super::parser::{parse_incoming_status_xml, parse_log_xml};
 use crate::SvnLogEntry;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 fn affects_pending(changed: &str, action: &str, pending: &str, subtree: bool) -> bool {
     changed == pending
-        || (subtree && changed.starts_with(&format!("{pending}/")))
-        || (matches!(action, "A" | "D" | "R") && pending.starts_with(&format!("{changed}/")))
+        || (subtree
+            && changed
+                .strip_prefix(pending)
+                .is_some_and(|s| s.starts_with('/')))
+        || (matches!(action, "A" | "D" | "R")
+            && pending
+                .strip_prefix(changed)
+                .is_some_and(|s| s.starts_with('/')))
 }
 
 fn needs_url_history_target(relative: &str) -> bool {
@@ -19,6 +26,7 @@ fn needs_url_history_target(relative: &str) -> bool {
         .is_some_and(|(path, _)| path.ends_with([' ', '.']))
 }
 
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
 struct IncomingPath {
     url: String,
     base: u64,
@@ -27,25 +35,160 @@ struct IncomingPath {
     relative: String,
 }
 
+// Keep only the newest display rows, sharing their heavy file lists between
+// the preview, final count and subsequent checks.
+type Rows = BTreeMap<u64, Arc<SvnLogEntry>>;
+
+#[derive(Default, Clone)]
+struct Snapshot {
+    revision: u64,
+    logs: Rows,
+    total: usize,
+}
+
+#[derive(PartialEq)]
+struct Key {
+    path: String,
+    repository: String,
+    limit: usize,
+    pending: Vec<IncomingPath>,
+}
+
+#[derive(Default)]
+pub struct HistoryCache {
+    // One active workspace. A new request supersedes a cancelled scan even
+    // when the latter has already started parsing its last page.
+    inner: Mutex<History>,
+}
+
+#[derive(Default)]
+struct History {
+    active: String,
+    displayed: Option<(String, Snapshot)>,
+    complete: Option<(String, Arc<Key>, Snapshot)>,
+}
+
 #[derive(serde::Serialize)]
 pub struct IncomingState {
     pub revision: u64,
     pub logs: Vec<SvnLogEntry>,
     pub total: usize,
+    pub snapshot: String,
+    pub counts: BTreeMap<u64, usize>,
+}
+
+impl Snapshot {
+    fn summary(&self, id: &str) -> IncomingState {
+        IncomingState {
+            revision: self.revision,
+            total: self.total,
+            snapshot: id.to_owned(),
+            counts: self
+                .logs
+                .iter()
+                .map(|(rev, log)| (*rev, log.changed_paths.len()))
+                .collect(),
+            logs: self
+                .logs
+                .values()
+                .rev()
+                .map(|log| SvnLogEntry {
+                    revision: log.revision,
+                    author: log.author.clone(),
+                    date: log.date.clone(),
+                    message: log.message.clone(),
+                    changed_paths: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl HistoryCache {
+    pub fn paths(&self, id: &str, revision: u64) -> Option<Vec<crate::SvnLogPath>> {
+        let history = self.inner.lock().ok()?;
+        let (token, snapshot) = history.displayed.as_ref()?;
+        if token != id {
+            return None;
+        }
+        let log = snapshot.logs.get(&revision)?.clone();
+        drop(history);
+        Some(log.changed_paths.clone())
+    }
+
+    pub async fn check(
+        &self,
+        path: &str,
+        limit: u32,
+        id: &str,
+        previous: Option<&str>,
+        mut progress: impl FnMut(IncomingState),
+    ) -> Result<IncomingState, SvnError> {
+        let cached = {
+            let mut history = self.inner.lock().unwrap();
+            history.active = id.into();
+            history
+                .complete
+                .as_ref()
+                .filter(|(token, _, _)| Some(token.as_str()) == previous)
+                .map(|(_, key, snapshot)| (key.clone(), snapshot.clone()))
+        };
+        let prior_key = cached.as_ref().map(|(key, _)| key.clone());
+        let (key, result) = scan(path, limit, cached, |preview| {
+            let mut history = self.inner.lock().unwrap();
+            if history.active != id {
+                return;
+            }
+            if !preview.logs.is_empty() {
+                history.displayed = Some((id.into(), preview.clone()));
+            }
+            drop(history);
+            progress(preview.summary(id));
+        })
+        .await?;
+        // Preserve the token on cache hits so an open file list stays mounted.
+        if let (Some(old), Some(new), Some(token)) = (prior_key, &key, previous) {
+            if Arc::ptr_eq(&old, new) {
+                return Ok(result.summary(token));
+            }
+        }
+        let mut history = self.inner.lock().unwrap();
+        if history.active == id {
+            history.displayed = Some((id.into(), result.clone()));
+            history.complete = key.map(|key| (id.into(), key, result.clone()));
+        }
+        Ok(result.summary(id))
+    }
 }
 
 pub async fn incoming_logs(path: &str, limit: u32) -> Result<Vec<SvnLogEntry>, SvnError> {
-    Ok(incoming_state(path, limit).await?.logs)
+    let (_, result) = scan(path, limit, None, |_| {}).await?;
+    Ok(result
+        .logs
+        .into_values()
+        .rev()
+        .map(Arc::unwrap_or_clone)
+        .collect())
+}
+
+#[cfg(test)]
+async fn incoming_state(path: &str, limit: u32) -> Result<IncomingState, SvnError> {
+    Ok(scan(path, limit, None, |_| {}).await?.1.summary("test"))
 }
 
 /// Compare repository state with each node's BASE, never the root revision alone.
-pub async fn incoming_state(path: &str, limit: u32) -> Result<IncomingState, SvnError> {
+async fn scan(
+    path: &str,
+    limit: u32,
+    cached: Option<(Arc<Key>, Snapshot)>,
+    mut progress: impl FnMut(&Snapshot),
+) -> Result<(Option<Arc<Key>>, Snapshot), SvnError> {
+    let limit = limit.max(1) as usize;
     let xml = execute_svn(
         &[
             "status",
             "--xml",
             "--show-updates",
-            "--verbose",
             "--ignore-externals",
             "--",
             ".",
@@ -55,10 +198,18 @@ pub async fn incoming_state(path: &str, limit: u32) -> Result<IncomingState, Svn
     .await?;
     let (head, entries) = parse_incoming_status_xml(&xml)?;
     if !entries.iter().any(|entry| entry.incoming) {
-        return Ok(IncomingState {
+        return Ok((
+            None,
+            Snapshot {
+                revision: head,
+                ..Default::default()
+            },
+        ));
+    }
+    if cached.is_none() {
+        progress(&Snapshot {
             revision: head,
-            logs: Vec::new(),
-            total: 0,
+            ..Default::default()
         });
     }
     let workspace = info(path).await?;
@@ -92,7 +243,40 @@ pub async fn incoming_state(path: &str, limit: u32) -> Result<IncomingState, Svn
             relative: relative.to_string(),
         });
     }
-    let mut result = Vec::new();
+    // Remote status can enumerate the same files in a different order on every call.
+    pending.sort_unstable();
+    let key = Arc::new(Key {
+        path: path.into(),
+        repository: workspace.repository_root.clone(),
+        limit,
+        pending,
+    });
+    let pending = &key.pending;
+    // Reuse only an exact node/BASE/URL match. Additions and replacements
+    // have creation boundaries which must be rediscovered when HEAD moves.
+    let mut previous = None;
+    if let Some((old, state)) = cached {
+        if old == key {
+            if state.revision == head {
+                return Ok((Some(old), state));
+            }
+            if state.revision < head {
+                previous = Some(state);
+            }
+        }
+        progress(&Snapshot {
+            revision: head,
+            ..Default::default()
+        });
+    }
+    if roots.len() != 1 || pending.iter().any(|node| node.base == 0 || node.subtree) {
+        previous = None;
+    }
+    let mut result = Snapshot {
+        revision: head,
+        ..Default::default()
+    };
+    let mut previewed = false;
     let mut revisions = HashSet::new();
     // Query the working-copy URLs, rather than requiring access to logs for
     // the repository root. Include switched subtrees under their actual URLs.
@@ -144,12 +328,22 @@ pub async fn incoming_state(path: &str, limit: u32) -> Result<IncomingState, Svn
             queries.push((query_url.clone(), targets, batch.to_vec()));
         }
     }
-    for (query_url, targets, mut scoped) in queries {
+    let mut queries = queries.into_iter().peekable();
+    while let Some((query_url, targets, mut scoped)) = queries.next() {
         let Some(min_base) = scoped.iter().map(|node| node.base).min() else {
             continue;
         };
         let mut start = head;
-        let mut found = 0;
+        let min_base = previous.as_ref().map_or(min_base, |state| state.revision);
+        let mut exact = HashMap::new();
+        for node in &scoped {
+            exact
+                .entry(node.url.as_str())
+                .and_modify(|base: &mut u64| *base = (*base).min(node.base))
+                .or_insert(node.base);
+        }
+        let subtrees: Vec<_> = scoped.iter().copied().filter(|node| node.subtree).collect();
+        let mut created = false;
         // Walk all pages for the exact count, retaining only the newest
         // display entries per query. Pin pages to the status HEAD.
         while start > min_base {
@@ -178,40 +372,73 @@ pub async fn incoming_state(path: &str, limit: u32) -> Result<IncomingState, Svn
                 let mut incoming = false;
                 for changed in &log.changed_paths {
                     let url = url_for_path(&workspace.repository_root, &changed.path)?;
-                    exhausted |=
+                    created |=
                         changed.action == "A" && affects_pending(&url, "A", &query_url, false);
-                    incoming |= scoped.iter().any(|node| {
-                        log.revision > node.base
-                            && affects_pending(&url, &changed.action, &node.url, node.subtree)
-                    });
+                    if !incoming {
+                        // Missing nodes drop out of scoped at their creation boundary.
+                        // Existing files use constant-time lookup for ordinary edits.
+                        incoming = if !targets.is_empty()
+                            || matches!(changed.action.as_str(), "A" | "D" | "R")
+                        {
+                            scoped.iter().any(|node| {
+                                log.revision > node.base
+                                    && affects_pending(
+                                        &url,
+                                        &changed.action,
+                                        &node.url,
+                                        node.subtree,
+                                    )
+                            })
+                        } else {
+                            exact
+                                .get(url.as_str())
+                                .is_some_and(|base| log.revision > *base)
+                                || subtrees.iter().any(|node| {
+                                    log.revision > node.base
+                                        && affects_pending(&url, &changed.action, &node.url, true)
+                                })
+                        };
+                    }
                     if !targets.is_empty() && matches!(changed.action.as_str(), "A" | "R") {
                         // Each missing node has its own creation boundary. An
                         // earlier incarnation of that path is not incoming.
                         scoped.retain(|node| !affects_pending(&url, "A", &node.url, false));
                     }
                 }
-                exhausted |= scoped.is_empty();
-                if incoming {
-                    revisions.insert(log.revision);
-                    if found < limit.max(1) {
-                        result.push(log);
+                exhausted |= created || scoped.is_empty();
+                if incoming && revisions.insert(log.revision) {
+                    result.logs.insert(log.revision, Arc::new(log));
+                    if result.logs.len() > limit {
+                        result.logs.pop_first();
                     }
-                    found += 1;
                 }
+            }
+            result.total = revisions.len();
+            if !previewed
+                && result.total > 0
+                && (queries.peek().is_some() || (!exhausted && start > min_base))
+            {
+                progress(&result);
+                previewed = true;
             }
             if exhausted {
                 break;
             }
         }
+        if created {
+            previous = None;
+        }
     }
-    result.sort_by_key(|entry| std::cmp::Reverse(entry.revision));
-    result.dedup_by_key(|entry| entry.revision);
-    result.truncate(limit.max(1) as usize);
-    Ok(IncomingState {
-        revision: head,
-        logs: result,
-        total: revisions.len(),
-    })
+    if let Some(old) = previous {
+        result.total += old.total;
+        for (revision, log) in old.logs.into_iter().rev() {
+            if result.logs.len() >= limit {
+                break;
+            }
+            result.logs.insert(revision, log);
+        }
+    }
+    Ok((Some(key), result))
 }
 
 #[cfg(test)]
@@ -482,7 +709,30 @@ mod tests {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let state = incoming_state(wc.to_str().unwrap(), 50).await.unwrap();
+            let cache = HistoryCache::default();
+            let path = wc.to_str().unwrap();
+            let mut previews = Vec::new();
+            let state = cache
+                .check(path, 50, "first", None, |preview| previews.push(preview))
+                .await
+                .unwrap();
+            assert_eq!(previews.len(), 2);
+            assert_eq!(previews[0].revision, 106);
+            assert!(previews[0].logs.is_empty());
+            assert_eq!(previews[1].logs.len(), 50);
+            assert_eq!(previews[1].total, 100);
+            assert_eq!(state.counts[&106], 2);
+            assert!(state.logs[0].changed_paths.is_empty());
+            assert_eq!(cache.paths("first", 106).unwrap().len(), 2);
+            assert!(cache.paths("wrong", 106).is_none());
+            let hit = cache
+                .check(path, 50, "second", Some("first"), |_| {
+                    panic!("unexpected history scan")
+                })
+                .await
+                .unwrap();
+            assert_eq!(hit.snapshot, "first");
+            assert_eq!(hit.total, 105);
             assert_eq!(state.total, 105);
             assert_eq!(state.logs.len(), 50);
             assert_eq!(state.logs.first().unwrap().revision, 106);
@@ -491,6 +741,19 @@ mod tests {
             assert_eq!(state.total, 105);
             assert_eq!(state.logs.len(), 1);
             assert_eq!(state.logs[0].revision, 106);
+            run(&directory, &["checkout", &url, "peer"]);
+            std::fs::write(directory.join("peer/props.txt"), "newer").unwrap();
+            run(&directory, &["commit", "peer", "-m", "increment"]);
+            let incremental = cache
+                .check(path, 50, "third", Some("first"), |preview| {
+                    assert!(preview.logs.is_empty())
+                })
+                .await
+                .unwrap();
+            assert_eq!(incremental.total, 106);
+            assert_eq!(incremental.logs[0].revision, 107);
+            assert_eq!(incremental.logs[49].revision, 58);
+            assert_eq!(cache.paths("third", 106).unwrap().len(), 2);
             run(&wc, &["update"]);
             assert_eq!(
                 incoming_state(wc.to_str().unwrap(), 50)

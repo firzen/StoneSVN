@@ -218,6 +218,7 @@
               {{ $t('log.filtered') }}
             </el-tag>
           </div>
+          <el-button v-if="loading" text size="small" @click="cancelLogQuery">{{ $t('common.cancel') }}</el-button>
           <el-button v-if="hasMore" text size="small" class="load-more" :disabled="loading" @click="loadMore">
             {{ $t('log.loadMore') }}
           </el-button>
@@ -249,8 +250,13 @@
         <div v-if="selectedLog">
           <p class="detail-message">{{ selectedLog.message || '—' }}</p>
           <h3 id="changed-files-title" class="detail-files-title">
-            {{ $t('log.changedFiles') }} <span>({{ detailFiles.length }})</span>
+            {{ $t('log.changedFiles') }} <span>({{ selectedLog.changed_paths.length }})</span>
           </h3>
+          <div v-if="selectedLog.changed_paths.length > detailPageSize" class="detail-pages">
+            <el-button size="small" text :disabled="!detailOffset" @click="detailOffset -= detailPageSize">{{ t('update.previousPage') }}</el-button>
+            <span aria-live="polite">{{ detailOffset + 1 }}–{{ detailOffset + detailFiles.length }} / {{ selectedLog.changed_paths.length }}</span>
+            <el-button size="small" text :disabled="detailOffset + detailPageSize >= selectedLog.changed_paths.length" @click="detailOffset += detailPageSize">{{ t('update.nextPage') }}</el-button>
+          </div>
           <table v-if="detailFiles.length" class="detail-files" aria-labelledby="changed-files-title">
             <thead>
               <tr>
@@ -307,7 +313,7 @@ import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
 import { operationCancelled, useSvnOperation } from '@/composables/useSvnOperation'
 import TimelineMerge from '@/components/TimelineMerge.vue'
 import { revisionText, previousCursor } from '@/utils/revision'
-import { computed, nextTick, onActivated, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { svnComparisonPaths, svnCurrentUser, svnExportRevision, svnLog, svnPropertyDetails } from '@/api/svn'
 import type { Revision, SvnLogEntry, SvnLogPath } from '@/types'
@@ -432,7 +438,9 @@ const dialogVisible = ref(false)
 const selectedLog = ref<SvnLogEntry | null>(null)
 const exporting = ref(false)
 const exportTask = useSvnOperation()
-const detailFiles = computed(() => {
+const detailPageSize = 100
+const detailOffset = ref(0)
+const detailPrefix = computed(() => {
   const paths = selectedLog.value?.changed_paths ?? []
   const info = workspaceStore.svnInfo
   let prefix = ''
@@ -443,7 +451,12 @@ const detailFiles = computed(() => {
       if (paths.every(row => row.path.startsWith(root))) prefix = root
     } catch { /* Keep original paths for malformed URL escapes. */ }
   }
-  return paths.map(row => {
+  return prefix
+})
+const detailFiles = computed(() => {
+  const paths = selectedLog.value?.changed_paths ?? []
+  const prefix = detailPrefix.value
+  return paths.slice(detailOffset.value, detailOffset.value + detailPageSize).map(row => {
     const path = row.path.slice(prefix.length) || row.path
     const split = path.lastIndexOf('/') + 1
     return { row, directory: path.slice(0, split), name: path.slice(split) }
@@ -634,9 +647,22 @@ const openWorkspace = async () => {
   }
 }
 
+let logRequest: AbortController | undefined
+function cancelLogQuery() {
+  requestGeneration++
+  logRequest?.abort()
+  logRequest = undefined
+  loading.value = false
+  appendFailed = true
+  if (filterReloadTimer !== undefined) window.clearTimeout(filterReloadTimer)
+  filterReloadTimer = undefined
+}
+
 const fetchLogPage = async (startRev?: Revision, refreshCache = false) => {
   const requestedPath = workspaceStore.currentPath
   if (!requestedPath) return
+  logRequest?.abort()
+  const request = logRequest = new AbortController()
   const generation = ++requestGeneration
   const append = startRev !== undefined
   const endRev = startRev === undefined ? undefined : 1
@@ -650,7 +676,7 @@ const fetchLogPage = async (startRev?: Revision, refreshCache = false) => {
   try {
     const target = logTarget.value
     const cached = refreshCache || target ? null : getCachedLogPage(requestedPath, limit, startRev, endRev, kw, author, df, dt)
-    const batch = cached || normalizeLogEntries(await (target ? svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt, target) : svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt)))
+    const batch = cached || normalizeLogEntries(await svnLog(requestedPath, limit, startRev, endRev, kw, author, df, dt, target || undefined, { signal: request.signal }))
     if (generation !== requestGeneration || requestedPath !== workspaceStore.currentPath || target !== logTarget.value) return
     if (!cached && !target) setCachedLogPage(requestedPath, limit, batch, startRev, endRev, kw, author, df, dt)
     const rows = batch.slice(0, DEFAULT_LOG_PAGE_SIZE)
@@ -668,6 +694,7 @@ const fetchLogPage = async (startRev?: Revision, refreshCache = false) => {
     }
   } finally {
     if (generation === requestGeneration) {
+      logRequest = undefined
       loading.value = false
       void nextTick(() => checkViewport())
     }
@@ -810,6 +837,7 @@ async function compareSelected() {
 }
 
 const showDetails = (row: SvnLogEntry) => {
+  detailOffset.value = 0
   selectedLog.value = row
   dialogVisible.value = true
 }
@@ -936,11 +964,8 @@ watch(
     checked.value.clear()
     pathInput.value = target || ''
     if (oldPath && !oldTarget) projectLogStates.set(oldPath, { filters: { ...filters }, logs: [...logs.value], more: hasMore.value, scroll: scrollTop })
-    requestGeneration += 1
+    cancelLogQuery()
     authorRequestGeneration += 1
-    if (filterReloadTimer !== undefined) window.clearTimeout(filterReloadTimer)
-    filterReloadTimer = undefined
-    loading.value = false
     dialogVisible.value = false
     selectedLog.value = null
     currentAuthor.value = ''
@@ -985,6 +1010,7 @@ onActivated(() => {
     if (typeof revision === 'string' || !isNaN(revision)) {
       const log = logs.value.find(l => l.revision === revision)
       if (log) {
+        detailOffset.value = 0
         selectedLog.value = log
         dialogVisible.value = true
       }
@@ -994,18 +1020,17 @@ onActivated(() => {
   preserveLogSelection = false
 })
 
+onDeactivated(cancelLogQuery)
 onUnmounted(() => {
-  requestGeneration++
+  cancelLogQuery()
   comparison?.abort()
   sessionStorage.removeItem('orca_log_selection')
-  if (filterReloadTimer !== undefined) {
-    window.clearTimeout(filterReloadTimer)
-  }
 })
 
 </script>
 
 <style scoped>
+.detail-pages { display: flex; gap: 8px; align-items: center; justify-content: center; }
 .log-view {
   height: 100%;
 }

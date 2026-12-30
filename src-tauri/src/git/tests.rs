@@ -383,6 +383,20 @@ async fn real_repositories_cover_submission_retry_and_recovery() {
         .await
         .unwrap();
     assert_eq!(older[0]["revision"], info["revision"]);
+    let both = shared("svn_log", json!({"limit":20})).await.unwrap();
+    assert_eq!(both.as_array().unwrap().len(), 2);
+    assert_eq!(both[0], page[0]);
+    assert_eq!(both[1], older[0]);
+    assert_eq!(both[1]["changed_paths"].as_array().unwrap().len(), 2);
+    let filtered = shared("svn_log", json!({"keyword":"INITIAL","limit":1}))
+        .await
+        .unwrap();
+    assert_eq!(filtered, older);
+    let messages = shared("svn_log", json!({"messagesOnly":true,"limit":20}))
+        .await
+        .unwrap();
+    assert_eq!(messages[0]["message"], "shared message");
+    assert_eq!(messages[1]["changed_paths"], json!([]));
     let paths = shared(
         "svn_comparison_paths",
         json!({"scope":".","oldRev":info["revision"],"newRev":current}),

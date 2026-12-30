@@ -1049,25 +1049,35 @@ async fn svn_log(
     author: Option<String>,
     date_from: Option<String>,
     date_to: Option<String>,
+    operation_id: Option<String>,
+    messages_only: Option<bool>,
 ) -> Result<Vec<SvnLogEntry>, String> {
-    if let Some(file) = file {
-        return svn::file_log(&path, &file, limit, start_rev)
-            .await
-            .map_err(|e| e.to_string());
-    }
-    svn::log(
-        &path,
-        target.as_deref(),
-        limit,
-        start_rev,
-        end_rev,
-        keyword.as_deref(),
-        author.as_deref(),
-        date_from.as_deref(),
-        date_to.as_deref(),
-    )
+    operation::step(operation_id, async {
+        if messages_only == Some(true) {
+            return svn::log_messages(&path, limit, start_rev)
+                .await
+                .map_err(|e| e.to_string());
+        }
+        if let Some(file) = file {
+            return svn::file_log(&path, &file, limit, start_rev)
+                .await
+                .map_err(|e| e.to_string());
+        }
+        svn::log(
+            &path,
+            target.as_deref(),
+            limit,
+            start_rev,
+            end_rev,
+            keyword.as_deref(),
+            author.as_deref(),
+            date_from.as_deref(),
+            date_to.as_deref(),
+        )
+        .await
+        .map_err(|e| e.to_string())
+    })
     .await
-    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1143,10 +1153,36 @@ async fn svn_incoming_logs(path: String, limit: Option<u32>) -> Result<Vec<SvnLo
 async fn svn_incoming_state(
     path: String,
     limit: Option<u32>,
+    operation_id: String,
+    previous: Option<String>,
+    progress: tauri::ipc::Channel<svn::IncomingState>,
+    cache: tauri::State<'_, svn::HistoryCache>,
 ) -> Result<svn::IncomingState, String> {
-    svn::incoming_state(&path, limit.unwrap_or(50))
-        .await
-        .map_err(|e| e.to_string())
+    operation::step(Some(operation_id.clone()), async {
+        let check = cache.check(
+            &path,
+            limit.unwrap_or(50),
+            &operation_id,
+            previous.as_deref(),
+            |state| {
+                let _ = progress.send(state);
+            },
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(120), check)
+            .await
+            .map_err(|_| svn::SvnError::Timeout.to_string())?
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn svn_incoming_paths(
+    snapshot: String,
+    revision: u64,
+    cache: tauri::State<'_, svn::HistoryCache>,
+) -> Result<Option<Vec<SvnLogPath>>, String> {
+    Ok(cache.paths(&snapshot, revision))
 }
 
 #[tauri::command]
@@ -1835,7 +1871,7 @@ mod file_filter_tests {
 fn main() {
     tracing_subscriber::fmt::init();
 
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(svn::HistoryCache::default());
     #[cfg(windows)]
     let builder = {
         let args: Vec<_> = env::args().skip(1).collect();
@@ -1941,6 +1977,7 @@ fn main() {
             svn_remote_info,
             svn_incoming_logs,
             svn_incoming_state,
+            svn_incoming_paths,
             svn_comparison_properties,
             svn_comparison_paths,
             svn_diff,

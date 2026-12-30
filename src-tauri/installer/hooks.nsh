@@ -1,43 +1,45 @@
-; These classes are per user. Do not remove another installation's registration.
+; Explorer can ignore per-user COM classes in an elevated session. Install
+; the extension in Program Files and register it in the machine scope, like MSI.
+; Do not remove another installation's registration.
 !macro StoneClass ID
-  WriteRegStr HKCU "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "" "$INSTDIR\explorer\stonesvn_explorer.dll"
-  WriteRegStr HKCU "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "ThreadingModel" "Apartment"
+  WriteRegStr HKLM "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "" "$INSTDIR\explorer\stonesvn_explorer.dll"
+  WriteRegStr HKLM "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "ThreadingModel" "Apartment"
 !macroend
 
 !macro StoneVerb PREFIX ID ICON
-  WriteRegStr HKCU "${PREFIX}\StoneSVN${ID}" "ExplorerCommandHandler" "{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}"
-  WriteRegStr HKCU "${PREFIX}\StoneSVN${ID}" "MultiSelectModel" "Player"
-  WriteRegStr HKCU "${PREFIX}\StoneSVN${ID}" "Icon" "$INSTDIR\explorer\${ICON}.ico,0"
+  WriteRegStr HKLM "${PREFIX}\StoneSVN${ID}" "ExplorerCommandHandler" "{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}"
+  WriteRegStr HKLM "${PREFIX}\StoneSVN${ID}" "MultiSelectModel" "Player"
+  WriteRegStr HKLM "${PREFIX}\StoneSVN${ID}" "Icon" "$INSTDIR\explorer\${ICON}.ico,0"
 !macroend
 
 !macro StoneAssociation KIND
   !insertmacro StoneVerb "Software\Classes\${KIND}\shell" 1 update
   !insertmacro StoneVerb "Software\Classes\${KIND}\shell" 2 commit
-  DeleteRegValue HKCU "Software\Classes\${KIND}\shell\StoneSVN0" "ExplorerCommandHandler"
-  WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN0" "MUIVerb" "StoneSVN"
-  WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN0" "Icon" "$INSTDIR\explorer\StoneSVN.ico,0"
-  WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN0" "CommandStateHandler" "{7910b70a-56cf-41b8-aac2-65679fa14100}"
-  WriteRegStr HKCU "Software\Classes\${KIND}\shell\StoneSVN0" "ExtendedSubCommandsKey" "StoneSVN.Menu"
+  DeleteRegValue HKLM "Software\Classes\${KIND}\shell\StoneSVN0" "ExplorerCommandHandler"
+  WriteRegStr HKLM "Software\Classes\${KIND}\shell\StoneSVN0" "MUIVerb" "StoneSVN"
+  WriteRegStr HKLM "Software\Classes\${KIND}\shell\StoneSVN0" "Icon" "$INSTDIR\explorer\StoneSVN.ico,0"
+  WriteRegStr HKLM "Software\Classes\${KIND}\shell\StoneSVN0" "CommandStateHandler" "{7910b70a-56cf-41b8-aac2-65679fa14100}"
+  WriteRegStr HKLM "Software\Classes\${KIND}\shell\StoneSVN0" "ExtendedSubCommandsKey" "StoneSVN.Menu"
 !macroend
 
 !macro StoneRemoveClass ID
-  DeleteRegKey HKCU "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}"
+  DeleteRegKey HKLM "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}"
 !macroend
 
 !macro StoneRemove ID
-  DeleteRegKey HKCU "Software\Classes\*\shell\StoneSVN${ID}"
-  DeleteRegKey HKCU "Software\Classes\Directory\shell\StoneSVN${ID}"
-  DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\StoneSVN${ID}"
+  DeleteRegKey HKLM "Software\Classes\*\shell\StoneSVN${ID}"
+  DeleteRegKey HKLM "Software\Classes\Directory\shell\StoneSVN${ID}"
+  DeleteRegKey HKLM "Software\Classes\Directory\Background\shell\StoneSVN${ID}"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   SetRegView 64
-  ReadRegStr $0 HKCU "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa14100}\InprocServer32" ""
+  ReadRegStr $0 HKLM "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa14100}\InprocServer32" ""
   ${If} $0 == "$INSTDIR\explorer\stonesvn_explorer.dll"
     !insertmacro StoneRemove 0
     !insertmacro StoneRemove 1
     !insertmacro StoneRemove 2
-    DeleteRegKey HKCU "Software\Classes\StoneSVN.Menu"
+    DeleteRegKey HKLM "Software\Classes\StoneSVN.Menu"
     !insertmacro StoneRemoveClass 0
     !insertmacro StoneRemoveClass 1
     !insertmacro StoneRemoveClass 2

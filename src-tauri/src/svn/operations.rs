@@ -356,9 +356,31 @@ pub async fn commit(
                     .to_string()
             })
             .collect();
-        for entry in &statuses {
-            let target = normalize_svn_path(&entry.path);
-            if !selected.contains(&target) {
+        // A selected deletion/replacement is atomic. Index omitted descendants
+        // once, including separate coverage for moved directories.
+        let paths: Vec<_> = statuses
+            .iter()
+            .map(|s| normalize_svn_path(&s.path))
+            .collect();
+        let mut deleted = HashSet::new();
+        let mut omitted = HashSet::new();
+        let mut omitted_versioned = HashSet::new();
+        for (entry, target) in statuses.iter().zip(&paths) {
+            if entry.status_code == "deleted" {
+                deleted.insert(target.as_str());
+            }
+            if selected.contains(target) {
+                continue;
+            }
+            for (end, _) in target.match_indices('/') {
+                omitted.insert(&target[..end]);
+                if !matches!(entry.status_code.as_str(), "unversioned" | "ignored") {
+                    omitted_versioned.insert(&target[..end]);
+                }
+            }
+        }
+        for (entry, target) in statuses.iter().zip(&paths) {
+            if !selected.contains(target) {
                 continue;
             }
             if entry.history && Path::new(path).join(&entry.path).is_dir() {
@@ -370,41 +392,26 @@ pub async fn commit(
                             entry.path
                         ))
                     })?;
-                if !selected.contains(&origin)
-                    || !statuses.iter().any(|source| {
-                        normalize_svn_path(&source.path) == origin
-                            && source.status_code == "deleted"
-                    })
-                {
+                if !selected.contains(&origin) || !deleted.contains(origin.as_str()) {
                     return Err(SvnError::InvalidArguments(format!(
                         "移动目录 {} 时必须同时选择源目录 {}",
                         entry.path, origin
                     )));
                 }
-                let prefix = format!("{target}/");
-                if statuses.iter().any(|child| {
-                    let child_path = normalize_svn_path(&child.path);
-                    child_path.starts_with(&prefix)
-                        && !matches!(child.status_code.as_str(), "unversioned" | "ignored")
-                        && !selected.contains(&child_path)
-                }) {
+                if omitted_versioned.contains(target.as_str()) {
                     return Err(SvnError::InvalidArguments(format!(
                         "移动目录 {} 必须包含全部子项变更",
                         entry.path
                     )));
                 }
             }
-            if matches!(entry.status_code.as_str(), "deleted" | "replaced") {
-                let prefix = format!("{}/", target);
-                if statuses.iter().any(|child| {
-                    let child_path = normalize_svn_path(&child.path);
-                    child_path.starts_with(&prefix) && !selected.contains(&child_path)
-                }) {
-                    return Err(SvnError::InvalidArguments(format!(
-                        "目录 {} 的删除或替换必须包含全部子项，请完整勾选该目录或取消该目录的选择",
-                        entry.path
-                    )));
-                }
+            if matches!(entry.status_code.as_str(), "deleted" | "replaced")
+                && omitted.contains(target.as_str())
+            {
+                return Err(SvnError::InvalidArguments(format!(
+                    "目录 {} 的删除或替换必须包含全部子项，请完整勾选该目录或取消该目录的选择",
+                    entry.path
+                )));
             }
         }
         args.extend(["--depth".to_string(), "empty".to_string()]);
@@ -666,6 +673,19 @@ async fn filtered_log(
     }
 
     Ok(matches)
+}
+
+/// The recent-message menu never displays changed paths. Large imports can
+/// otherwise dominate the response even when only a few messages are needed.
+pub async fn log_messages(
+    path: &str,
+    limit: Option<u32>,
+    start: Option<u64>,
+) -> Result<Vec<SvnLogEntry>, SvnError> {
+    let mut args = build_log_args(limit, start, Some(1), None, None);
+    args.retain(|arg| arg != "--verbose");
+    let refs: Vec<_> = args.iter().map(String::as_str).collect();
+    parse_log_xml(&execute_svn(&refs, Some(path)).await?)
 }
 
 pub async fn file_log(
@@ -1466,6 +1486,16 @@ mod tests {
             assert_eq!(history.len(), 1, "file history must exclude other files");
             assert_eq!(history[0].revision, revision);
             assert_eq!(history[0].message, "at filename");
+            let messages = runtime
+                .block_on(super::log_messages(
+                    wc.to_str().unwrap(),
+                    Some(1),
+                    Some(revision),
+                ))
+                .unwrap();
+            assert_eq!(messages[0].revision, revision);
+            assert_eq!(messages[0].message, "at filename");
+            assert!(messages[0].changed_paths.is_empty());
             let cursor_history = runtime
                 .block_on(super::file_log(
                     wc.to_str().unwrap(),

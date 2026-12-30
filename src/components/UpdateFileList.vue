@@ -9,6 +9,11 @@
       <el-input v-model="query" clearable :placeholder="$t('update.searchFiles')" :aria-label="$t('update.searchFiles')" class="file-search"><template #prefix><el-icon><Search /></el-icon></template></el-input>
       <el-checkbox v-model="grouped" size="small">{{ $t('update.groupDirectory') }}</el-checkbox>
     </div>
+    <div v-if="pageSize && filtered.length > pageSize" class="file-pages">
+      <el-button size="small" text :disabled="offset === 0" @click="offset -= pageSize">{{ $t('update.previousPage') }}</el-button>
+      <span aria-live="polite">{{ offset + 1 }}–{{ offset + visibleRows.length }} / {{ filtered.length }}</span>
+      <el-button size="small" text :disabled="offset + pageSize >= filtered.length" @click="offset += pageSize">{{ $t('update.nextPage') }}</el-button>
+    </div>
     <el-dropdown v-if="target" ref="menu" virtual-triggering :virtual-ref="anchor" trigger="contextmenu"
       placement="bottom-start" popper-class="app-context-menu" :show-arrow="false" @visible-change="visibility" @command="command">
       <template #dropdown><el-dropdown-menu><el-dropdown-item command="copy">{{ $t('update.copyPath') }}</el-dropdown-item></el-dropdown-menu></template>
@@ -42,7 +47,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { getStatusClass, getStatusLabelKey } from '@/composables/useSvnStatus'
 import { filterUpdateRows, pathParts, type UpdateListRow } from '@/utils/updateFiles'
-const props = defineProps<{ rows: UpdateListRow[]; emptyText: string }>()
+const props = defineProps<{ rows: UpdateListRow[]; emptyText: string; pageSize?: number }>()
 defineEmits<{ diff: [row: UpdateListRow] }>()
 const { t } = useI18n()
 const status = ref(''), query = ref(''), selected = ref('')
@@ -56,6 +61,7 @@ const counts = computed(() => {
 watch(counts, entries => { if (entries.length < 2 || !entries.some(entry => entry.status === status.value)) status.value = '' })
 defineExpose({
   async showConflicts() {
+    offset.value = 0
     query.value = ''
     collapsed.value.clear()
     status.value = counts.value.length > 1 ? 'conflicted' : ''
@@ -68,10 +74,13 @@ defineExpose({
 })
 const scroll = ref<HTMLElement | null>(null)
 const filtered = computed(() => filterUpdateRows(props.rows, status.value, query.value))
+const offset = ref(0)
+const visibleRows = computed(() => props.pageSize ? filtered.value.slice(offset.value, offset.value + props.pageSize) : filtered.value)
+watch(filtered, () => { offset.value = 0 })
 const groups = computed(() => {
-  if (!grouped.value) return [{ path: '', rows: filtered.value }]
+  if (!grouped.value) return [{ path: '', rows: visibleRows.value }]
   const map = new Map<string, UpdateListRow[]>()
-  for (const row of filtered.value) {
+  for (const row of visibleRows.value) {
     const directory = pathParts(row.path).directory
     if (!map.has(directory)) map.set(directory, [])
     map.get(directory)!.push(row)
@@ -90,11 +99,15 @@ const copyPath = async (path: string) => {
   catch { ElMessage.error(t('update.copyFailed')) }
 }
 const { menu, target, anchor, open, visibility, command, clear } = useRowMenu<UpdateListRow>((_, row) => copyPath(row.path))
-watch(filtered, clear)
+watch(visibleRows, () => {
+  clear()
+  if (scroll.value) scroll.value.scrollTop = 0
+})
 </script>
 <style scoped>
 .file-list { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .file-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 4px 12px; border-bottom: 1px solid var(--workbench-border); }
+.file-pages { display: flex; align-items: center; justify-content: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .status-filters { flex-wrap: wrap; }
 .file-search { margin-left: auto; width: 220px; }
 .file-scroll { flex: 1; min-height: 0; overflow: auto; }

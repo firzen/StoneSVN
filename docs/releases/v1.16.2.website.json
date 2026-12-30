@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Windows menus and history performance",
+    "items": [
+      "Fix grey Windows Explorer menus with system-wide shell registration.",
+      "Show incoming SVN history progressively and paginate large file lists.",
+      "Cancel obsolete history queries and load recent commit messages in batches."
+    ]
+  },
+  "zh-CN": {
+    "title": "Windows 菜单与历史性能改进",
+    "items": [
+      "通过系统级注册修复 Windows 右键菜单灰色问题。",
+      "逐步显示 SVN 待更新历史，大型文件列表分页显示。",
+      "取消过期历史查询，分批读取最近提交消息。"
+    ]
+  },
+  "zh-TW": {
+    "title": "Windows 選單與歷史效能改善",
+    "items": [
+      "透過系統層級註冊修復 Windows 右鍵選單反灰問題。",
+      "逐步顯示 SVN 待更新歷史，大型檔案清單分頁顯示。",
+      "取消過期歷史查詢，分批讀取最近提交訊息。"
+    ]
+  },
+  "ja": {
+    "title": "Windows メニューと履歴の改善",
+    "items": [
+      "システム全体の登録で Windows メニューの無効化を修正。",
+      "SVN 更新履歴を段階的に表示し、大きなファイル一覧をページ分割。",
+      "古い履歴検索を中止し、最近のコミットメッセージを分割取得。"
+    ]
+  },
+  "ko": {
+    "title": "Windows 메뉴 및 이력 개선",
+    "items": [
+      "시스템 전체 등록으로 Windows 메뉴 비활성화 문제를 수정합니다.",
+      "SVN 업데이트 이력을 점진적으로 표시하고 큰 파일 목록을 페이지로 나눕니다.",
+      "오래된 이력 검색을 취소하고 최근 커밋 메시지를 나누어 가져옵니다."
+    ]
+  }
+}

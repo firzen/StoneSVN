@@ -236,7 +236,12 @@ const pendingUpload = computed(() => workspaceStore.repositoryKind === 'git' ? w
 const pendingUploadDescription = computed(() => pendingUpload.value ? `${pendingUpload.value.base || pendingUpload.value.parent || '—'} → ${pendingUpload.value.commit}\n${pendingUpload.value.remote} · ${pendingUpload.value.target}\n${pendingUpload.value.files.join('\n')}` : '')
 const recentMessages = ref<RecentCommitMessage[]>([])
 const loadingRecentMessages = ref(false)
-let recentMessagesRequest = 0
+let recentRequest: AbortController | undefined
+const stopRecentMessages = () => {
+  recentRequest?.abort()
+  recentRequest = undefined
+  loadingRecentMessages.value = false
+}
 
 const committableStatuses = new Set(['added', 'modified', 'deleted', 'replaced', 'unversioned'])
 
@@ -298,7 +303,7 @@ const allChangedFiles = computed(() => {
   )
 })
 
-const hasMovedDirectorySelection = computed(() => allChangedFiles.value.some(file => file.history && file.directory && selectedFiles.value.includes(file.path)))
+const hasMovedDirectorySelection = computed(() => allChangedFiles.value.some(file => file.history && file.directory && selectedSet.value.has(file.path)))
 
 const changedFiles = computed(() => {
   let files = allChangedFiles.value
@@ -463,11 +468,22 @@ const revertFile = async (file: SvnStatus) => {
     }
   }
 }
+// Walk path components instead of comparing every selected file to every other file.
+function hasSelectedAncestor(path: string, directories: Set<string>) {
+  if (!directories.size) return false
+  if (directories.has('.') || directories.has('')) return true
+  const normalized = normalizePath(path)
+  for (let i = normalized.lastIndexOf('/'); i >= 0; i = normalized.lastIndexOf('/', i - 1)) {
+    if (directories.has(normalized.slice(0, i))) return true
+    if (i === 0) break
+  }
+  return false
+}
 const deleteTargets = computed(() => {
   const selected = allChangedFiles.value.filter(file => selectedSet.value.has(file.path)
     && file.path !== '.' && file.status_code !== 'deleted')
-  return selected.filter(file => !selected.some(parent => parent !== file && parent.directory
-    && isWithinDirectory(file.path, parent.path)))
+  const directories = new Set(selected.filter(file => file.directory).map(file => normalizePath(file.path)))
+  return selected.filter(file => !hasSelectedAncestor(file.path, directories))
 })
 const deleteSelectedFiles = async () => {
   const workspace = workspaceStore.currentPath
@@ -485,7 +501,8 @@ const deleteSelectedFiles = async () => {
       cancelButtonText: t('common.cancel'), closeOnClickModal: false, distinguishCancelAndClose: true,
     }, messageContext)
     if (workspaceStore.currentPath !== workspace || workspaceStore.statusIsStale) return
-    if (targets.some(target => !allChangedFiles.value.some(file => file.path === target.path && file.status_code === target.status_code))) return
+    const current = new Map(allChangedFiles.value.map(file => [file.path, file.status_code]))
+    if (targets.some(target => current.get(target.path) !== target.status_code)) return
     const messages: string[] = []
     for (const unversioned of [false, true]) {
       const files = targets.filter(file => (file.status_code === 'unversioned') === unversioned).map(file => file.path)
@@ -572,11 +589,10 @@ watch(() => workspaceStore.currentPath, (path, previousPath) => {
   restoreDraft(path)
   recentMessages.value = []
   sessionStorage.removeItem('orca_commit_form')
-  recentMessagesRequest++
-  loadingRecentMessages.value = false
+  stopRecentMessages()
 }, { flush: 'sync' })
 let disposed = false
-onBeforeUnmount(() => { disposed = true; recentMessagesRequest++; saveDraft() })
+onBeforeUnmount(() => { disposed = true; stopRecentMessages(); saveDraft() })
 
 onMounted(async () => {
   restoreDraft(workspaceStore.currentPath)
@@ -599,6 +615,7 @@ onMounted(async () => {
 })
 onBeforeRouteLeave((to) => {
   if (loading.value) return false
+  stopRecentMessages()
   saveDraft()
   if (to.name !== 'diff') sessionStorage.removeItem('orca_commit_form')
 })
@@ -634,8 +651,9 @@ const doCommit = async () => {
     if (workspaceStore.repositoryKind !== 'git' && unversionedFiles.length > 0) {
       await svnAdd(workspaceStore.currentPath, unversionedFiles, filterRules)
       await refreshStatusAfterMutation()
+      const added = new Set(unversionedFiles.map(normalizePath))
       selectedFiles.value = allChangedFiles.value
-        .filter(file => targetFileSet.has(file.path) || unversionedFiles.some(parent => isWithinDirectory(file.path, parent)))
+        .filter(file => targetFileSet.has(file.path) || added.has(normalizePath(file.path)) || hasSelectedAncestor(file.path, added))
         .map(file => file.path)
       output.value = t('commit.reviewAdded')
       return
@@ -646,8 +664,7 @@ const doCommit = async () => {
     const result = await operation.run(options => svnCommit(workspace, message, files, filterRules, options))
     if (result.success) {
       if (workspaceStore.mergeMessages && files.includes('.')) delete workspaceStore.mergeMessages[workspace]
-      recentMessagesRequest++
-      loadingRecentMessages.value = false
+      stopRecentMessages()
       recentMessages.value = []
     }
     output.value = result.output
@@ -689,8 +706,8 @@ const resetForm = () => {
 }
 
 const loadRecentMessages = async (visible = true) => {
-  if (!visible || loadingRecentMessages.value) return
-  const request = ++recentMessagesRequest
+  if (!visible) return stopRecentMessages()
+  if (loadingRecentMessages.value) return
   const workspacePath = workspaceStore.currentPath
   if (!workspacePath) {
     recentMessages.value = []
@@ -698,6 +715,7 @@ const loadRecentMessages = async (visible = true) => {
     return
   }
 
+  const request = recentRequest = new AbortController()
   loadingRecentMessages.value = true
   try {
     const messageLimit = 20
@@ -707,8 +725,9 @@ const loadRecentMessages = async (visible = true) => {
     let startRev: Revision | undefined
 
     while (messages.length < messageLimit) {
-      const logs = await svnLog(workspacePath, batchSize, startRev, startRev === undefined ? undefined : 1)
-      if (request !== recentMessagesRequest || workspaceStore.currentPath !== workspacePath) return
+      const logs = await svnLog(workspacePath, batchSize, startRev, startRev === undefined ? undefined : 1,
+        undefined, undefined, undefined, undefined, undefined, { signal: request.signal, messagesOnly: true })
+      if (request !== recentRequest || workspaceStore.currentPath !== workspacePath) return
 
       for (const entry of logs) {
         const key = entry.message.trim()
@@ -718,17 +737,21 @@ const loadRecentMessages = async (visible = true) => {
         if (messages.length === messageLimit) break
       }
 
-      if (logs.length < batchSize) break
-      startRev = previousCursor(logs[logs.length - 1].revision)
+      recentMessages.value = [...messages]
+      if (messages.length === messageLimit || logs.length < batchSize) break
+      const next = previousCursor(logs[logs.length - 1].revision)
+      if (next === startRev) break
+      startRev = next
       if (typeof startRev === 'number' && startRev < 1) break
     }
-    recentMessages.value = messages
   } catch (err) {
-    if (request !== recentMessagesRequest || workspaceStore.currentPath !== workspacePath) return
-    recentMessages.value = []
+    if (request !== recentRequest || workspaceStore.currentPath !== workspacePath) return
     output.value = `${t('common.error')}：${err}`
   } finally {
-    if (request === recentMessagesRequest) loadingRecentMessages.value = false
+    if (request === recentRequest) {
+      recentRequest = undefined
+      loadingRecentMessages.value = false
+    }
   }
 }
 
