@@ -70,3 +70,71 @@ pub fn suggested(view: &str, paths: &[PathBuf], snapshot: &str) -> bool {
         }
     })
 }
+
+pub fn overlay_directory() -> Option<PathBuf> {
+    Some(hint_path()?.with_file_name("explorer-overlays-v2"))
+}
+
+pub fn overlay_key(path: &str) -> String {
+    path.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+pub fn overlay_snapshot_name(path: &str) -> String {
+    // Stable across the app and Explorer processes.
+    let hash = overlay_key(path)
+        .bytes()
+        .fold(0xcbf29ce484222325u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        });
+    format!("{hash:016x}.status")
+}
+
+pub fn overlay_workspace<'a>(roots: &'a [String], path: &str) -> Option<&'a str> {
+    roots
+        .iter()
+        .filter(|root| {
+            let root = overlay_key(root);
+            path == root
+                || path
+                    .strip_prefix(&root)
+                    .is_some_and(|suffix| suffix.starts_with('\\'))
+        })
+        .max_by_key(|root| root.len())
+        .map(String::as_str)
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    #[test]
+    fn overlay_snapshots_are_selected_only_for_registered_workspaces() {
+        let roots = vec![
+            "D:/svn/one".into(),
+            "D:/svn/two".into(),
+            "D:/svn/two/nested".into(),
+        ];
+        assert_eq!(
+            overlay_workspace(&roots, &overlay_key("d:/SVN/ONE/a.txt")),
+            Some("D:/svn/one")
+        );
+        assert_eq!(
+            overlay_workspace(&roots, &overlay_key("D:/svn/two/nested/b.txt")),
+            Some("D:/svn/two/nested")
+        );
+        assert_eq!(
+            overlay_workspace(&roots, &overlay_key("D:/svn/one-other/a.txt")),
+            None
+        );
+        assert_ne!(
+            overlay_snapshot_name(&roots[0]),
+            overlay_snapshot_name(&roots[1])
+        );
+        assert_eq!(
+            overlay_snapshot_name(&roots[0]),
+            overlay_snapshot_name("d:\\SVN\\ONE\\")
+        );
+    }
+}

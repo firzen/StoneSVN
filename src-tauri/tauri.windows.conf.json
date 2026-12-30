@@ -2,6 +2,7 @@
   "bundle": {
     "resources": {
       "target/explorer/stonesvn_explorer.dll": "explorer/stonesvn_explorer.dll",
+      "target/explorer/stonesvn_overlay_v2.dll": "explorer/stonesvn_overlay_v2.dll",
       "explorer/icons/StoneSVN.ico": "explorer/StoneSVN.ico",
       "explorer/icons/add.ico": "explorer/add.ico",
       "explorer/icons/checkout.ico": "explorer/checkout.ico",
@@ -12,7 +13,10 @@
       "explorer/icons/properties.ico": "explorer/properties.ico",
       "explorer/icons/revert.ico": "explorer/revert.ico",
       "explorer/icons/update.ico": "explorer/update.ico",
-      "explorer/icons/workspace.ico": "explorer/workspace.ico"
+      "explorer/icons/workspace.ico": "explorer/workspace.ico",
+      "explorer/icons/overlay-small-conflict.ico": "explorer/overlay-small-conflict.ico",
+      "explorer/icons/overlay-small-modified.ico": "explorer/overlay-small-modified.ico",
+      "explorer/icons/overlay-small-normal.ico": "explorer/overlay-small-normal.ico"
     },
     "windows": {
       "nsis": {

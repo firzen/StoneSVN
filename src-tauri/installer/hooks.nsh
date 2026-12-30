@@ -1,8 +1,8 @@
 ; Explorer can ignore per-user COM classes in an elevated session. Install
 ; the extension in Program Files and register it in the machine scope, like MSI.
 ; Do not remove another installation's registration.
-!macro StoneClass ID
-  WriteRegStr HKLM "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "" "$INSTDIR\explorer\stonesvn_explorer.dll"
+!macro StoneClass ID MODULE
+  WriteRegStr HKLM "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "" "$INSTDIR\explorer\${MODULE}.dll"
   WriteRegStr HKLM "Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410${ID}}\InprocServer32" "ThreadingModel" "Apartment"
 !macroend
 
@@ -50,6 +50,12 @@
     !insertmacro StoneRemoveClass 7
     !insertmacro StoneRemoveClass 8
     !insertmacro StoneRemoveClass 9
+    !insertmacro StoneRemoveClass b
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN conflict"
+    !insertmacro StoneRemoveClass c
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN modified"
+    !insertmacro StoneRemoveClass d
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN normal"
     !insertmacro StoneRemoveClass a
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ${EndIf}
@@ -58,17 +64,23 @@
 ; Register the install directory in the per-user PATH so `stonesvn` works from a new terminal.
 !macro NSIS_HOOK_POSTINSTALL
   SetRegView 64
-  !insertmacro StoneClass 0
-  !insertmacro StoneClass 1
-  !insertmacro StoneClass 2
-  !insertmacro StoneClass 3
-  !insertmacro StoneClass 4
-  !insertmacro StoneClass 5
-  !insertmacro StoneClass 6
-  !insertmacro StoneClass 7
-  !insertmacro StoneClass 8
-  !insertmacro StoneClass 9
-  !insertmacro StoneClass a
+  !insertmacro StoneClass 0 stonesvn_explorer
+  !insertmacro StoneClass 1 stonesvn_explorer
+  !insertmacro StoneClass 2 stonesvn_explorer
+  !insertmacro StoneClass 3 stonesvn_explorer
+  !insertmacro StoneClass 4 stonesvn_explorer
+  !insertmacro StoneClass 5 stonesvn_explorer
+  !insertmacro StoneClass 6 stonesvn_explorer
+  !insertmacro StoneClass 7 stonesvn_explorer
+  !insertmacro StoneClass 8 stonesvn_explorer
+  !insertmacro StoneClass 9 stonesvn_explorer
+  !insertmacro StoneClass a stonesvn_explorer
+  !insertmacro StoneClass b stonesvn_overlay_v2
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN conflict" "" "{7910b70a-56cf-41b8-aac2-65679fa1410b}"
+  !insertmacro StoneClass c stonesvn_overlay_v2
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN modified" "" "{7910b70a-56cf-41b8-aac2-65679fa1410c}"
+  !insertmacro StoneClass d stonesvn_overlay_v2
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN normal" "" "{7910b70a-56cf-41b8-aac2-65679fa1410d}"
   !insertmacro StoneAssociation "*"
   !insertmacro StoneAssociation "Directory"
   !insertmacro StoneAssociation "Directory\Background"

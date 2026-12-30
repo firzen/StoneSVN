@@ -16,6 +16,7 @@ function harness(entries, options = {}) {
   const store = vue.reactive({ currentPath: '/wc', repositoryKind: options.kind || 'svn', gitState: options.gitState || null, statusList: entries, commitDrafts: {}, statusIsStale: false,
     operationBusy: false, setOperationBusy(value) { this.operationBusy = value } })
   const mocks = {
+    '@/components/OperationScope.vue': {},
     '@/utils/diffSession': { saveDiffSession() {}, clearDiffSession() {} },
     '@/utils/revision': require('./helpers/revision.cjs'),
     vue: { ...vue, getCurrentInstance() {}, onMounted(fn) { options.onMount?.(fn) }, onBeforeUnmount() {} },
@@ -33,7 +34,7 @@ function harness(entries, options = {}) {
       openWorkspaceFile: async (...args) => { opened.push(args); if (options.openError) throw options.openError },
       svnDelete: async (...args) => { deletions.push(['svn', ...args]); return { success: !options.deleteError, error: 'delete failed', output: '' } },
       deleteUnversioned: async (...args) => { deletions.push(['disk', ...args]); return { success: true, output: '' } },
-      svnCommit: async (...args) => { commits.push(args); if (options.commitError) throw options.commitError; return { success: false, output: 'done' } },
+      svnCommit: async (...args) => { commits.push(args); if (options.commitError) throw options.commitError; return { success: options.commitSuccess ?? false, output: 'done' } },
       svnRevertPreview: async (...args) => { previews.push(args); return entries },
       svnRevert: async (...args) => { reverts.push(args); return { success: true, output: 'reverted' } },
     },
@@ -44,7 +45,7 @@ function harness(entries, options = {}) {
   }
   const script = fs.readFileSync('src/views/CommitView.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const context = { exports: {}, AbortController, Element: class {}, sessionStorage: { setItem() {}, getItem() {}, removeItem() {} }, setTimeout: options.setTimeout || (() => {}), clearTimeout: options.clearTimeout || (() => {}), require: name => { assert.ok(name in mocks, name); return mocks[name] } }
-  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { showStatusVerification, statusVerificationFailed, deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewTimeline, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
+  vm.runInNewContext(ts.transpileModule(script + '\nexports.actions = { toggleAll, allChangedFiles, showStatusVerification, statusVerificationFailed, deleteSelectedFiles, deleteTargets, fullTree, selectedFiles, isChecked, isPartial, toggleSubtree, toggleNode, toggleSelection, collapsedPaths, flatRows, searchQuery, commitMessage, doCommit, revertFile, viewTimeline, handleRowDoubleClick, loading, output, loadRecentMessages, recentMessages, useRecentMessage, formatFileSize, exactFileSize };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context)
   return { ...context.exports.actions, store, deletions, commits, opened, routes, reverts, previews, confirmations, refreshes: () => refreshes }
@@ -412,4 +413,37 @@ test('recent message batches show early results and stop when the menu closes', 
   finish([{ revision: 50, message: 'late' }])
   await pending
   assert.equal(h.recentMessages.value.length, 1)
+})
+
+test('shell commit restricts the list, select-all and submission to the requested paths', async () => {
+  for (const [selection, expected] of [
+    [{ files: 'a' }, ['a']],
+    [{ files: ['a', 'dir/b'] }, ['a', 'dir/b']],
+    [{ files: 'clean' }, []],
+    [{ directory: 'dir' }, ['dir/b']],
+    [{ directory: '.' }, ['a', 'dir/b', 'dir2/c']],
+  ]) {
+    let mount
+    const h = harness(['a', 'dir/b', 'dir2/c'].map(path => entry(path)), {
+      query: { finder: '1', finderWorkspace: '/wc', ...selection }, onMount(fn) { mount = fn },
+    })
+    await mount()
+    assert.deepEqual(Array.from(h.allChangedFiles.value, item => item.path), expected)
+    h.toggleAll(true)
+    assert.deepEqual([...h.selectedFiles.value], expected)
+    h.commitMessage.value = 'Selected files'
+    await h.doCommit()
+    assert.deepEqual([...(h.commits[0]?.[2] || [])], expected)
+  }
+})
+
+test('successful commits clear the message while failed commits retain it', async () => {
+  for (const commitSuccess of [true, false]) {
+    const h = harness([entry('a.txt')], { commitSuccess })
+    h.selectedFiles.value = ['a.txt']
+    h.commitMessage.value = 'test message'
+    await h.doCommit()
+    assert.equal(h.commits.length, 1)
+    assert.equal(h.commitMessage.value, commitSuccess ? '' : 'test message')
+  }
 })

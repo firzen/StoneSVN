@@ -1149,19 +1149,34 @@ async fn svn_incoming_logs(path: String, limit: Option<u32>) -> Result<Vec<SvnLo
         .map_err(|e| e.to_string())
 }
 
+// Background workspace checks must not evict the selected files' details.
+#[derive(Default)]
+struct IncomingCaches {
+    workspace: svn::HistoryCache,
+    selected: svn::HistoryCache,
+}
+
 #[tauri::command]
 async fn svn_incoming_state(
+    targets: Option<Vec<String>>,
     path: String,
     limit: Option<u32>,
     operation_id: String,
     previous: Option<String>,
     progress: tauri::ipc::Channel<svn::IncomingState>,
-    cache: tauri::State<'_, svn::HistoryCache>,
+    cache: tauri::State<'_, IncomingCaches>,
 ) -> Result<svn::IncomingState, String> {
     operation::step(Some(operation_id.clone()), async {
-        let check = cache.check(
+        let targets = targets.unwrap_or_default();
+        let history = if targets.is_empty() {
+            &cache.workspace
+        } else {
+            &cache.selected
+        };
+        let check = history.check(
             &path,
             limit.unwrap_or(50),
+            &targets,
             &operation_id,
             previous.as_deref(),
             |state| {
@@ -1180,9 +1195,12 @@ async fn svn_incoming_state(
 async fn svn_incoming_paths(
     snapshot: String,
     revision: u64,
-    cache: tauri::State<'_, svn::HistoryCache>,
+    cache: tauri::State<'_, IncomingCaches>,
 ) -> Result<Option<Vec<SvnLogPath>>, String> {
-    Ok(cache.paths(&snapshot, revision))
+    Ok(cache
+        .workspace
+        .paths(&snapshot, revision)
+        .or_else(|| cache.selected.paths(&snapshot, revision)))
 }
 
 #[tauri::command]
@@ -1871,7 +1889,7 @@ mod file_filter_tests {
 fn main() {
     tracing_subscriber::fmt::init();
 
-    let builder = tauri::Builder::default().manage(svn::HistoryCache::default());
+    let builder = tauri::Builder::default().manage(IncomingCaches::default());
     #[cfg(windows)]
     let builder = {
         let args: Vec<_> = env::args().skip(1).collect();
@@ -1920,6 +1938,8 @@ fn main() {
             explorer::take_explorer_action,
             #[cfg(windows)]
             explorer::set_explorer_enabled,
+            #[cfg(windows)]
+            explorer::set_explorer_workspaces,
             #[cfg(windows)]
             explorer::explorer_enabled,
             external_diff::choose_diff_tool,

@@ -394,7 +394,7 @@ restoreRevisionConfirm: "将 {file} 还原到 {oid} 的内容？本地修改将�
     detect: '重新自动探测',
     apply: '验证并继续',
   },
-  finder: { targets: '目标：' },
+  finder: { updateScope: '更新范围', recursive: '包含子目录', files: '{count} 个文件', noChanges: '所选范围内没有可提交的变更', targets: '目标：' },
   settings: {
     appearance: '外观',
     svnSettings: 'SVN 配置',

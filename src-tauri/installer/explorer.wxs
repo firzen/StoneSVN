@@ -10,6 +10,15 @@
             <RegistryValue Type="string" Name="ThreadingModel" Value="Apartment"/>
           </RegistryKey>
         <?endforeach?>
+        <?foreach id in b;c;d ?>
+          <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\{7910b70a-56cf-41b8-aac2-65679fa1410$(var.id)}\InprocServer32">
+            <RegistryValue Type="string" Value="[INSTALLDIR]explorer\stonesvn_overlay_v2.dll"/>
+            <RegistryValue Type="string" Name="ThreadingModel" Value="Apartment"/>
+          </RegistryKey>
+        <?endforeach?>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN conflict" Type="string" Value="{7910b70a-56cf-41b8-aac2-65679fa1410b}"/>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN modified" Type="string" Value="{7910b70a-56cf-41b8-aac2-65679fa1410c}"/>
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\StoneSVN normal" Type="string" Value="{7910b70a-56cf-41b8-aac2-65679fa1410d}"/>
         <?foreach kind in *;Directory;Directory\Background ?>
           <RegistryKey Root="HKLM" Key="Software\Classes\$(var.kind)\shell\StoneSVN0">
             <RegistryValue Type="string" Name="MUIVerb" Value="StoneSVN"/>

@@ -545,10 +545,29 @@ const refreshStatusSilently = async () => {
 }
 
 const startExplorer = /^Win/.test(navigator.platform) ? useExplorer() : null
+let syncingExplorerOverlays = false
+let explorerOverlaysPending = false
+
+async function syncExplorerOverlays() {
+  explorerOverlaysPending = true
+  if (syncingExplorerOverlays) return
+  syncingExplorerOverlays = true
+  try {
+    while (explorerOverlaysPending && !disposed) {
+      explorerOverlaysPending = false
+      await invoke('set_explorer_workspaces', { paths: [...workspaceStore.recentWorkspaces] })
+    }
+  } catch (error) {
+    console.warn('Explorer overlay sync failed', error)
+  } finally {
+    syncingExplorerOverlays = false
+  }
+}
 const onMac = /^Mac/.test(navigator.platform)
 let stopFinderListener: UnlistenFn | undefined
 let finderReady = false
 let handlingFinderAction = false
+let finderRequest = 0
 let finderActionPending = false
 const { settings: finderSettings } = useSettings()
 let syncingFinder = false
@@ -589,9 +608,10 @@ async function openFinderAction(): Promise<boolean> {
     if (!action || disposed || !finderSettings.finderIntegration) return false
     if (workspaceStore.currentPath === action.path || await loadWorkspace(action.path)) {
       if (workspaceStore.repositoryKind === 'svn' && finderSettings.finderIntegration) {
+        const request = String(++finderRequest)
         const query = action.view === 'commit'
-          ? { finder: '1', directory: action.directory || undefined, files: action.files }
-          : action.view === 'update' || action.view === 'log' ? { targets: action.files, finderWorkspace: action.path } : {}
+          ? { finder: '1', request, finderWorkspace: action.path, directory: action.directory || (!action.files.length ? '.' : undefined), files: action.files }
+          : action.view === 'update' || action.view === 'log' ? { targets: action.files, finderWorkspace: action.path, request, kind: action.directory || !action.files.length ? 'dir' : 'file' } : {}
         await router.push({ name: action.view, query })
       }
     }
@@ -600,6 +620,10 @@ async function openFinderAction(): Promise<boolean> {
     handlingFinderAction = false
     if (finderReady && finderActionPending && finderSettings.finderIntegration) void openFinderAction()
   }
+}
+
+if (startExplorer) {
+  watch(() => [...workspaceStore.recentWorkspaces], () => { void syncExplorerOverlays() })
 }
 
 if (onMac) {
@@ -647,7 +671,11 @@ onMounted(async () => {
     void syncFinderWorkspaces()
     void openFinderAction()
   }
-  statusRefreshTimer = window.setInterval(refreshStatusSilently, statusRefreshIntervalMs)
+  if (startExplorer) void syncExplorerOverlays()
+  statusRefreshTimer = window.setInterval(() => {
+    void refreshStatusSilently()
+    if (startExplorer) void syncExplorerOverlays()
+  }, statusRefreshIntervalMs)
 })
 
 onUnmounted(() => {

@@ -31,14 +31,18 @@ function stateFor(path: string): CheckState {
   return states.get(path)!
 }
 
-export function useIncomingUpdates() {
+// A single scoped view shares neither snapshots nor cancellation with the workspace badge.
+const selectionKey = '\0selection'
+export function useIncomingUpdates(targets?: () => string[]) {
   const store = useWorkspaceStore()
   const { settings } = useSettings()
-  const state = computed(() => store.currentPath ? stateFor(store.currentPath) : null)
+  const keyFor = (path: string) => targets?.().length ? selectionKey : path
+  const state = computed(() => store.currentPath ? stateFor(keyFor(store.currentPath)) : null)
 
   async function check(path: string, force = false, interactive = false): Promise<boolean> {
-    const cached = stateFor(path)
-    const existing = pending.get(path)
+    const key = keyFor(path)
+    const cached = stateFor(key)
+    const existing = pending.get(key)
     if (existing) {
       const success = await existing.promise
       // A manual retry may resolve a certificate problem that a silent check cannot.
@@ -58,41 +62,45 @@ export function useIncomingUpdates() {
       try {
         const previous = force || cached.partial ? undefined : cached.snapshot
         const result = await svnIncomingState(path, limit, interactive, request.controller.signal, previous, preview => {
-          if (pending.get(path) !== request) return
+          if (pending.get(key) !== request) return
           cached.remote = preview.revision
           if (preview.logs.length) {
             Object.assign(cached, { counts: preview.counts, logs: preview.logs, total: preview.total, snapshot: preview.snapshot, partial: true })
           }
-        })
-        if (pending.get(path) !== request) return false
+        }, targets?.())
+        if (pending.get(key) !== request) return false
         Object.assign(cached, {
           status: 'ready', counts: result.counts, snapshot: result.snapshot, partial: false, revision: result.revision, logs: result.logs, total: result.total,
           checkedAt: Date.now(), blocked: false, error: null,
         })
         return true
       } catch (error) {
-        if (pending.get(path) !== request) return false
+        if (pending.get(key) !== request) return false
         cached.status = 'failed'
         cached.error = String(error)
         cached.blocked = /E(?:170001|215004|230001|120171)|authentication|authorization|certificate/i.test(cached.error)
         return false
       } finally {
-        if (pending.get(path) === request) {
+        if (pending.get(key) === request) {
           cached.attemptedAt = Date.now()
-          pending.delete(path)
+          pending.delete(key)
         }
       }
     })()
-    pending.set(path, request)
+    pending.set(key, request)
     return request.promise
   }
 
   function cancel(path: string) {
-    const request = pending.get(path)
+    cancelKey(keyFor(path))
+  }
+
+  function cancelKey(key: string) {
+    const request = pending.get(key)
     if (!request) return
-    pending.delete(path)
+    pending.delete(key)
     request.controller.abort()
-    const cached = stateFor(path)
+    const cached = stateFor(key)
     cached.status = 'cancelled'
     cached.attemptedAt = Date.now()
   }
@@ -105,9 +113,15 @@ export function useIncomingUpdates() {
 
   function invalidate(path: string) {
     // Detach an older request so pre-mutation history cannot restore a stale badge.
-    cancel(path)
+    clearSelection()
+    cancelKey(path)
     states.delete(path)
   }
 
-  return { state, count, check, cancel, invalidate }
+  function clearSelection() {
+    cancelKey(selectionKey)
+    states.delete(selectionKey)
+  }
+
+  return { state, count, check, cancel, invalidate, clearSelection }
 }

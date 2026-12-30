@@ -7,7 +7,7 @@
           {{ $t(checkState === 'unchecked' ? 'update.title' : 'update.recheck') }}
         </el-button>
         <el-button v-if="loading" size="small" @click="workspaceStore.currentPath && incoming.cancel(workspaceStore.currentPath)">{{ $t('common.cancel') }}</el-button>
-        <el-button :type="primaryAction === 'update' ? 'primary' : 'default'" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy || invalidTarget">
+        <el-button :type="primaryAction === 'update' ? 'primary' : 'default'" size="small" @click="doUpdate()" :loading="updating" :disabled="!workspaceStore.currentPath || workspaceStore.operationBusy || wrongWorkspace || invalidTarget">
           <el-icon><RefreshRight /></el-icon>
           {{ updateLabel }}
         </el-button>
@@ -18,7 +18,9 @@
       <el-empty v-if="!workspaceStore.currentPath" :description="$t('log.openWorkspaceFirst')" class="empty-workspace" />
 
       <div v-else class="update-content">
-        <p v-if="updateTargets.length">{{ $t('finder.targets') }} {{ updateTargets.join(', ') }}</p>
+        <OperationScope v-if="externalUpdate && !wrongWorkspace" label="finder.updateScope"
+          :workspace="workspaceStore.currentPath" :targets="updateTargets" :directory="route.query.kind === 'dir' || !updateTargets.length" />
+        <el-alert v-if="wrongWorkspace" type="warning" :closable="false" :title="$t('settings.explorerSelection')" />
         <SvnProgressPanel v-if="progress.state.phase" :state="progress.state" :task="operation" />
         <SvnOperationProgress v-else :task="operation" :protocol="workspaceStore.repositoryKind === 'git' ? 'git' : 'svn'" />
         <div v-if="updating && !operation.state.active && !progress.state.active" class="update-progress" role="status">{{ $t('common.loading') }}</div>
@@ -40,8 +42,8 @@
             <span v-if="manual && invalidTarget" id="revision-error" role="alert">{{ $t('update.invalidRevision') }}</span>
           </div>
           <div v-if="activeTab === 'incoming'" class="update-summary" aria-live="polite">
-            <span>{{ $t('update.localRevision') }} <strong>{{ revisionText(localRevision) }}</strong></span>
-            <span aria-hidden="true">→</span>
+            <span v-if="!updateTargets.length">{{ $t('update.localRevision') }} <strong>{{ revisionText(localRevision) }}</strong></span>
+            <span v-if="!updateTargets.length" aria-hidden="true">→</span>
             <span>{{ $t('update.remoteRevision') }} <strong>{{ checkState === 'ready' || (loading && incoming.state.value?.remote) ? revisionText(remoteRevision) : '—' }}</strong></span>
           </div>
         </div>
@@ -92,7 +94,7 @@
           <template v-else>
             <div class="result-summary" role="status" :class="{ 'has-warning': hasUpdateConflicts || updateWarning || updateAborted }">
               <strong><el-icon><InfoFilled v-if="hasUpdateConflicts || updateWarning || updateAborted" /><CircleCheck v-else /></el-icon>{{ $t(updateAborted ? 'git.updateAborted' : hasUpdateConflicts ? 'update.completedConflicts' : updateWarning ? 'update.resultFailed' : 'update.completed') }}</strong>
-              <span>{{ revisionText(updateStartRevision) }} → {{ revisionText(updateEndRevision) }}</span>
+              <span v-if="!updateTargets.length">{{ revisionText(updateStartRevision) }} → {{ revisionText(updateEndRevision) }}</span>
               <el-button v-if="hasUpdateConflicts" size="small" :type="primaryAction === 'conflicts' ? 'primary' : 'default'" @click="resultList?.showConflicts()">{{ $t('update.viewConflicts') }}</el-button>
               <time v-if="completedAt" :datetime="completedAt">{{ formatDate(completedAt) }}</time>
             </div>
@@ -108,6 +110,7 @@
 </template>
 
 <script setup lang="ts">
+import OperationScope from '@/components/OperationScope.vue'
 import SvnProgressPanel from '@/components/SvnProgressPanel.vue'
 import { useSvnProgress } from '@/composables/useSvnProgress'
 import SvnOperationProgress from '@/components/SvnOperationProgress.vue'
@@ -128,8 +131,10 @@ import UpdateFileList from '@/components/UpdateFileList.vue'
 
 const router = useRouter()
 const route = useRoute()
+const externalUpdate = computed(() => route.name === 'update' && !!route.query.finderWorkspace)
+const wrongWorkspace = computed(() => externalUpdate.value && route.query.finderWorkspace !== workspaceStore.currentPath)
 const updateTargets = computed(() => {
-  if (route.query.finderWorkspace !== workspaceStore.currentPath) return []
+  if (!externalUpdate.value || wrongWorkspace.value) return []
   const targets = route.query.targets
   return (Array.isArray(targets) ? targets : [targets]).filter((target): target is string => typeof target === 'string' && target.length > 0)
 })
@@ -138,7 +143,7 @@ const progress = useSvnProgress()
 const { t, locale } = useI18n()
 const workspaceStore = useWorkspaceStore()
 const { refreshStatusAfterMutation } = useWorkspace()
-const incoming = useIncomingUpdates()
+const incoming = useIncomingUpdates(() => updateTargets.value)
 
 const panel = ref<HTMLElement>()
 const panelWidth = ref(1000)
@@ -181,7 +186,11 @@ const completedAt = ref('')
 const updateStartRevision = ref<Revision>(0)
 const updateEndRevision = ref<Revision>(0)
 const updateOutput = ref('')
-const workspaceConflicts = computed(() => workspaceStore.statusList.filter(isConflicted))
+const workspaceConflicts = computed(() => workspaceStore.statusList.filter(file => {
+  if (!isConflicted(file)) return false
+  const path = file.path.replace(/\\/g, '/')
+  return !updateTargets.value.length || updateTargets.value.some(target => path === target || path.startsWith(target + '/'))
+}))
 const hasUpdateConflicts = computed(() => updatedFiles.value.some(file => file.action === 'C') || workspaceConflicts.value.length > 0)
 const visibleTabs = computed(() => [
   { key: 'incoming', label: t('update.incomingTitle'), count: incoming.count.value },
@@ -327,7 +336,7 @@ const clearUpdateResult = () => {
 }
 
 const doUpdate = async (action?: 'abort') => {
-  if (!workspaceStore.currentPath || workspaceStore.operationBusy) return
+  if (!workspaceStore.currentPath || workspaceStore.operationBusy || wrongWorkspace.value) return
   const target = requestedRevision.value
   if (target === null) return
   const requestedPath = workspaceStore.currentPath
@@ -401,6 +410,18 @@ const viewUpdatedDiff = (file: UpdatedFile) => {
     oldRev: String(file.old_revision), newRev: String(file.new_revision),
   } })
 }
+
+// The cached page survives repeated shell requests, including the same path.
+watch([() => route.name === 'update' ? route.query.finderWorkspace : undefined,
+  () => route.name === 'update' ? route.query.request : undefined], ([workspace], [previous]) => {
+  if (!workspace && !previous) return
+  incoming.clearSelection()
+  if (updating.value) return
+  clearUpdateResult()
+  progress.clear()
+  setTarget()
+  if (isActive && route.name === 'update') void loadUpdateState()
+})
 
 onActivated(() => {
   showDetails.value = true

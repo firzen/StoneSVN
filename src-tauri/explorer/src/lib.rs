@@ -1,4 +1,5 @@
 // Apartment-threaded Explorer commands. Never load the SVN runtime into Explorer.
+mod overlay;
 mod selection;
 use selection::*;
 use std::{
@@ -299,8 +300,13 @@ impl IClassFactory_Impl for Factory_Impl {
         if outer.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let menu = Menu::create(self.class);
-        unsafe { menu.query(iid, out).ok() }
+        if self.class >= VIEWS.len() {
+            let handler = overlay::Overlay::create(self.class - VIEWS.len());
+            unsafe { handler.query(iid, out).ok() }
+        } else {
+            let menu = Menu::create(self.class);
+            unsafe { menu.query(iid, out).ok() }
+        }
     }
     fn LockServer(&self, lock: BOOL) -> Result<()> {
         if lock.as_bool() {
@@ -321,7 +327,8 @@ unsafe extern "system" fn DllGetClassObject(
         return E_POINTER;
     }
     *out = std::ptr::null_mut();
-    let Some(class) = (0..VIEWS.len()).find(|i| *clsid == GUID::from_u128(BASE + *i as u128))
+    let Some(class) =
+        (0..VIEWS.len() + overlay::COUNT).find(|i| *clsid == GUID::from_u128(BASE + *i as u128))
     else {
         return CLASS_E_CLASSNOTAVAILABLE;
     };

@@ -279,11 +279,13 @@ fn action_from_url(url: &Url, registered: impl FnOnce(&Path) -> bool) -> Option<
     if view == "log" && files.len() > 1 {
         return None;
     }
-    let directory = if view == "commit" && files.len() == 1 && path.join(&files[0]).is_dir() {
-        files.pop()
-    } else {
-        None
-    };
+    let directory =
+        if matches!(view, "commit" | "update") && files.len() == 1 && path.join(&files[0]).is_dir()
+        {
+            files.first().cloned()
+        } else {
+            None
+        };
     Some(FinderAction {
         path,
         view,

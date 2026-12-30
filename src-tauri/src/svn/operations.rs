@@ -1864,3 +1864,13 @@ pub async fn browse_entries(
         })
         .collect()
 }
+
+#[cfg(windows)]
+pub async fn explorer_status(path: &str) -> Result<Vec<crate::SvnStatus>, SvnError> {
+    let xml = execute_svn(
+        &["status", "--xml", "--verbose", "--ignore-externals"],
+        Some(path),
+    )
+    .await?;
+    parse_status_xml(&xml)
+}

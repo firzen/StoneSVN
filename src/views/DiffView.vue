@@ -513,11 +513,15 @@ const goBack = () => {
   if (diffSource.value === 'commit' && (typeof previous !== 'string' || router.resolve(previous).name !== 'commit')) {
     // A reloaded or directly restored comparison may no longer have commit history.
     let directory = ''
+    let shell
     try {
       const draft = JSON.parse(sessionStorage.getItem('orca_commit_form') || '{}')
-      if (draft.workspace === workspaceStore.currentPath && typeof draft.scope === 'string') directory = draft.scope
+      if (draft.workspace === workspaceStore.currentPath && typeof draft.scope === 'string') {
+        directory = draft.scope
+        if (draft.shell?.finder === '1' && draft.shell.finderWorkspace === draft.workspace) shell = draft.shell
+      }
     } catch { /* Invalid draft metadata must not block returning. */ }
-    void router.replace({ name: 'commit', query: directory ? { directory } : {} })
+    void router.replace({ name: 'commit', query: shell ?? (directory ? { directory } : {}) })
   } else if (typeof previous === 'string') {
     router.back()
   } else {

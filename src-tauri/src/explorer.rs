@@ -209,3 +209,98 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
 }
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn set_explorer_workspaces(paths: Vec<String>) -> Result<(), String> {
+    use std::collections::BTreeMap;
+    static SCAN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Some(directory) = overlay_directory() else {
+        return Ok(());
+    };
+    let roots: Vec<_> = paths
+        .into_iter()
+        .filter(|path| {
+            let path = Path::new(path);
+            valid(path) && working_copy(path).is_some()
+        })
+        .collect();
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let manifest = directory.join("workspaces");
+    let list = roots.join("\n");
+    if std::fs::read_to_string(&manifest).ok().as_deref() != Some(&list) {
+        let temp = directory.join("workspaces.tmp");
+        std::fs::write(&temp, &list).map_err(|error| error.to_string())?;
+        std::fs::rename(temp, &manifest).map_err(|error| error.to_string())?;
+    }
+    let Ok(_scan) = SCAN.try_lock() else {
+        return Ok(());
+    };
+    if !explorer_enabled() {
+        return Ok(());
+    }
+    for path in roots {
+        if std::fs::read_to_string(&manifest).ok().as_deref() != Some(&list) {
+            break;
+        }
+        let file = directory.join(overlay_snapshot_name(&path));
+        if let Ok(entries) = crate::svn::explorer_status(&path).await {
+            let mut rows = BTreeMap::new();
+            for entry in entries {
+                let rank = match (entry.status_code.as_str(), entry.prop_status.as_str()) {
+                    ("conflicted", _) | (_, "conflicted") => 3,
+                    ("normal", "modified") => 2,
+                    ("normal", _) => 1,
+                    (
+                        "modified" | "added" | "deleted" | "missing" | "replaced" | "obstructed",
+                        _,
+                    ) => 2,
+                    _ => continue,
+                };
+                let relative = entry.path.replace('\\', "/");
+                let mut target = relative.as_str();
+                loop {
+                    rows.entry(target.to_owned())
+                        .and_modify(|previous| *previous = rank.max(*previous))
+                        .or_insert(rank);
+                    if target == "." {
+                        break;
+                    }
+                    target = target.rsplit_once('/').map_or(".", |(parent, _)| parent);
+                }
+            }
+            let mut text = format!("{path}\n");
+            for (relative, rank) in rows {
+                text.push_str(&format!("{}\t{relative}\n", ["", "N", "M", "C"][rank]));
+            }
+            if text.len() <= 8 * 1024 * 1024
+                && std::fs::read_to_string(&file).ok().as_deref() != Some(&text)
+            {
+                let tmp = file.with_extension(format!("{}.overlay.tmp", std::process::id()));
+                if std::fs::create_dir_all(file.parent().unwrap()).is_ok()
+                    && std::fs::write(&tmp, text).is_ok()
+                    && std::fs::rename(tmp, &file).is_ok()
+                {
+                    use std::os::windows::ffi::OsStrExt;
+                    use windows_sys::Win32::UI::Shell::{
+                        SHChangeNotify, SHCNE_UPDATEDIR, SHCNF_PATHW,
+                    };
+                    let root: Vec<_> = Path::new(&path)
+                        .as_os_str()
+                        .encode_wide()
+                        .chain([0])
+                        .collect();
+                    unsafe {
+                        SHChangeNotify(
+                            SHCNE_UPDATEDIR as i32,
+                            SHCNF_PATHW,
+                            root.as_ptr().cast(),
+                            std::ptr::null(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

@@ -34,6 +34,11 @@ fn main() {
             "target/explorer/stonesvn_explorer.dll",
         )
         .unwrap();
+        std::fs::copy(
+            "target/explorer/stonesvn_explorer.dll",
+            "target/explorer/stonesvn_overlay_v2.dll",
+        )
+        .unwrap();
     }
     tauri_build::build()
 }

@@ -61,7 +61,10 @@
           </div>
         </div>
         <p v-if="hasMovedDirectorySelection" class="scope-bar">{{ $t('svnActions.moveCommitHint') }}</p>
-        <div v-if="scope" class="scope-bar">
+        <OperationScope v-if="externalCommit && workspaceStore.currentPath && !wrongWorkspace" label="commit.scope"
+          :workspace="workspaceStore.currentPath" :directory="!!scope" :targets="scope ? (scope === '.' ? [] : [scope]) : routeSelectedFiles" />
+        <el-alert v-else-if="wrongWorkspace" type="warning" :closable="false" :title="$t('settings.explorerSelection')" />
+        <div v-else-if="scope" class="scope-bar">
           <span>{{ $t('commit.scope') }}:</span><span class="scope-path" :title="scope">{{ scope }}</span>
           <el-button link size="small" :disabled="loading" @click="setScope('')">{{ $t('commit.allDirectories') }}</el-button>
         </div>
@@ -142,7 +145,7 @@
               </div>
             </template>
           </VirtualViewport>
-          <div v-else class="empty-files" role="row"><span role="gridcell">{{ $t('common.noData') }}</span></div>
+          <div v-else class="empty-files" role="row"><span role="gridcell">{{ $t(externalCommit && !wrongWorkspace && !allChangedFiles.length && !workspaceStore.isLoading && !workspaceStore.statusIsStale ? 'finder.noChanges' : 'common.noData') }}</span></div>
         </div>
       </section>
 
@@ -175,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import OperationScope from '@/components/OperationScope.vue'
 import { saveDiffSession } from '@/utils/diffSession'
 import ExternalDiffButton from '@/components/ExternalDiffButton.vue'
 import { previousCursor } from '@/utils/revision'
@@ -297,9 +301,22 @@ const statusSymbol = (entry: SvnStatus) => ({
 }[displayStatus(entry)] || '·')
 
 const scope = computed(() => typeof route.query.directory === 'string' ? route.query.directory : '')
+const routeSelectedFiles = computed(() => {
+  const files = route.query.files
+  if (Array.isArray(files)) {
+    return files.filter((file): file is string => typeof file === 'string')
+  }
+  return typeof files === 'string' ? [files] : []
+})
+
+const externalCommit = computed(() => route.query.finder === '1')
+const selectedPaths = computed(() => new Set(routeSelectedFiles.value.map(normalizePath)))
+const wrongWorkspace = computed(() => externalCommit.value && !!route.query.finderWorkspace && route.query.finderWorkspace !== workspaceStore.currentPath)
 const allChangedFiles = computed(() => {
+  if (wrongWorkspace.value) return []
+  const files = externalCommit.value && !scope.value ? selectedPaths.value : null
   return workspaceStore.statusList.filter(
-    s => isWithinDirectory(s.path, scope.value) && s.status_code !== 'conflicted' && s.prop_status !== 'conflicted' && (committableStatuses.has(s.status_code) || s.prop_status === 'modified')
+    s => (!files || files.has(normalizePath(s.path))) && isWithinDirectory(s.path, scope.value) && s.status_code !== 'conflicted' && s.prop_status !== 'conflicted' && (committableStatuses.has(s.status_code) || s.prop_status === 'modified')
   )
 })
 
@@ -540,16 +557,13 @@ const setScope = (directory: string) => {
 const hasUnversionedSelection = computed(() => allChangedFiles.value.some(file =>
   file.status_code === 'unversioned' && selectedSet.value.has(file.path)))
 
-const routeSelectedFiles = computed(() => {
-  const files = route.query.files
-  if (Array.isArray(files)) {
-    return files.filter((file): file is string => typeof file === 'string')
-  }
-  return typeof files === 'string' ? [files] : []
-})
-
 const applyRouteSelection = () => {
-  const requested = new Set(routeSelectedFiles.value)
+  if (externalCommit.value) {
+    searchQuery.value = ''
+    filterMode.value = 'all'
+    collapsedPaths.value = new Set()
+  }
+  const requested = selectedPaths.value
   if (!scope.value && requested.size === 0 && route.query.finder !== '1') return
   selectedFiles.value = allChangedFiles.value
     .filter(file => scope.value ? file.status_code !== 'unversioned' : requested.has(file.path) || requested.has(normalizePath(file.path)))
@@ -597,10 +611,14 @@ onBeforeUnmount(() => { disposed = true; stopRecentMessages(); saveDraft() })
 onMounted(async () => {
   restoreDraft(workspaceStore.currentPath)
   const saved = sessionStorage.getItem('orca_commit_form')
-  if (saved && route.query.finder !== '1') {
+  let reviewed: string[] | undefined
+  const request = route.query.request
+  if (saved) {
     try {
       const data = JSON.parse(saved)
-      if (data.workspace === workspaceStore.currentPath && data.scope === scope.value) {
+      if (data.workspace === workspaceStore.currentPath && data.scope === scope.value
+        && (externalCommit.value ? request && data.shell?.request === request : !data.shell)) {
+        if (externalCommit.value && Array.isArray(data.selectedFiles)) reviewed = data.selectedFiles
         const available = new Set(allChangedFiles.value.map(file => file.path))
         selectedFiles.value = Array.isArray(data.selectedFiles)
           ? data.selectedFiles.filter((path: string) => available.has(path)) : []
@@ -611,7 +629,12 @@ onMounted(async () => {
   }
   const path = workspaceStore.currentPath
   if (workspaceStore.operationBusy) return
-  if (await refreshStatus() && !disposed && workspaceStore.currentPath === path) applyRouteSelection()
+  if (await refreshStatus() && !disposed && workspaceStore.currentPath === path && request === route.query.request) {
+    if (reviewed) {
+      const available = new Set(allChangedFiles.value.map(file => file.path))
+      selectedFiles.value = reviewed.filter(file => available.has(file))
+    } else applyRouteSelection()
+  }
 })
 onBeforeRouteLeave((to) => {
   if (loading.value) return false
@@ -663,6 +686,7 @@ const doCommit = async () => {
     const message = commitMessage.value
     const result = await operation.run(options => svnCommit(workspace, message, files, filterRules, options))
     if (result.success) {
+      if (workspaceStore.currentPath === workspace && commitMessage.value === message) commitMessage.value = ''
       if (workspaceStore.mergeMessages && files.includes('.')) delete workspaceStore.mergeMessages[workspace]
       stopRecentMessages()
       recentMessages.value = []
@@ -686,6 +710,7 @@ const viewDiff = (path: string) => {
   sessionStorage.setItem('orca_commit_form', JSON.stringify({
     workspace: workspaceStore.currentPath,
     scope: scope.value,
+    shell: externalCommit.value ? route.query : undefined,
     selectedFiles: selectedFiles.value,
     commitMessage: commitMessage.value,
   }))

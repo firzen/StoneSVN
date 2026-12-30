@@ -11,7 +11,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function harness({ logs = [], pathsRequest, remoteRevision = 2, incomingRequest = async () => logs, updated = [], warning = null, updateRequest = async () => {}, confirm = async () => {} } = {}) {
+function harness({ query = {}, logs = [], pathsRequest, remoteRevision = 2, incomingRequest = async () => logs, updated = [], warning = null, updateRequest = async () => {}, confirm = async () => {} } = {}) {
   const update = deferred(), refresh = deferred(), calls = [], updateArgs = [], lifecycle = {}, timers = new Set()
   const store = vue.reactive({
     currentPath: '/wc', isLoading: true, svnInfo: { revision: 1, repository_root: 'https://svn.example.com/repo' }, statusList: [],
@@ -19,13 +19,14 @@ function harness({ logs = [], pathsRequest, remoteRevision = 2, incomingRequest 
     setOperationBusy(value) { this.operationBusy = value },
   })
   const mocks = {
+    '@/components/OperationScope.vue': {},
     'element-plus/es/components/message-box/index': { ElMessageBox: { confirm } },
     vue: {
       ...vue, watch(source, ...args) { if (Array.isArray(source)) return vue.watch(source, ...args) }, onUnmounted() {},
       onActivated(fn) { lifecycle.activate = fn },
       onDeactivated(fn) { lifecycle.deactivate = fn },
     },
-    'vue-router': { useRoute: () => ({ query: {} }), useRouter: () => ({ push(route) { calls.push(route) } }) },
+    'vue-router': { useRoute: () => ({ name: 'update', query }), useRouter: () => ({ push(route) { calls.push(route) } }) },
     'vue-i18n': { useI18n: () => ({ t: key => key, locale: vue.ref('en-US') }) },
     'element-plus/es/components/message/index': { ElMessage: { success() {}, error() {}, warning() { calls.push('warning') } } },
     '@/stores/workspace': { useWorkspaceStore: () => store },
@@ -49,7 +50,7 @@ function harness({ logs = [], pathsRequest, remoteRevision = 2, incomingRequest 
       svnFilePreview: async (...args) => { calls.push(['preview', ...args]) },
       svnUpdate: async (...args) => { updateArgs.push(args); calls.push('update'); await update.promise; await updateRequest(); return { files: updated, warning } },
       svnIncomingPaths: pathsRequest,
-      svnIncomingState: async () => { calls.push('incoming'); const result = await incomingRequest(); return { snapshot: pathsRequest ? 'snapshot' : undefined, revision: remoteRevision, logs: [...result], total: result.length } },
+      svnIncomingState: async (...args) => { calls.push('incoming'); const result = await incomingRequest(args[6]); return { snapshot: pathsRequest ? 'snapshot' : undefined, revision: remoteRevision, logs: [...result], total: result.length } },
     },
   }
   const sharedContext = { exports: {}, AbortController, require: name => { assert.ok(name in mocks, name); return mocks[name] } }
@@ -422,4 +423,30 @@ test('only the selected incoming revision loads paths and late replies cannot re
   h.viewIncomingDiff(h.incomingRows.value[0])
   assert.equal(h.calls.at(-1).query.path, 'https://svn.example.com/repo/current@7')
   assert.equal(h.calls.at(-1).query.revision, '8')
+})
+
+test('repeated shell updates reset the revision and use the new selection for preview and execution', async () => {
+  const query = vue.reactive({ finderWorkspace: '/wc', targets: 'a', request: '1' })
+  const previews = []
+  const h = harness({ query, incomingRequest: async targets => { previews.push([...targets]); return [] } })
+  h.store.repositoryKind = 'svn'
+  h.store.isLoading = false
+  h.lifecycle.activate()
+  h.setTarget('123', true)
+  query.targets = ['dir/b', 'dir/c']
+  query.request = '2'
+  await vue.nextTick()
+  assert.deepEqual(previews, [['a'], ['dir/b', 'dir/c']])
+  const pending = h.doUpdate()
+  assert.equal(h.updateArgs[0][1], undefined)
+  assert.deepEqual([...h.updateArgs[0][4]], ['dir/b', 'dir/c'])
+  h.update.resolve()
+  h.refresh.resolve()
+  await pending
+})
+
+test('a stale shell selection cannot fall back to updating another workspace', async () => {
+  const h = harness({ query: { finderWorkspace: '/old', targets: 'a' } })
+  await h.doUpdate()
+  assert.equal(h.updateArgs.length, 0)
 })

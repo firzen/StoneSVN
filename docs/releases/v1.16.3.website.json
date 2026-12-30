@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Windows status badges and scoped SVN actions",
+    "items": [
+      "Show compact status badges for added SVN projects in Windows Explorer.",
+      "Keep updates and commits within the selected files or folder.",
+      "Clear the commit message after success and retain it on failure."
+    ]
+  },
+  "zh-CN": {
+    "title": "Windows 状态角标与 SVN 操作范围",
+    "items": [
+      "在 Windows 资源管理器中为已添加的 SVN 项目显示状态角标。",
+      "更新和提交只影响选中的文件或目录。",
+      "提交成功后清空说明，失败时保留。"
+    ]
+  },
+  "zh-TW": {
+    "title": "Windows 狀態角標與 SVN 操作範圍",
+    "items": [
+      "在 Windows 檔案總管中為已新增的 SVN 專案顯示狀態角標。",
+      "更新和提交只影響選取的檔案或資料夾。",
+      "提交成功後清空說明，失敗時保留。"
+    ]
+  },
+  "ja": {
+    "title": "Windows のステータスバッジと SVN の操作範囲",
+    "items": [
+      "Windows エクスプローラーで登録済みの SVN プロジェクトにステータスバッジを表示。",
+      "選択したファイルまたはフォルダーに更新とコミットの対象を限定。",
+      "コミット成功時にメッセージを消去し、失敗時は保持。"
+    ]
+  },
+  "ko": {
+    "title": "Windows 상태 배지와 SVN 작업 범위",
+    "items": [
+      "Windows 파일 탐색기에서 등록된 SVN 프로젝트에 상태 배지를 표시합니다.",
+      "선택한 파일 또는 폴더에만 업데이트와 커밋을 적용합니다.",
+      "커밋에 성공하면 메시지를 지우고 실패하면 유지합니다."
+    ]
+  }
+}

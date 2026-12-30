@@ -394,7 +394,7 @@ restoreRevisionConfirm: "將 {file} 復原到 {oid} 的內容？本機修改將�
     detect: '重新自動偵測',
     apply: '驗證並繼續',
   },
-  finder: { targets: '目標：' },
+  finder: { updateScope: '更新範圍', recursive: '包含子目錄', files: '{count} 個檔案', noChanges: '所選範圍內沒有可提交的變更', targets: '目標：' },
   settings: {
     appearance: '外觀',
     svnSettings: 'SVN 設定',

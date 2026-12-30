@@ -120,6 +120,7 @@ impl HistoryCache {
         &self,
         path: &str,
         limit: u32,
+        selection: &[String],
         id: &str,
         previous: Option<&str>,
         mut progress: impl FnMut(IncomingState),
@@ -134,7 +135,7 @@ impl HistoryCache {
                 .map(|(_, key, snapshot)| (key.clone(), snapshot.clone()))
         };
         let prior_key = cached.as_ref().map(|(key, _)| key.clone());
-        let (key, result) = scan(path, limit, cached, |preview| {
+        let (key, result) = scan(path, limit, selection, cached, |preview| {
             let mut history = self.inner.lock().unwrap();
             if history.active != id {
                 return;
@@ -162,7 +163,7 @@ impl HistoryCache {
 }
 
 pub async fn incoming_logs(path: &str, limit: u32) -> Result<Vec<SvnLogEntry>, SvnError> {
-    let (_, result) = scan(path, limit, None, |_| {}).await?;
+    let (_, result) = scan(path, limit, &[], None, |_| {}).await?;
     Ok(result
         .logs
         .into_values()
@@ -173,13 +174,17 @@ pub async fn incoming_logs(path: &str, limit: u32) -> Result<Vec<SvnLogEntry>, S
 
 #[cfg(test)]
 async fn incoming_state(path: &str, limit: u32) -> Result<IncomingState, SvnError> {
-    Ok(scan(path, limit, None, |_| {}).await?.1.summary("test"))
+    Ok(scan(path, limit, &[], None, |_| {})
+        .await?
+        .1
+        .summary("test"))
 }
 
 /// Compare repository state with each node's BASE, never the root revision alone.
 async fn scan(
     path: &str,
     limit: u32,
+    selection: &[String],
     cached: Option<(Arc<Key>, Snapshot)>,
     mut progress: impl FnMut(&Snapshot),
 ) -> Result<(Option<Arc<Key>>, Snapshot), SvnError> {
@@ -196,7 +201,17 @@ async fn scan(
         Some(path),
     )
     .await?;
-    let (head, entries) = parse_incoming_status_xml(&xml)?;
+    let (head, mut entries) = parse_incoming_status_xml(&xml)?;
+    // Keep switched ancestors for URL resolution even outside the selection.
+    let selected: HashSet<_> = selection.iter().map(String::as_str).collect();
+    if !selected.is_empty() {
+        for entry in &mut entries {
+            entry.incoming &= std::path::Path::new(&entry.path)
+                .ancestors()
+                .filter_map(|path| path.to_str())
+                .any(|path| selected.contains(path));
+        }
+    }
     if !entries.iter().any(|entry| entry.incoming) {
         return Ok((
             None,
@@ -276,6 +291,7 @@ async fn scan(
         revision: head,
         ..Default::default()
     };
+    let pending_urls: HashSet<_> = pending.iter().map(|node| node.url.as_str()).collect();
     let mut previewed = false;
     let mut revisions = HashSet::new();
     // Query the working-copy URLs, rather than requiring access to logs for
@@ -368,7 +384,7 @@ async fn scan(
             }
             let mut exhausted = logs.len() < 100;
             start = logs.last().unwrap().revision.saturating_sub(1);
-            for log in logs {
+            for mut log in logs {
                 let mut incoming = false;
                 for changed in &log.changed_paths {
                     let url = url_for_path(&workspace.repository_root, &changed.path)?;
@@ -407,6 +423,21 @@ async fn scan(
                 }
                 exhausted |= created || scoped.is_empty();
                 if incoming && revisions.insert(log.revision) {
+                    if !selection.is_empty() {
+                        // A single revision can also touch unrelated projects.
+                        let mut paths = Vec::new();
+                        for change in log.changed_paths {
+                            let url = url_for_path(&workspace.repository_root, &change.path)?;
+                            if pending_urls.contains(url.as_str())
+                                || pending.iter().any(|node| {
+                                    affects_pending(&url, &change.action, &node.url, node.subtree)
+                                })
+                            {
+                                paths.push(change);
+                            }
+                        }
+                        log.changed_paths = paths;
+                    }
                     result.logs.insert(log.revision, Arc::new(log));
                     if result.logs.len() > limit {
                         result.logs.pop_first();
@@ -713,7 +744,9 @@ mod tests {
             let path = wc.to_str().unwrap();
             let mut previews = Vec::new();
             let state = cache
-                .check(path, 50, "first", None, |preview| previews.push(preview))
+                .check(path, 50, &[], "first", None, |preview| {
+                    previews.push(preview)
+                })
                 .await
                 .unwrap();
             assert_eq!(previews.len(), 2);
@@ -726,7 +759,7 @@ mod tests {
             assert_eq!(cache.paths("first", 106).unwrap().len(), 2);
             assert!(cache.paths("wrong", 106).is_none());
             let hit = cache
-                .check(path, 50, "second", Some("first"), |_| {
+                .check(path, 50, &[], "second", Some("first"), |_| {
                     panic!("unexpected history scan")
                 })
                 .await
@@ -745,7 +778,7 @@ mod tests {
             std::fs::write(directory.join("peer/props.txt"), "newer").unwrap();
             run(&directory, &["commit", "peer", "-m", "increment"]);
             let incremental = cache
-                .check(path, 50, "third", Some("first"), |preview| {
+                .check(path, 50, &[], "third", Some("first"), |preview| {
                     assert!(preview.logs.is_empty())
                 })
                 .await
@@ -754,6 +787,17 @@ mod tests {
             assert_eq!(incremental.logs[0].revision, 107);
             assert_eq!(incremental.logs[49].revision, 58);
             assert_eq!(cache.paths("third", 106).unwrap().len(), 2);
+            let scoped = cache
+                .check(path, 50, &["远端@文件.txt".into()], "scoped", None, |_| {})
+                .await
+                .unwrap();
+            assert_eq!(scoped.total, 105);
+            assert_eq!(scoped.logs[0].revision, 106);
+            assert_eq!(scoped.counts[&106], 1);
+            assert_eq!(
+                cache.paths("scoped", 106).unwrap()[0].path,
+                "/远端@文件.txt"
+            );
             run(&wc, &["update"]);
             assert_eq!(
                 incoming_state(wc.to_str().unwrap(), 50)

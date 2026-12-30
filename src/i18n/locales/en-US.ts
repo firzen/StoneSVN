@@ -394,7 +394,7 @@ restoreRevisionConfirm: "Replace {file} with its content at {oid}? Local changes
     detect: 'Detect again',
     apply: 'Validate and continue',
   },
-  finder: { targets: 'Targets:' },
+  finder: { updateScope: 'Update scope', recursive: 'Includes subfolders', files: '{count} file | {count} files', noChanges: 'No changes to commit in this selection', targets: 'Targets:' },
   settings: {
     appearance: 'Appearance',
     svnSettings: 'SVN Configuration',

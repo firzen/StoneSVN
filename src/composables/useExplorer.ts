@@ -105,7 +105,7 @@ export function useExplorer() {
       void propertyTree.open(path)
     }
     const query = view === 'commit'
-      ? { finder: '1', directory: directory || (!files.length ? '.' : undefined), files, request }
+      ? { finder: '1', finderWorkspace: path, directory: directory || (!files.length ? '.' : undefined), files, request }
       : view === 'update' || view === 'log'
         ? { targets: files, finderWorkspace: path, kind: directory || !files.length ? 'dir' : 'file', request }
         : view === 'diff' ? { path: files[0], mode: 'working', request } : {}

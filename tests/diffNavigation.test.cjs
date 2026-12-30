@@ -149,3 +149,12 @@ test('rapid navigation skips intermediate files and loads the final selection', 
   assert.deepEqual(h.previews.map(args => args[1]), ['a', 'c'])
   h.stop()
 })
+
+test('restoring a shell comparison preserves the original file restriction', () => {
+  const h = harness('commit', null)
+  const shell = { finder: '1', finderWorkspace: '/wc', files: ['file.txt'], request: '3' }
+  h.data.set('orca_commit_form', JSON.stringify({ workspace: '/wc', scope: '', shell }))
+  h.key()
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls)), [{ name: 'commit', query: shell }])
+  h.stop()
+})

@@ -135,8 +135,8 @@ export async function svnIncomingLogs(path: string, limit?: number): Promise<Svn
 export interface IncomingState { revision: Revision; logs: SvnLogEntry[]; total: number; snapshot?: string; counts?: Record<string, number> }
 
 export function svnIncomingState(path: string, limit: number, interactive: boolean, signal: AbortSignal,
-  previous: string | undefined, preview: (state: IncomingState) => void): Promise<IncomingState> {
-  const args = isGitRepository(path) ? { path, limit } : { path, limit, previous, progress: new Channel<IncomingState>(preview) }
+  previous: string | undefined, preview: (state: IncomingState) => void, targets?: string[]): Promise<IncomingState> {
+  const args = isGitRepository(path) ? { path, limit } : { path, limit, previous, targets, progress: new Channel<IncomingState>(preview) }
   return cancellableRead<IncomingState>('svn_incoming_state', args, signal, interactive)
 }
 
