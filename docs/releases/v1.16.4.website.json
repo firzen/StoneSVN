@@ -1,0 +1,42 @@
+{
+  "en": {
+    "title": "Faster global file filtering",
+    "items": [
+      "Changing ignore rules reuses the current scan when available, so hidden files can reappear without a full SVN scan.",
+      "Repeated refreshes reuse matches even above 10,000 paths. Each rule checks the full path without testing parent directories separately.",
+      "Recursive adds check excluded files with fewer filesystem calls."
+    ]
+  },
+  "zh-CN": {
+    "title": "全局忽略性能优化",
+    "items": [
+      "修改忽略规则时优先复用当前扫描结果，恢复显示已隐藏的文件无需重新全量扫描 SVN。",
+      "超过 10,000 条路径时仍可复用上次匹配结果。每条规则直接匹配完整路径，省去逐级匹配父目录的开销。",
+      "递归添加目录时减少文件系统调用，仍会检查被忽略的文件。"
+    ]
+  },
+  "zh-TW": {
+    "title": "加快全域忽略規則的比對",
+    "items": [
+      "變更忽略規則時優先沿用目前的掃描結果，減少完整掃描 SVN 的次數。",
+      "超過 10,000 筆路徑仍可重用比對結果，並直接比對完整路徑。",
+      "遞迴加入目錄時，檢查忽略項目所需的檔案系統存取次數更少。"
+    ]
+  },
+  "ja": {
+    "title": "グローバル除外処理の高速化",
+    "items": [
+      "除外ルールの変更時に現在のスキャン結果を再利用し、SVN の全件スキャンを減らします。",
+      "パスが 10,000 件を超えても照合結果を再利用し、親ディレクトリごとの照合を省きます。",
+      "ディレクトリを再帰的に追加する際、除外対象の確認に必要なファイルシステムへのアクセスを減らしました。"
+    ]
+  },
+  "ko": {
+    "title": "전역 무시 규칙 처리 속도 개선",
+    "items": [
+      "무시 규칙을 변경할 때 기존 검사 결과를 활용해 SVN 전체 검사 횟수를 줄입니다.",
+      "경로가 10,000개를 넘어도 일치 결과를 재사용하고 상위 폴더를 따로 검사하지 않습니다.",
+      "폴더를 재귀적으로 추가할 때 무시할 파일을 확인하는 데 필요한 파일 시스템 호출을 줄였습니다."
+    ]
+  }
+}

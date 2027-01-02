@@ -126,7 +126,13 @@ impl FileFilter {
                         "目录 {relative} 包含过滤项 {child_relative}，无法递归添加；请逐项添加或调整过滤规则"
                     )));
                 }
-                pending.push(child_relative);
+                if child
+                    .file_type()
+                    .map_err(|error| SvnError::CommandFailed(error.to_string()))?
+                    .is_dir()
+                {
+                    pending.push(child_relative);
+                }
             }
         }
         Ok(())
@@ -136,6 +142,28 @@ impl FileFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recursive_add_checks_nested_files_without_following_links() {
+        let root =
+            std::env::temp_dir().join(format!("stonesvn-filter-tree-{}", std::process::id()));
+        let nested = root.join("folder/nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(root.join("outside.log"), "").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&root, nested.join("link")).unwrap();
+        let filter = FileFilter::new(&["*.log".into()]);
+        let targets = ["folder".into()];
+        filter
+            .validate_add(root.to_str().unwrap(), &targets)
+            .unwrap();
+        fs::write(nested.join("inside.log"), "").unwrap();
+        let error = filter
+            .validate_add(root.to_str().unwrap(), &targets)
+            .unwrap_err();
+        assert!(error.to_string().contains("inside.log"));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn shared_frontend_backend_matching_cases() {

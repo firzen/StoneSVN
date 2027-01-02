@@ -187,17 +187,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     svnInfo.value = info
   }
 
-  function setStatusIsStale(value: boolean) {
+  function setStatusIsStale(value: boolean, filterOnly = false) {
     statusIsStale.value = value
     if (!value && currentPath.value) {
-      if (mergeMessages.value[currentPath.value] && !statusList.value.some(file =>
+      if (!filterOnly && mergeMessages.value[currentPath.value] && !statusList.value.some(file =>
         file.path === '.' && ['modified', 'conflicted'].includes(file.prop_status))) {
         delete mergeMessages.value[currentPath.value]
       }
       projectSummaries.value[currentPath.value] = {
         count: statusList.value.filter(file => !['normal', 'none', ''].includes(file.status_code)
           || ['modified', 'conflicted'].includes(file.prop_status)).length,
-        scannedAt: Date.now(),
+        scannedAt: filterOnly ? projectSummaries.value[currentPath.value]?.scannedAt ?? 0 : Date.now(),
       }
       saveProjectSummaries()
     }

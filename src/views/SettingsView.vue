@@ -283,7 +283,7 @@ const svnPathDraft = ref(settings.svnPath)
 watch(() => settings.svnPath, value => { svnPathDraft.value = value })
 const filterRulesDraft = ref(settings.filterRules)
 const removingServer = ref<string | null>(null)
-const { refreshStatusAfterMutation } = useWorkspace()
+const { refilterStatus } = useWorkspace()
 const { currentVersion: appVersion, state: updateState, latestVersion, checkAndShowUpdate, openReleasePage } = useUpdateCheck()
 
 const languages = computed(() => [
@@ -300,12 +300,12 @@ const currentLanguage = computed({
 })
 
 const handleGitignoreChange = () => {
-  void refreshStatusAfterMutation()
+  void refilterStatus()
 }
 
 const handleFilterRulesChange = () => {
   updateSettings({ filterRules: filterRulesDraft.value })
-  void refreshStatusAfterMutation()
+  if (settings.gitignoreEnabled) void refilterStatus()
 }
 
 const handleSvnPathChange = async (value: string) => {

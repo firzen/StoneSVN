@@ -68,3 +68,23 @@ test('ignore rules preserve text, property and tree conflicts in tracked directo
   const visible = filterByGitignore(statuses, parseGitignore('_devel/'))
   assert.deepEqual(Array.from(visible, status => status.path), statuses.slice(0, 3).map(status => status.path))
 })
+
+test('global batches match each full path once and reuse only the previous batch', () => {
+  const { createGlobalFilterBatch, parseFilterRules } = context.exports
+  const batch = createGlobalFilterBatch()
+  const patterns = parseFilterRules('*.log')
+  let calls = 0
+  const regex = patterns[0].regex
+  regex.test = path => { calls++; return RegExp.prototype.test.call(regex, path) }
+  const paths = Array.from({ length: 10001 }, (_, i) => 'a/b/c/' + i + '.ts')
+  paths.push('a/b/error.log')
+  assert.equal(batch(paths, patterns).filter(Boolean).length, 10001)
+  assert.equal(calls, paths.length)
+  assert.equal(batch(paths, patterns).filter(Boolean).length, 10001)
+  assert.equal(calls, paths.length)
+  batch(['new.ts'], patterns)
+  assert.equal(calls, paths.length + 1)
+  batch([paths[0]], patterns)
+  assert.equal(calls, paths.length + 2)
+  assert.equal(batch([paths[0]], parseFilterRules('*.ts'))[0], false)
+})

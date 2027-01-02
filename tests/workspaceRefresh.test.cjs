@@ -296,3 +296,56 @@ test('missing revision preserves fresh SVN status without reusing stale metadata
   assert.equal(h.store.svnInfo.revision, 0)
   assert.equal(h.store.error, null)
 })
+
+test('changing filters reuses raw rows across composables without a scan or remote check', async () => {
+  const h = harness()
+  h.settings.gitignoreEnabled = true
+  const refresh = h.useWorkspace().refreshStatusIfStale(0)
+  const rows = ['.gitignore', 'src/out.log', 'main.ts'].map(path => ({ path }))
+  h.requests[0].resolve(rows)
+  await refresh
+  assert.deepEqual(h.store.statusList, rows.slice(1))
+  h.settings.filterRules = '*.log'
+  await h.useWorkspace().refilterStatus()
+  assert.deepEqual(h.store.statusList, [rows[0], rows[2]])
+  h.settings.gitignoreEnabled = false
+  await h.useWorkspace().refilterStatus()
+  assert.deepEqual(h.store.statusList, rows)
+  assert.equal(h.requests.length, 1)
+  assert.equal(h.remoteChecks.length, 0)
+})
+
+test('rule changes during a scan reuse it and discard outdated worker results', async () => {
+  const h = harness(), workspace = h.useWorkspace()
+  const old = deferred()
+  h.settings.gitignoreEnabled = true
+  h.setFilter(() => old.promise)
+  const scan = workspace.refreshStatus()
+  h.requests[0].resolve([{ path: '.gitignore' }])
+  await new Promise(setImmediate)
+  h.settings.gitignoreEnabled = false
+  h.setFilter(async list => list)
+  const refilter = workspace.refilterStatus()
+  old.resolve([])
+  assert.equal(await scan, true)
+  assert.equal(await refilter, true)
+  assert.equal(h.requests.length, 1)
+  assert.equal(h.store.statusList[0].path, '.gitignore')
+})
+
+test('a late local filter cannot overwrite a mutation scan', async () => {
+  const h = harness(), workspace = h.useWorkspace()
+  const scan = workspace.refreshStatus()
+  h.requests[0].resolve([{ path: 'before' }])
+  await scan
+  const old = deferred()
+  h.setFilter(() => old.promise)
+  const refilter = workspace.refilterStatus()
+  h.setFilter(async list => list)
+  const mutation = workspace.refreshStatusAfterMutation()
+  h.requests[1].resolve([{ path: 'after' }])
+  await mutation
+  old.resolve([])
+  assert.equal(await refilter, false)
+  assert.equal(h.store.statusList[0].path, 'after')
+})

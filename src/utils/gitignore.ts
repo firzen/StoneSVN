@@ -4,6 +4,7 @@ export interface GitignorePattern {
   negation: boolean
   regex: RegExp
   dirOnly: boolean
+  matchesAncestors?: boolean
 }
 
 // Global filter rules are names or workspace-root paths, never ignore-file contents.
@@ -24,7 +25,7 @@ export function parseFilterRules(content: string): GitignorePattern[] {
       } else if (pattern[i] === '?') source += '[^/]'
       else source += pattern[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     }
-    return [{ negation: false, dirOnly: false, regex: new RegExp(`${anchored ? '^' : '(^|/)'}${source}(?:/|$)`, 'su') }]
+    return [{ negation: false, dirOnly: false, matchesAncestors: true, regex: new RegExp(`${anchored ? '^' : '(^|/)'}${source}(?:/|$)`, 'su') }]
   })
 }
 
@@ -107,8 +108,39 @@ function gitignorePatternToRegex(pattern: string, anchored: boolean): RegExp {
   return new RegExp(`^${regexStr}$`)
 }
 
+function normalizePath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+}
+
+// Global rules include directory boundaries in the regex itself.
+function matchesGlobalPath(filePath: string, patterns: GitignorePattern[]): boolean {
+  const path = normalizePath(filePath)
+  return patterns.some(pattern => pattern.regex.test(path))
+}
+
+export function createGlobalFilterBatch() {
+  let previous = new Map<string, boolean>()
+  let previousKey = ''
+  return (paths: string[], patterns: GitignorePattern[]) => {
+    const key = JSON.stringify(patterns.map(({ regex }) => [regex.source, regex.flags]))
+    const reuse = key === previousKey
+    const next = new Map<string, boolean>()
+    const visible = paths.map(path => {
+      const cached = reuse ? previous.get(path) : undefined
+      const result = cached ?? !matchesGlobalPath(path, patterns)
+      next.set(path, result)
+      return result
+    })
+    previous = next
+    previousKey = key
+    return visible
+  }
+}
+
 function matchesPath(filePath: string, patterns: GitignorePattern[]): boolean {
-  const normalPath = filePath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+  if (!patterns.length) return false
+  if (patterns[0].matchesAncestors) return matchesGlobalPath(filePath, patterns)
+  const normalPath = normalizePath(filePath)
   const candidates = [normalPath]
   let separator = normalPath.lastIndexOf('/')
   while (separator >= 0) {
@@ -134,10 +166,7 @@ export function createGitignoreMatcher(patterns: GitignorePattern[], maxEntries 
     const cached = cache.get(filePath)
     if (cached !== undefined) return cached
     const ignored = matchesPath(filePath, patterns)
-    if (maxEntries > 0) {
-      if (cache.size >= maxEntries) cache.delete(cache.keys().next().value!)
-      cache.set(filePath, ignored)
-    }
+    if (cache.size < maxEntries) cache.set(filePath, ignored)
     return ignored
   }
 }

@@ -8,9 +8,11 @@ import { parseFilterRules } from '@/utils/gitignore'
 import { filterByGitignoreAsync } from '@/utils/gitignoreWorker'
 import { cacheSvnInfoMetadata, getCachedSvnInfoMetadata, type SvnInfoMetadata } from '@/utils/svnInfoCache'
 import { cacheWorkspaceSnapshot, getWorkspaceSnapshot, invalidateWorkspaceSnapshot } from '@/utils/workspaceSnapshot'
-import type { SvnInfo } from '@/types'
+import type { SvnInfo, SvnStatus } from '@/types'
 
 let workspaceRequestGeneration = 0
+// Keep only the active scan in memory. Never persist unfiltered paths.
+let rawScan: { path: string; generation: number; status: SvnStatus[] } | null = null
 let pendingRequest: { path: string; generation: number; force: boolean; promise: Promise<boolean> } | null = null
 let lastRefresh: { path: string; generation: number; timestamp: number } | null = null
 
@@ -29,11 +31,7 @@ function trackRequest(path: string, operation: () => Promise<boolean>, force = f
   return request.promise
 }
 
-function loadFilterRules(
-  store: ReturnType<typeof useWorkspaceStore>,
-  isCurrent: () => boolean,
-): void {
-  if (!isCurrent()) return
+function loadFilterRules(store: ReturnType<typeof useWorkspaceStore>): void {
   const { settings } = useSettings()
   store.setGitignorePatterns(settings.gitignoreEnabled ? parseFilterRules(settings.filterRules ?? '.gitignore') : [])
 }
@@ -79,10 +77,16 @@ export function useWorkspace() {
     if (!infoResult.ok && workspaceStore.repositoryKind !== 'svn') throw infoResult.error
     const info = infoResult.ok ? infoResult.info : null
     if (infoResult.ok && !info) return false
-    const filteredStatus = await filterByGitignoreAsync(status, workspaceStore.gitignorePatterns)
-    if (!isCurrent()) return false
     const state = await repositoryState?.(path)
     if (!isCurrent()) return false
+    // Rules can change while the worker is filtering an in-flight scan.
+    let patterns, filteredStatus
+    do {
+      patterns = workspaceStore.gitignorePatterns
+      filteredStatus = await filterByGitignoreAsync(status, patterns)
+      if (!isCurrent()) return false
+    } while (patterns !== workspaceStore.gitignorePatterns)
+    rawScan = { path, generation: workspaceRequestGeneration, status }
     workspaceStore.gitState = state || null
     workspaceStore.setStatusList(filteredStatus)
     workspaceStore.setSvnInfo(info)
@@ -96,6 +100,7 @@ export function useWorkspace() {
   }
 
   async function performLoadWorkspace(path: string): Promise<boolean> {
+    rawScan = null
     const generation = ++workspaceRequestGeneration
     const previousKind = workspaceStore.repositoryKind
     const previousPath = workspaceStore.currentPath
@@ -134,7 +139,7 @@ export function useWorkspace() {
       // Convert the eager metadata request into a fulfilled result so a status
       // failure cannot leave a second rejected promise unobserved.
       const infoRequest = requestWorkspaceInfo(path, isCurrent)
-      loadFilterRules(workspaceStore, isCurrent)
+      loadFilterRules(workspaceStore)
 
       // Keep raw status private until filtering has completed.
       const status = await statusRequest
@@ -188,6 +193,7 @@ export function useWorkspace() {
   async function performRefreshStatus(force = false): Promise<boolean> {
     if (!workspaceStore.currentPath) return false
 
+    rawScan = null
     const generation = ++workspaceRequestGeneration
     const path = workspaceStore.currentPath
     const isCurrent = () => (
@@ -200,7 +206,7 @@ export function useWorkspace() {
     try {
       const statusRequest = svnStatus(path, force)
       const infoRequest = requestWorkspaceInfo(path, isCurrent)
-      loadFilterRules(workspaceStore, isCurrent)
+      loadFilterRules(workspaceStore)
       const status = await statusRequest
       if (!isCurrent()) return false
       if (!await applyStatus(path, status, await infoRequest, isCurrent)) return false
@@ -230,7 +236,36 @@ export function useWorkspace() {
     }, true)
   }
 
-  // A mutation or setting change requires a scan started after that change;
+  async function refilterStatus(): Promise<boolean> {
+    const path = workspaceStore.currentPath
+    if (!path) return false
+    loadFilterRules(workspaceStore)
+    const scan = rawScan
+    if (!scan || scan.path !== path || scan.generation !== workspaceRequestGeneration) {
+      if (pendingRequest?.generation === workspaceRequestGeneration && workspaceStore.isLoading) {
+        return pendingRequest.promise
+      }
+      return trackRequest(path, () => performRefreshStatus(false))
+    }
+
+    const patterns = workspaceStore.gitignorePatterns
+    const isCurrent = () => scan.generation === workspaceRequestGeneration
+      && workspaceStore.currentPath === path && patterns === workspaceStore.gitignorePatterns
+    workspaceStore.setStatusIsStale(true)
+    try {
+      const visible = await filterByGitignoreAsync(scan.status, patterns)
+      if (!isCurrent()) return false
+      workspaceStore.setStatusList(visible)
+      workspaceStore.setStatusIsStale(false, true)
+      invalidateWorkspaceSnapshot(path)
+      return true
+    } catch (err) {
+      if (isCurrent()) workspaceStore.setError(String(err))
+      return false
+    }
+  }
+
+  // A mutation requires a scan started after that change;
   // an older background scan must not satisfy this request.
   function refreshStatusAfterMutation(): Promise<boolean> {
     const path = workspaceStore.currentPath
@@ -250,5 +285,5 @@ export function useWorkspace() {
     return trackRequest(path, () => performRefreshStatus(false))
   }
 
-  return { loadWorkspace, openWorkspace, restoreLastWorkspace, refreshStatus, refreshStatusAfterMutation, refreshStatusIfStale }
+  return { loadWorkspace, openWorkspace, restoreLastWorkspace, refreshStatus, refreshStatusAfterMutation, refilterStatus, refreshStatusIfStale }
 }
