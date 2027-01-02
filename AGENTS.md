@@ -51,3 +51,8 @@ Use [docs/releasing.md](docs/releasing.md) ([简体中文](docs/releasing.zh-CN.
 
 - Check both the website build and Pages deployment. Verify `source/release.json` matches the published tag and its source commit, all five pages contain the new notes/version, screenshot language/theme matches, and the seven primary download links use the actual new assets.
 - Report the version, release URL, checked targets, website result, and any remaining failure. Do not report completion while required jobs or deployment are still pending. CI packaging does not establish manual installation/startup acceptance on every OS.
+
+## Local production installation
+
+- After each release, build the production macOS app and replace `/Applications/StoneSVN.app`; retire `/Applications/StoneSVN Dev.app`. Preserve application data and preferences.
+- Verify the installed app version and signature before removing local build output. Clean repository-local `src-tauri/target` and `dist` after successful installation; do not delete global package caches, user data, or unrelated files.

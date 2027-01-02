@@ -115,3 +115,7 @@ Compare two `validate_only=true` runs of the same source to measure cold and war
 The official repository is `firzen/StoneSVN`; installers are distributed through GitHub Releases. The application identifier remains `com.orcasvn.desktop` for existing local-data compatibility. Historical WinGet distribution identifiers are not reused.
 
 macOS packaging replaces system SQLite references with a private Homebrew SQLite library, including when reusing the pinned ARM runtime. SQLite must match the SVN architecture; ARM deployment-target verification still applies after replacement.
+
+## Local production installation
+
+After each release, build the production app (`npm run tauri -- build --bundles app`), verify its version and signature, and install it as `/Applications/StoneSVN.app`, replacing the previous local installation. Remove the retired `/Applications/StoneSVN Dev.app`. Preserve application data and preferences. If a private SVN runtime is required, use `build:with-svn` with a verified runtime instead. After successful installation, remove repository-local `src-tauri/target` and `dist` build output. Keep global dependency caches and unrelated files.

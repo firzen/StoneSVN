@@ -117,3 +117,7 @@ Intel Mac 正式版构建固定使用提供 Subversion 1.14.5_4 Intel 预编译�
 StoneSVN 的正式仓库为 `firzen/StoneSVN`，安装包通过 GitHub Releases 分发。应用标识仍为 `com.orcasvn.desktop`，保留原有本地数据兼容；不复用历史 WinGet 分发标识。
 
 macOS 打包将系统 SQLite 引用替换为私有 Homebrew SQLite 库，复用固定 ARM 运行时也执行此步骤。SQLite 必须匹配 SVN 架构，替换后仍验证 ARM 最低系统版本。
+
+## 本地生产版安装
+
+每次发版后构建生产应用（`npm run tauri -- build --bundles app`），校验版本和签名后替换安装到 `/Applications/StoneSVN.app`，移除旧的 `/Applications/StoneSVN Dev.app`。保留应用数据和偏好设置。如需内置 SVN 运行时，使用 `build:with-svn` 并传入已验证的运行时。安装成功后清理仓库内的 `src-tauri/target` 和 `dist` 构建产物；保留全局依赖缓存和无关文件。
